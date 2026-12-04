@@ -1,0 +1,39 @@
+# json2slides default configuration
+
+# OpenAI settings for DALL-E image generation
+openai:
+  api_key: ${OPENAI_API_KEY}
+  model: dall-e-3
+  size: 1024x1024
+  quality: standard
+
+# Output settings
+output:
+  slide_width: 13.33  # inches (16:9 aspect ratio)
+  slide_height: 7.5
+  image_quality: 85
+
+# Visual generation settings
+visual:
+  cache_enabled: true
+  cache_dir: .cache/visuals
+  use_mock_images: false
+
+# Slide styling
+style:
+  theme: education
+  font_family: Arial
+  title_size: 32
+  body_size: 18
+
+# Available themes:
+# - education: Blue tones, professional
+# - corporate: Dark blue, formal
+# - modern: Purple tones, contemporary
+# - nature: Green tones, organic
+# - dark: Dark background, light text
+
+# Logging settings
+logging:
+  level: INFO
+  format: "%(asctime)s - %(levelname)s - %(message)s"

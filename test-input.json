@@ -1,0 +1,91 @@
+{
+  "deckName": "Test Presentation - JSON2Slides",
+  "totalSlides": 5,
+  "colorPalette": {
+    "primary": "#2E5266",
+    "secondary": "#6E8898",
+    "accent": "#9FB1BC",
+    "text": "#2C3E50",
+    "background": "#FFFFFF"
+  },
+  "slides": [
+    {
+      "slideNumber": 1,
+      "title": "Welcome to JSON2Slides",
+      "type": "title",
+      "bulletsOnSlide": [],
+      "speakerNotes": "This is the title slide for our test presentation."
+    },
+    {
+      "slideNumber": 2,
+      "title": "Agenda",
+      "type": "agenda",
+      "bulletsOnSlide": [
+        "Introduction to the pipeline",
+        "Visual generation capabilities",
+        "Slide rendering with PptxGenJS",
+        "CLI usage and options"
+      ],
+      "speakerNotes": "Overview of what we'll cover in this presentation."
+    },
+    {
+      "slideNumber": 3,
+      "title": "RC Low-Pass Filter Circuit",
+      "type": "content",
+      "bulletsOnSlide": [
+        "Basic RC filter configuration",
+        "Cutoff frequency: fc = 1/(2πRC)",
+        "Used for noise reduction"
+      ],
+      "visual": {
+        "kind": "circuit",
+        "description": "RC low-pass filter circuit diagram",
+        "mode": "conceptual",
+        "visualSpec": {
+          "circuit": {
+            "type": "rc_lowpass",
+            "components": [
+              { "kind": "resistor", "label": "R" },
+              { "kind": "capacitor", "label": "C" }
+            ]
+          }
+        }
+      },
+      "speakerNotes": "The RC low-pass filter passes low frequencies and attenuates high frequencies."
+    },
+    {
+      "slideNumber": 4,
+      "title": "Development Process",
+      "type": "content",
+      "bulletsOnSlide": [
+        "JSON validation and cleanup",
+        "Visual generation",
+        "Slide rendering"
+      ],
+      "visual": {
+        "kind": "process",
+        "description": "JSON to Slides conversion process",
+        "mode": "conceptual",
+        "visualSpec": {
+          "process": {
+            "steps": ["Load JSON", "Validate", "Generate Visuals", "Render Slides", "Save PPTX"],
+            "direction": "LR"
+          }
+        }
+      },
+      "speakerNotes": "The pipeline processes JSON through multiple stages."
+    },
+    {
+      "slideNumber": 5,
+      "title": "Summary",
+      "type": "summary",
+      "bulletsOnSlide": [
+        "JSON2Slides converts structured JSON to PowerPoint",
+        "Supports multiple visual types: circuits, diagrams, tables",
+        "Built with PptxGenJS for native SVG support",
+        "CLI interface for batch processing"
+      ],
+      "speakerNotes": "Key takeaways from this presentation."
+    }
+  ]
+}

@@ -1,0 +1,1265 @@
+# PptxGenJS Documentation (LLM-Optimized Format)
+# Version: 4.0+ | License: MIT | Author: Brent Ely
+# Source: https://github.com/gitbrent/PptxGenJS
+# Docs: https://gitbrent.github.io/PptxGenJS/docs/introduction/
+
+================================================================================
+## OVERVIEW
+================================================================================
+
+PptxGenJS is a JavaScript library for generating PowerPoint presentations programmatically.
+Creates standards-compliant Open Office XML (OOXML) .pptx files.
+Compatible with: PowerPoint, Keynote, LibreOffice Impress, Google Slides.
+
+KEY FEATURES:
+- Slide objects: text, tables, shapes, images, charts
+- Slide Masters: custom templates for branding
+- Media: SVGs, animated GIFs, YouTube embeds, RTL text, Asian fonts
+- Export: .pptx download, base64, Blob, Buffer, Node stream
+- TypeScript: full type definitions included
+- Zero runtime dependencies
+
+SUPPORTED PLATFORMS:
+- Node.js (v18+) - backend scripts, APIs, CLI
+- React, Angular, Vite, Webpack - frontend frameworks
+- Electron - native desktop apps
+- Browser (vanilla JS) - web apps
+- Serverless/Edge - AWS Lambda, Vercel, Cloudflare Workers
+
+================================================================================
+## INSTALLATION
+================================================================================
+
+NPM:
+```bash
+npm install pptxgenjs
+```
+
+YARN:
+```bash
+yarn add pptxgenjs
+```
+
+CDN (Browser - bundled with JSZip):
+```html
+<script src="https://cdn.jsdelivr.net/gh/gitbrent/pptxgenjs/dist/pptxgen.bundle.js"></script>
+```
+
+SEPARATE FILES:
+```html
+<script src="PptxGenJS/libs/jszip.min.js"></script>
+<script src="PptxGenJS/dist/pptxgen.min.js"></script>
+```
+
+DISTRIBUTION FILES:
+- ES Module: dist/pptxgen.es.js
+- CommonJS: dist/pptxgen.cjs.js
+- Browser bundle: dist/pptxgen.bundle.js
+
+================================================================================
+## QUICK START (4 STEPS)
+================================================================================
+
+NODE.JS / TYPESCRIPT / ES6:
+```javascript
+import pptxgen from "pptxgenjs";
+
+// 1. Create Presentation
+let pres = new pptxgen();
+
+// 2. Add Slide
+let slide = pres.addSlide();
+
+// 3. Add Objects
+slide.addText("Hello World!", { x: 1, y: 1, color: "363636" });
+
+// 4. Save
+pres.writeFile({ fileName: "Demo.pptx" });
+```
+
+BROWSER:
+```javascript
+// 1. Create Presentation
+let pres = new PptxGenJS();
+
+// 2. Add Slide
+let slide = pres.addSlide();
+
+// 3. Add Objects
+slide.addText("Hello World!", { x: 1, y: 1, color: "363636" });
+
+// 4. Save
+pres.writeFile({ fileName: "Demo.pptx" });
+```
+
+================================================================================
+## PRESENTATION OPTIONS
+================================================================================
+
+METADATA PROPERTIES:
+```javascript
+pptx.title = "My Presentation";
+pptx.author = "Author Name";
+pptx.subject = "Subject";
+pptx.company = "Company Name";
+pptx.revision = "15";
+```
+
+LIBRARY VERSION:
+```javascript
+console.log(pptx.version); // e.g. "4.0.0"
+```
+
+LAYOUTS:
+| Layout Name   | Dimensions (inches) |
+|---------------|---------------------|
+| LAYOUT_16x9   | 10 × 5.625 (default)|
+| LAYOUT_16x10  | 10 × 6.25           |
+| LAYOUT_4x3    | 10 × 7.5            |
+| LAYOUT_WIDE   | 13.3 × 7.5          |
+
+```javascript
+pptx.layout = "LAYOUT_16x9";
+
+// Custom layout
+pptx.defineLayout({ name: "A3", width: 16.5, height: 11.7 });
+pptx.layout = "A3";
+
+// Inspect current
+console.log(pptx.presLayout); // { width: 10, height: 5.625 }
+```
+
+RTL SUPPORT:
+```javascript
+pptx.rtlMode = true;
+pptx.theme = { lang: "he" };
+```
+
+DEFAULT FONTS:
+```javascript
+pptx.theme = { headFontFace: "Arial Light" };
+pptx.theme = { bodyFontFace: "Arial" };
+```
+
+================================================================================
+## POSITION/SIZE PROPERTIES (PositionProps)
+================================================================================
+
+All slide objects use these positioning properties:
+
+| Property | Type          | Default | Description                    |
+|----------|---------------|---------|--------------------------------|
+| x        | number/string | 1.0     | Horizontal position (inches or '%') |
+| y        | number/string | 1.0     | Vertical position (inches or '%')   |
+| w        | number/string | 1.0     | Width (inches or '%')               |
+| h        | number/string | 1.0     | Height (inches or '%')              |
+
+EXAMPLES:
+```javascript
+{ x: 1, y: 1, w: 5, h: 3 }          // inches
+{ x: "10%", y: "20%", w: "80%", h: "60%" }  // percentages
+```
+
+================================================================================
+## API: TEXT (slide.addText)
+================================================================================
+
+BASIC SYNTAX:
+```javascript
+slide.addText("Text string", { OPTIONS });
+slide.addText([{ text: "TEXT", options: { OPTIONS } }]);
+```
+
+TEXT PROPERTIES:
+
+ALIGNMENT & LAYOUT:
+| Property    | Type    | Values                        |
+|-------------|---------|-------------------------------|
+| align       | string  | 'left', 'center', 'right'     |
+| valign      | string  | 'top', 'middle', 'bottom'     |
+| autoFit     | boolean | enables "Fit to Shape"        |
+| wrap        | boolean | text wrapping (default: true) |
+| inset       | number  | padding (inches)              |
+| margin      | number  | margin (points)               |
+| rotate      | number  | 0-360 degrees                 |
+
+FONT STYLING:
+| Property    | Type    | Values                        |
+|-------------|---------|-------------------------------|
+| fontFace    | string  | e.g., 'Arial'                 |
+| fontSize    | number  | 1-256 points                  |
+| color       | string  | hex code or scheme color      |
+| bold        | boolean | true/false                    |
+| italic      | boolean | true/false                    |
+| underline   | object  | TextUnderlineProps            |
+| strike      | string  | 'dblStrike', 'sngStrike'      |
+| subscript   | boolean | true/false                    |
+| superscript | boolean | true/false                    |
+| charSpacing | number  | 1-256 points                  |
+| highlight   | string  | hex color for highlight       |
+
+TEXT DIRECTION:
+| Property | Values                                                    |
+|----------|-----------------------------------------------------------|
+| vert     | 'eaVert', 'horz', 'mongolianVert', 'vert', 'vert270', etc |
+| rtlMode  | boolean - Right-to-Left mode                              |
+| lang     | language code (e.g., 'zh-TW')                             |
+
+PARAGRAPH:
+| Property           | Type   | Description           |
+|--------------------|--------|-----------------------|
+| lineSpacing        | number | 1-256 points          |
+| lineSpacingMultiple| number | 0.0-9.99              |
+| paraSpaceBefore    | number | points before para    |
+| paraSpaceAfter     | number | points after para     |
+
+BULLETS:
+```javascript
+// Simple bullet
+{ bullet: true }
+
+// Numbered
+{ bullet: { type: "number" } }
+
+// Custom Unicode
+{ bullet: { code: "2605" } }
+
+// Styles: 'alphaLcPeriod', 'alphaUcPeriod', 'romanLcPeriod', etc.
+{ bullet: { style: "alphaLcPeriod" } }
+```
+
+VISUAL EFFECTS:
+| Property     | Description                              |
+|--------------|------------------------------------------|
+| fill         | hex color for background                 |
+| line         | { width, color } - border                |
+| outline      | { size, color } - text outline           |
+| glow         | { size, opacity, color }                 |
+| transparency | 0-100 percent                            |
+
+SHADOW:
+```javascript
+shadow: { type: "outer", color: "696969", blur: 3, offset: 10, angle: 45 }
+```
+| Option  | Type   | Description      |
+|---------|--------|------------------|
+| type    | string | 'outer', 'inner' |
+| angle   | number | 0-359            |
+| blur    | number | 1-256 points     |
+| color   | string | hex or scheme    |
+| offset  | number | 1-256 points     |
+| opacity | number | 0-1              |
+
+HYPERLINKS:
+```javascript
+// Web link
+{ hyperlink: { url: "https://github.com", tooltip: "Go to GitHub" } }
+
+// Internal slide link
+{ hyperlink: { slide: 2, tooltip: "Go to slide 2" } }
+```
+
+SPECIAL OPTIONS:
+| Property       | Description                              |
+|----------------|------------------------------------------|
+| breakLine      | boolean - appends line break             |
+| softBreakBefore| boolean - shift+enter break              |
+| isTextBox      | boolean - creates PPT "Textbox"          |
+| fit            | 'none', 'shrink', 'resize'               |
+| rectRadius     | inches - rounding for ROUNDED_RECTANGLE  |
+| indentLevel    | 1-32 for bullet indentation              |
+
+CODE EXAMPLES:
+
+```javascript
+// Basic
+slide.addText("Hello", { x: 0.5, y: 0.7, w: 3, color: "0000FF", fontSize: 64 });
+
+// Multiline
+slide.addText("Line 1\nLine 2\nLine 3", { x: 2, y: 3, color: "DDDD00", fontSize: 90 });
+
+// Word-level formatting
+slide.addText([
+  { text: "Red ", options: { fontSize: 36, color: "FF0000", breakLine: true } },
+  { text: "Blue", options: { fontSize: 48, color: "0000FF" } }
+], { x: 0.5, y: 4, w: 8.5, h: 2, fill: { color: "F1F1F1" } });
+
+// Bullets
+slide.addText("Bullet item", { x: 1, y: 1, bullet: true });
+slide.addText("Line 1\nLine 2", { x: 1, y: 2, bullet: { type: "number" } });
+
+// Custom bullets per line
+slide.addText([
+  { text: "Star", options: { bullet: { code: "2605" }, color: "CC0000" } },
+  { text: "Triangle", options: { bullet: { code: "25BA" }, color: "00CD00" } }
+], { x: 1, y: 3, w: 4, h: 1.4 });
+```
+
+================================================================================
+## API: TABLES (slide.addTable)
+================================================================================
+
+BASIC SYNTAX:
+```javascript
+slide.addTable(rows, { OPTIONS });
+```
+
+ROWS FORMAT:
+```javascript
+// Simple strings
+let rows = [["A1", "B1", "C1"], ["A2", "B2", "C2"]];
+
+// Objects with options
+let rows = [[
+  { text: "Cell 1", options: { align: "left", fontFace: "Arial" } },
+  { text: "Cell 2", options: { align: "center", fill: "EFEFEF" } }
+]];
+
+// Word-level formatting in cells
+let rows = [[{
+  text: [
+    { text: "Red ", options: { color: "FF0000" } },
+    { text: "Blue", options: { color: "0000FF" } }
+  ],
+  options: { fill: "232323" }
+}]];
+```
+
+TABLE LAYOUT OPTIONS:
+| Option | Type          | Description                    |
+|--------|---------------|--------------------------------|
+| colW   | number        | uniform width for all columns  |
+| colW   | array         | width for each column          |
+| rowH   | number        | uniform height for all rows    |
+| rowH   | array         | height for each row            |
+
+KEY USAGE NOTES:
+- Properties passed to addTable() apply to ALL cells
+- Override formatting at cell-level via cell object options
+- Cells can be plain strings OR objects with text and options
+- Borderless tables: use border: {type:'none'}
+- Bullets and word-level formatting supported inside cells
+
+ROW HEIGHT BEHAVIOR:
+- Use h property to divide rows evenly across defined area
+- Use rowH array for specific per-row heights
+- Omit both to let rows size to content
+
+TABLE FORMATTING:
+| Option   | Type         | Default | Description            |
+|----------|--------------|---------|------------------------|
+| align    | string       | 'left'  | 'left', 'center', 'right' |
+| bold     | boolean      | false   | bold text              |
+| border   | object/array | -       | {type, pt, color}      |
+| color    | string       | -       | text color             |
+| colspan  | integer      | -       | column span            |
+| fill     | string       | -       | background color       |
+| fontFace | string       | -       | font name              |
+| fontSize | number       | -       | font size (points)     |
+| italic   | boolean      | false   | italic text            |
+| margin   | number/array | -       | margin (points or TRBL)|
+| rowspan  | integer      | -       | row span               |
+| underline| boolean      | false   | underline text         |
+| valign   | string       | -       | 'top', 'middle', 'bottom' |
+
+BORDER OPTIONS:
+| Option | Type   | Default  | Values                    |
+|--------|--------|----------|---------------------------|
+| type   | string | 'solid'  | 'none', 'solid', 'dash'   |
+| pt     | string | '1'      | border thickness          |
+| color  | string | 'black'  | hex or scheme color       |
+
+AUTO-PAGING (creates new slides when overflow):
+| Option              | Default | Description                    |
+|---------------------|---------|--------------------------------|
+| autoPage            | false   | enable auto-paging             |
+| autoPageCharWeight  | 0       | letter spacing adjust (-1 to 1)|
+| autoPageLineWeight  | 0       | line height adjust (-1 to 1)   |
+| autoPageRepeatHeader| false   | repeat headers on each slide   |
+| autoPageHeaderRows  | 1       | number of header rows          |
+| newSlideStartY      | -       | starting y for new slides      |
+
+CODE EXAMPLES:
+
+```javascript
+// Simple table
+slide.addTable([["A1", "B1"], ["A2", "B2"]], { x: 1, y: 1, w: 8 });
+
+// With column widths
+slide.addTable(rows, { x: 0.5, y: 1, colW: [1.5, 2, 3.5] });
+
+// Formatted cells
+slide.addTable([
+  [
+    { text: "Header 1", options: { bold: true, fill: "0088CC", color: "FFFFFF" } },
+    { text: "Header 2", options: { bold: true, fill: "0088CC", color: "FFFFFF" } }
+  ],
+  [{ text: "Data 1" }, { text: "Data 2" }]
+], { x: 1, y: 1, w: 8, border: { pt: 1, color: "CFCFCF" } });
+
+// Auto-paging table
+slide.addTable(largeDataRows, {
+  x: 0.5, y: 1, w: 9,
+  autoPage: true,
+  autoPageRepeatHeader: true,
+  autoPageHeaderRows: 1
+});
+
+// Borderless table
+slide.addTable(rows, { border: { type: "none" } });
+```
+
+================================================================================
+## API: SHAPES (slide.addShape)
+================================================================================
+
+Nearly 200 shape types available via pres.ShapeType enum.
+
+BASIC SYNTAX:
+```javascript
+// Shape without text
+slide.addShape(pres.ShapeType.rect, { OPTIONS });
+
+// Shape with text
+slide.addText("Text", { shape: pres.ShapeType.rect, OPTIONS });
+```
+
+COMMON SHAPE TYPES:
+- Basic: rect, ellipse, triangle, diamond, trapezoid, parallelogram
+- Rounded: roundRect, snip1Rect, snip2SameRect, round1Rect, round2SameRect
+- Lines: line, curvedConnector2, curvedConnector3, curvedConnector4, curvedConnector5, arc
+- Stars: star4, star5, star6, star7, star8, star10, star12, star16, star24, star32
+- Arrows: rightArrow, leftArrow, upArrow, downArrow, leftRightArrow, upDownArrow
+- Arrows (fancy): bentArrow, bentUpArrow, curvedRightArrow, curvedLeftArrow, stripedRightArrow, notchedRightArrow
+- Callouts: wedgeRectCallout, wedgeRoundRectCallout, wedgeEllipseCallout, cloudCallout
+- Flowchart: flowChartProcess, flowChartDecision, flowChartTerminator, flowChartDocument
+- Flowchart: flowChartPredefinedProcess, flowChartManualInput, flowChartManualOperation
+- Flowchart: flowChartConnector, flowChartOffpageConnector, flowChartDelay, flowChartExtract
+- Symbols: heart, cloud, lightningBolt, sun, moon, smileyFace, noSmoking
+- Math: mathPlus, mathMinus, mathMultiply, mathDivide, mathEqual, mathNotEqual
+- Polygons: pentagon, hexagon, heptagon, octagon, decagon, dodecagon
+- Other: chevron, plus, cross, cube, can, donut, frame, funnel, gear6, gear9
+
+SHAPE PROPERTIES:
+| Property  | Type    | Description                         |
+|-----------|---------|-------------------------------------|
+| align     | string  | text align: 'left', 'center', 'right' |
+| fill      | object  | { type, color, transparency }       |
+| flipH     | boolean | flip horizontally                   |
+| flipV     | boolean | flip vertically                     |
+| hyperlink | object  | { url } or { slide }                |
+| line      | object  | { color, width, dashType }          |
+| rectRadius| number  | corner rounding (0-1)               |
+| rotate    | number  | -360 to 360 degrees                 |
+| shadow    | object  | ShadowProps                         |
+| shapeName | string  | optional identifier                 |
+
+LINE DASH TYPES:
+- 'solid', 'dash', 'dashDot', 'lgDash', 'lgDashDot', 'lgDashDotDot', 'sysDash', 'sysDot'
+
+CODE EXAMPLES:
+
+```javascript
+// Rectangle with fill
+slide.addShape(pres.ShapeType.rect, {
+  x: 1, y: 1, w: 3, h: 2,
+  fill: { color: "FF0000" }
+});
+
+// Ellipse
+slide.addShape(pres.ShapeType.ellipse, {
+  x: 5, y: 1, w: 3, h: 2,
+  fill: { type: "solid", color: "0088CC" }
+});
+
+// Line
+slide.addShape(pres.ShapeType.line, {
+  x: 1, y: 4, w: 6, h: 0,
+  line: { color: "FF0000", width: 2, dashType: "lgDash" }
+});
+
+// Shape with text
+slide.addText("Click Me", {
+  shape: pres.ShapeType.roundRect,
+  x: 1, y: 5, w: 2, h: 1,
+  fill: { color: "0088CC" },
+  color: "FFFFFF",
+  align: "center"
+});
+
+// Arrow
+slide.addShape(pres.ShapeType.rightArrow, {
+  x: 4, y: 5, w: 2, h: 1,
+  fill: { color: "00AA00" }
+});
+```
+
+================================================================================
+## API: IMAGES (slide.addImage)
+================================================================================
+
+BASIC SYNTAX:
+```javascript
+slide.addImage({ path: "URL", OPTIONS });
+slide.addImage({ data: "base64string", OPTIONS });
+```
+
+DATA SOURCE (one required):
+| Option | Type   | Description                    |
+|--------|--------|--------------------------------|
+| path   | string | URL (relative or absolute)     |
+| data   | string | base64-encoded image string    |
+
+SUPPORTED FORMATS:
+- Standard: png, jpg, gif
+- Animated GIFs: full animation in MS 365
+- SVG: supported in newest PowerPoint
+
+IMAGE PROPERTIES:
+| Option       | Type    | Default | Description              |
+|--------------|---------|---------|--------------------------|
+| altText      | string  | -       | alt text description     |
+| flipH        | boolean | false   | flip horizontally        |
+| flipV        | boolean | false   | flip vertically          |
+| hyperlink    | object  | -       | { url } or { slide }     |
+| placeholder  | string  | -       | 'title', 'body'          |
+| rotate       | integer | 0       | rotation degrees (0-359) |
+| rounding     | boolean | false   | shapes image into circle |
+| sizing       | object  | -       | cropping/scaling options |
+| transparency | number  | 0       | opacity (0-100)          |
+
+SIZING OPTIONS:
+| Property | Type   | Description                        |
+|----------|--------|------------------------------------|
+| type     | string | 'crop', 'contain', 'cover'         |
+| w        | number | area width (inches)                |
+| h        | number | area height (inches)               |
+| x        | number | horizontal position (crop only)    |
+| y        | number | vertical position (crop only)      |
+
+SIZING BEHAVIORS:
+- contain: shrinks preserving ratio, may leave empty space
+- cover: shrinks to fill area, centered and cropped
+- crop: cuts specified portion using x, y, w, h
+
+IMPORTANT SIZING NOTES:
+- Specifying area larger than image will STRETCH (not shrink) for contain/cover
+- Crop areas extending beyond image boundaries include empty space
+- When sizing is used, w and h represent the effective final image size
+
+PERFORMANCE TIPS:
+- Pre-encode images to base64 to eliminate runtime encoding overhead
+- Large/numerous images increase CPU processing time significantly
+
+CODE EXAMPLES:
+
+```javascript
+// Remote URL
+slide.addImage({
+  path: "https://example.com/image.jpg",
+  x: 1, y: 1, w: 4, h: 3
+});
+
+// Local path
+slide.addImage({
+  path: "images/logo.png",
+  x: 8, y: 0.5, w: 1.5, h: 1
+});
+
+// Base64
+slide.addImage({
+  data: "image/png;base64,iVBORw0KGgoAAAA...",
+  x: 1, y: 5, w: 3, h: 2
+});
+
+// With sizing (contain)
+slide.addImage({
+  path: "images/photo.jpg",
+  x: 1, y: 1, w: 5, h: 4,
+  sizing: { type: "contain", w: 5, h: 4 }
+});
+
+// With sizing (cover)
+slide.addImage({
+  path: "images/banner.jpg",
+  x: 0, y: 0, w: 10, h: 2,
+  sizing: { type: "cover", w: 10, h: 2 }
+});
+
+// Circle image
+slide.addImage({
+  path: "images/avatar.jpg",
+  x: 1, y: 1, w: 2, h: 2,
+  rounding: true
+});
+
+// With hyperlink
+slide.addImage({
+  path: "images/logo.png",
+  x: 8, y: 6, w: 1, h: 0.5,
+  hyperlink: { url: "https://company.com" }
+});
+```
+
+================================================================================
+## API: MEDIA (slide.addMedia)
+================================================================================
+
+BASIC SYNTAX:
+```javascript
+slide.addMedia({ type: "video", path: "URL", OPTIONS });
+slide.addMedia({ type: "audio", data: "base64", OPTIONS });
+slide.addMedia({ type: "online", link: "youtubeURL", OPTIONS });
+```
+
+REQUIRED PARAMETERS:
+| Parameter | Description                         |
+|-----------|-------------------------------------|
+| type      | 'audio', 'video', or 'online'       |
+| path      | URL for audio/video files           |
+| data      | base64 string (alternative to path) |
+| link      | YouTube URL (for 'online' type)     |
+
+MEDIA PROPERTIES:
+| Option | Type   | Description                    |
+|--------|--------|--------------------------------|
+| cover  | string | cover image (base64)           |
+| extn   | string | file extension if path lacks it|
+
+SUPPORTED FORMATS:
+- Video: mpg, mov, mp4, m4v
+- Audio: mp3, wav
+
+CODE EXAMPLES:
+
+```javascript
+// Video from URL
+slide.addMedia({
+  type: "video",
+  path: "https://example.com/video.mp4",
+  x: 1, y: 1, w: 8, h: 4.5
+});
+
+// Video from relative path
+slide.addMedia({
+  type: "video",
+  path: "../media/sample.mov",
+  x: 1, y: 1, w: 6, h: 4
+});
+
+// Audio from base64
+slide.addMedia({
+  type: "audio",
+  data: "audio/mp3;base64,iVtDafDrBF...",
+  x: 1, y: 1, w: 2, h: 2
+});
+
+// YouTube video
+slide.addMedia({
+  type: "online",
+  link: "https://www.youtube.com/embed/Dph6ynRVyUc",
+  x: 1, y: 1, w: 8, h: 4.5
+});
+```
+
+NOTES:
+- YouTube works with MS 365, may error on older versions
+- Video codec support varies by platform
+- Mac can play MPG, Windows may not
+
+================================================================================
+## SLIDE PROPERTIES & METHODS
+================================================================================
+
+ADDING SLIDES:
+```javascript
+// Basic slide
+let slide = pres.addSlide();
+
+// With master slide
+let slide = pres.addSlide({ masterName: "MASTER_NAME" });
+
+// With section
+let slide = pres.addSlide({ sectionTitle: "Section 1" });
+```
+
+SLIDE PROPERTIES:
+| Property    | Type    | Description                              |
+|-------------|---------|------------------------------------------|
+| background  | object  | { color, path, data }                    |
+| color       | string  | default text color (hex)                 |
+| hidden      | boolean | hide slide in presentation               |
+| slideNumber | object  | { x, y, w, h, align, color }             |
+
+SLIDE BACKGROUND:
+```javascript
+// Solid color
+slide.background = { color: "FF0000" };
+
+// Image from path
+slide.background = { path: "images/background.jpg" };
+
+// Image from base64
+slide.background = { data: "image/png;base64,iVBORw..." };
+```
+
+SLIDE NUMBER:
+```javascript
+slide.slideNumber = { x: 0.5, y: "95%", color: "FFFFFF" };
+```
+
+HIDDEN SLIDE:
+```javascript
+slide.hidden = true;
+```
+
+SPEAKER NOTES:
+```javascript
+slide.addNotes("These are my speaker notes for this slide.");
+slide.addNotes("Line 1\nLine 2\nLine 3");
+```
+
+SECTIONS:
+```javascript
+pres.addSection({ title: "Introduction" });
+pres.addSection({ title: "Main Content", order: 2 });
+```
+
+================================================================================
+## API: CHARTS (slide.addChart)
+================================================================================
+
+BASIC SYNTAX:
+```javascript
+slide.addChart(pres.ChartType.TYPE, data, { OPTIONS });
+```
+
+CHART TYPES (via pres.ChartType):
+- area, bar, bar3d, bubble, bubble3d
+- doughnut, line, pie, radar, scatter
+
+DATA FORMAT:
+```javascript
+let data = [
+  {
+    name: "Series 1",
+    labels: ["Jan", "Feb", "Mar", "Apr"],
+    values: [100, 200, 150, 300]
+  },
+  {
+    name: "Series 2",
+    labels: ["Jan", "Feb", "Mar", "Apr"],
+    values: [150, 180, 220, 280]
+  }
+];
+```
+
+GENERAL CHART OPTIONS:
+| Option            | Type    | Default | Description               |
+|-------------------|---------|---------|---------------------------|
+| altText           | string  | -       | accessibility alt text    |
+| chartArea         | object  | -       | fill/border for chart area|
+| chartColors       | array   | -       | array of hex colors       |
+| chartColorsOpacity| number  | 100     | color opacity (1-100)     |
+| holeSize          | number  | 50      | doughnut hole size %      |
+| showDataTable     | boolean | false   | show data table below     |
+| showLabel         | boolean | false   | show data labels          |
+| showLegend        | boolean | false   | show legend               |
+| showPercent       | boolean | false   | show percentages          |
+| showTitle         | boolean | false   | show chart title          |
+| showValue         | boolean | false   | show values               |
+| title             | string  | -       | chart title text          |
+| titleFontSize     | number  | 18      | title font size           |
+
+LEGEND OPTIONS:
+| Option          | Type   | Default  | Description         |
+|-----------------|--------|----------|---------------------|
+| legendFontFace  | string | 'Arial'  | legend font         |
+| legendFontSize  | number | 10       | legend font size    |
+| legendColor     | string | '000000' | legend text color   |
+| legendPos       | string | 'r'      | 'b', 'tr', 'l', 'r', 't' |
+
+CATEGORY AXIS OPTIONS:
+| Option              | Type    | Default    | Description          |
+|---------------------|---------|------------|----------------------|
+| catAxisHidden       | boolean | false      | hide category axis   |
+| catAxisLabelColor   | string  | '000000'   | label color          |
+| catAxisLabelFontFace| string  | 'Arial'    | label font           |
+| catAxisLabelFontSize| integer | 18         | label font size      |
+| catAxisLabelRotate  | integer | -          | label rotation (0-360)|
+| catAxisTitle        | string  | 'Axis Title'| axis title text     |
+| catAxisOrientation  | string  | 'minMax'   | 'maxMin' or 'minMax' |
+| catGridLine         | object  | none       | {size, color, style} |
+| showCatAxisTitle    | boolean | false      | show axis title      |
+
+VALUE AXIS OPTIONS:
+| Option               | Type   | Default    | Description              |
+|----------------------|--------|------------|--------------------------|
+| valAxisHidden        | boolean| false      | hide value axis          |
+| valAxisLabelFormatCode| string| 'General'  | number format code       |
+| valAxisMaxVal        | number | -          | maximum axis value       |
+| valAxisMinVal        | number | -          | minimum axis value       |
+| valAxisMajorUnit     | number | 1.0        | tick step interval       |
+| valAxisTitle         | string | 'Axis Title'| axis title text         |
+| valAxisLogScaleBase  | number | -          | log scale (2-99)         |
+| valAxisDisplayUnit   | string | -          | 'billions', 'millions', etc |
+| valGridLine          | object | -          | grid line style config   |
+
+BAR CHART OPTIONS:
+| Option         | Type   | Default    | Description                    |
+|----------------|--------|------------|--------------------------------|
+| barDir         | string | 'col'      | 'bar' (horiz) or 'col' (vert)  |
+| barGapWidthPct | number | 150        | gap width % (0-500)            |
+| barGrouping    | string | 'clustered'| 'clustered', 'stacked', 'percentStacked' |
+| barOverlapPct  | number | 0          | overlap % (-100 to 100)        |
+
+LINE CHART OPTIONS:
+| Option          | Type    | Default  | Description          |
+|-----------------|---------|----------|----------------------|
+| lineDataSymbol  | string  | 'circle' | marker symbol type   |
+| lineDataSymbolSize| number| 6        | symbol size          |
+| lineSize        | number  | 2        | line thickness       |
+| lineSmooth      | boolean | false    | enable smooth lines  |
+| lineDash        | string  | 'solid'  | line dash style      |
+| displayBlanksAs | string  | 'span'   | 'span' or 'gap'      |
+
+DATA LABEL OPTIONS:
+| Option             | Type    | Default  | Description        |
+|--------------------|---------|----------|--------------------|
+| dataLabelColor     | string  | '000000' | label color        |
+| dataLabelFormatCode| string  | -        | number format      |
+| dataLabelFontBold  | boolean | false    | bold labels        |
+| dataLabelFontSize  | number  | 18       | label font size    |
+| dataLabelPosition  | string  | 'bestFit'| position options   |
+
+3D CHART OPTIONS:
+| Option        | Type    | Default | Description                    |
+|---------------|---------|---------|--------------------------------|
+| bar3DShape    | string  | 'box'   | 'box', 'cylinder', 'cone', etc |
+| v3DRAngAx     | boolean | true    | right angle axes               |
+| v3DPerspective| integer | 18      | perspective (1-240)            |
+| v3DRotX       | integer | -       | X rotation (-90 to 90)         |
+| v3DRotY       | integer | -       | Y rotation (0-360)             |
+
+CODE EXAMPLES:
+
+```javascript
+// Line chart
+let data = [
+  {
+    name: "Sales",
+    labels: ["Jan", "Feb", "Mar", "Apr"],
+    values: [1500, 4600, 5156, 3167]
+  }
+];
+slide.addChart(pres.ChartType.line, data, {
+  x: 1, y: 1, w: 8, h: 4,
+  showLegend: true,
+  legendPos: "b"
+});
+
+// Bar chart
+slide.addChart(pres.ChartType.bar, data, {
+  x: 1, y: 1, w: 8, h: 4,
+  barDir: "bar",
+  barGrouping: "clustered",
+  showValue: true
+});
+
+// Pie chart
+slide.addChart(pres.ChartType.pie, data, {
+  x: 1, y: 1, w: 6, h: 4,
+  showPercent: true,
+  showLegend: true
+});
+
+// Doughnut chart
+slide.addChart(pres.ChartType.doughnut, data, {
+  x: 1, y: 1, w: 6, h: 4,
+  holeSize: 70,
+  showPercent: true
+});
+
+// Multi-series with custom colors
+slide.addChart(pres.ChartType.bar, multiSeriesData, {
+  x: 1, y: 1, w: 8, h: 4,
+  chartColors: ["0088CC", "00AA00", "FF6600"],
+  showLegend: true,
+  barGrouping: "clustered"
+});
+```
+
+COMBO CHARTS:
+```javascript
+slide.addChart(
+  [
+    { type: pres.ChartType.bar, data: barData, options: { barGrouping: "clustered" } },
+    { type: pres.ChartType.line, data: lineData, options: { secondaryValAxis: true } }
+  ],
+  {
+    x: 1, y: 1, w: 8, h: 4,
+    valAxes: [
+      { showValAxisTitle: true, valAxisTitle: "Primary" },
+      { showValAxisTitle: true, valAxisTitle: "Secondary", valGridLine: { style: "none" } }
+    ],
+    catAxes: [{ catAxisTitle: "Categories" }, { catAxisHidden: true }]
+  }
+);
+```
+
+================================================================================
+## SLIDE MASTERS
+================================================================================
+
+DEFINING MASTERS:
+```javascript
+pptx.defineSlideMaster({
+  title: "MASTER_NAME",
+  background: { color: "FFFFFF" },
+  objects: [
+    { line: { x: 0, y: 0.5, w: "100%", line: { color: "0088CC", width: 2 } } },
+    { rect: { x: 0, y: 6.9, w: "100%", h: 0.6, fill: { color: "F1F1F1" } } },
+    { text: { text: "Footer Text", options: { x: 0.5, y: 7, w: 5, h: 0.5 } } },
+    { image: { x: 9, y: 6.9, w: 0.8, h: 0.4, path: "images/logo.png" } }
+  ],
+  slideNumber: { x: 0.3, y: "95%" }
+});
+
+// Use master
+let slide = pptx.addSlide({ masterName: "MASTER_NAME" });
+```
+
+SLIDEMASTER PROPS:
+| Option      | Type    | Required | Description              |
+|-------------|---------|----------|--------------------------|
+| title       | string  | Yes      | unique layout name       |
+| background  | object  | No       | { color, transparency }  |
+| margin      | number  | No       | slide margins (inches)   |
+| margin      | array   | No       | TRBL: [0.5, 0.75, 0.5, 0.75] |
+| objects     | array   | No       | array of slide objects   |
+| slideNumber | object  | No       | { x, y, w, h, align, color } |
+
+BACKGROUND PROPS:
+| Option       | Type   | Default  | Description       |
+|--------------|--------|----------|-------------------|
+| color        | string | '000000' | hex or scheme     |
+| transparency | number | 0        | 0-100 percentage  |
+
+PLACEHOLDERS:
+```javascript
+pptx.defineSlideMaster({
+  title: "PLACEHOLDER_SLIDE",
+  objects: [
+    {
+      placeholder: {
+        options: { name: "body", type: "body", x: 0.6, y: 1.5, w: 12, h: 5 },
+        text: "(placeholder default text)"
+      }
+    }
+  ]
+});
+
+let slide = pptx.addSlide({ masterName: "PLACEHOLDER_SLIDE" });
+slide.addText("Content here!", { placeholder: "body" });
+```
+
+PLACEHOLDER TYPES:
+- title, body, image, chart, table, media
+
+================================================================================
+## SAVING PRESENTATIONS
+================================================================================
+
+All save methods return Promises.
+
+1. WRITEFILE - Save as .pptx file:
+```javascript
+// Browser: triggers download
+// Node.js: saves to disk
+pptx.writeFile({ fileName: "Presentation.pptx" });
+
+// With Promise
+pptx.writeFile({ fileName: "Presentation.pptx" })
+  .then(fileName => console.log(`Created: ${fileName}`));
+
+// With compression
+pptx.writeFile({ fileName: "Presentation.pptx", compression: true });
+```
+
+2. WRITE - Generate other formats:
+```javascript
+pptx.write({ outputType: "base64" })
+  .then(data => console.log(data.substring(0, 100)));
+```
+
+OUTPUT TYPES:
+| Type         | Use Case                    |
+|--------------|----------------------------|
+| blob         | default for browsers       |
+| arraybuffer  | WebAssembly, binary tools  |
+| base64       | API uploads (Google Drive) |
+| nodebuffer   | Node.js with fs.writeFile  |
+| binarystring | binary string output       |
+| uint8array   | typed array output         |
+
+3. STREAM - Node.js streaming:
+```javascript
+// Express.js example
+pptx.stream()
+  .then(data => {
+    app.get("/", (req, res) => {
+      res.writeHead(200, {
+        "Content-disposition": "attachment;filename=file.pptx",
+        "Content-Length": data.length
+      });
+      res.end(new Buffer(data, "binary"));
+    });
+    app.listen(3000, () => {
+      console.log("App listening on port 3000!");
+    });
+  })
+  .catch(err => {
+    console.log("ERROR: " + err);
+  });
+```
+
+MULTIPLE PRESENTATIONS:
+```javascript
+// Each presentation needs fresh instance
+let pptx1 = new pptxgen();
+pptx1.addSlide().addText("Pres 1", { x: 1, y: 1 });
+pptx1.writeFile({ fileName: "Presentation-1.pptx" });
+
+let pptx2 = new pptxgen();
+pptx2.addSlide().addText("Pres 2", { x: 1, y: 1 });
+pptx2.writeFile({ fileName: "Presentation-2.pptx" });
+```
+
+================================================================================
+## HTML TO POWERPOINT
+================================================================================
+
+Convert HTML tables to PowerPoint slides with auto-pagination.
+
+SYNTAX:
+```javascript
+pptx.tableToSlides("htmlTableElementId");
+pptx.tableToSlides("htmlTableElementId", { OPTIONS });
+```
+
+OPTIONS:
+| Option             | Type    | Default | Description                    |
+|--------------------|---------|---------|--------------------------------|
+| x                  | number  | 1.0     | horizontal position            |
+| y                  | number  | 1.0     | vertical position              |
+| w                  | number  | 100%    | width                          |
+| h                  | number  | 100%    | height                         |
+| addHeaderToEach    | boolean | false   | add headers to each slide      |
+| autoPage           | boolean | true    | create slides on overflow      |
+| autoPageCharWeight | number  | 0.0     | character weight (-1.0 to 1.0) |
+| autoPageLineWeight | number  | 0.0     | line weight (-1.0 to 1.0)      |
+| colW               | number  | -       | column widths array            |
+| masterSlideName    | string  | -       | master slide name              |
+| newSlideStartY     | number  | -       | y position after first slide   |
+| slideMargin        | number  | 1.0     | slide margins                  |
+
+HTML DATA ATTRIBUTES:
+```html
+<th data-pptx-min-width="0.6" style="width: 5%">Row</th>
+<th data-pptx-width="8.5" style="width: 75%">Description</th>
+```
+
+CODE EXAMPLES:
+```javascript
+// Basic conversion
+pptx.tableToSlides("myTableId");
+
+// With master slide
+pptx.tableToSlides("myTableId", { master: "MASTER_SLIDE" });
+
+// With additional elements
+pptx.tableToSlides("myTableId", {
+  addText: { text: "Report Title", options: { x: 1, y: 0.5, color: "0088CC" } },
+  addImage: { path: "images/logo.png", x: 10, y: 0.5, w: 1.2, h: 0.75 }
+});
+
+// One-click export button
+<button onclick="{ var pptx=new PptxGenJS(); pptx.tableToSlides('tableId'); pptx.writeFile(); }">
+  Export to PPTX
+</button>
+```
+
+LIMITATIONS:
+- CSS styles only at cell level (no word-level)
+- Nested tables not supported (only text extracted)
+- Hidden tables won't auto-size columns correctly
+
+================================================================================
+## INTEGRATION BY ENVIRONMENT
+================================================================================
+
+NODE.JS (v18+):
+```javascript
+import pptxgen from "pptxgenjs"
+```
+
+BROWSER BUNDLERS (Webpack, Vite, React, Angular, Vue):
+```javascript
+import pptxgen from "pptxgenjs"
+```
+
+PLAIN BROWSER:
+```html
+<script src=".../pptxgen.bundle.js"></script>
+<script>
+  let pptx = new PptxGenJS();
+</script>
+```
+
+WEB WORKER:
+```javascript
+import pptxgen from "pptxgenjs"
+// Transfer data back via postMessage
+```
+
+SERVERLESS (AWS Lambda, Cloudflare Workers):
+```javascript
+// ESM
+import pptxgen from "pptxgenjs"
+
+// CommonJS
+const pptxgen = require("pptxgenjs")
+```
+
+ELECTRON:
+- Main Process: same as Node.js
+- Renderer Process: same as browser bundlers
+
+WEBPACK 5 TROUBLESHOOTING:
+If you encounter: "UnhandledSchemeError: Reading from 'node:fs' is not handled by plugins"
+
+This stems from package.json browser field. Fix with custom Webpack plugin:
+1. Add the plugin code from: github.com/gitbrent/PptxGenJS/tree/gh-pages/docusaurus-plugin
+2. Update package.json: "pptxgenjs-plugin": "file:docusaurus-plugin/src"
+3. Run: npm i
+4. Add to webpack/docusaurus config: plugins: ["pptxgenjs-plugin"]
+
+INTEGRATION DEMOS:
+| Environment       | Demo                                                    |
+|-------------------|---------------------------------------------------------|
+| React + Vite      | gitbrent.github.io/PptxGenJS/demo/vite/index.html       |
+| Node.js           | github.com/gitbrent/PptxGenJS/tree/master/demos/node    |
+| Browser Script    | gitbrent.github.io/PptxGenJS/demo/browser/index.html    |
+| Web Worker        | gitbrent.github.io/PptxGenJS/demo/browser/worker_test.html |
+
+================================================================================
+## COMPLETE SHAPE TYPES REFERENCE
+================================================================================
+
+All 180+ shapes available via pres.ShapeType:
+
+BASIC SHAPES:
+rect, roundRect, snip1Rect, snip2DiagRect, snip2SameRect, snipRoundRect
+round1Rect, round2DiagRect, round2SameRect, ellipse, triangle, rtTriangle
+parallelogram, trapezoid, diamond, pentagon, hexagon, heptagon, octagon
+decagon, dodecagon, pie, chord, teardrop, frame, halfFrame, corner, diagStripe
+plus, cross, cube, can, foldedCorner, bevel, donut, noSmoking, blockArc
+
+ARROWS:
+rightArrow, leftArrow, upArrow, downArrow, leftRightArrow, upDownArrow
+quadArrow, leftRightUpArrow, bentArrow, uturnArrow, leftUpArrow
+bentUpArrow, curvedRightArrow, curvedLeftArrow, curvedUpArrow, curvedDownArrow
+stripedRightArrow, notchedRightArrow, chevron, homePlate, swooshArrow
+
+ARROW CALLOUTS:
+rightArrowCallout, leftArrowCallout, upArrowCallout, downArrowCallout
+leftRightArrowCallout, upDownArrowCallout, quadArrowCallout
+
+STARS & BANNERS:
+star4, star5, star6, star7, star8, star10, star12, star16, star24, star32
+ribbon, ribbon2, ellipseRibbon, ellipseRibbon2, verticalScroll, horizontalScroll
+wave, doubleWave, irregularSeal1, irregularSeal2
+
+CALLOUTS:
+wedgeRectCallout, wedgeRoundRectCallout, wedgeEllipseCallout
+cloudCallout, borderCallout1, borderCallout2, borderCallout3
+accentCallout1, accentCallout2, accentCallout3
+accentBorderCallout1, accentBorderCallout2, accentBorderCallout3
+callout1, callout2, callout3
+
+FLOWCHART:
+flowChartProcess, flowChartAlternateProcess, flowChartDecision
+flowChartInputOutput, flowChartPredefinedProcess, flowChartInternalStorage
+flowChartDocument, flowChartMultidocument, flowChartTerminator
+flowChartPreparation, flowChartManualInput, flowChartManualOperation
+flowChartConnector, flowChartOffpageConnector, flowChartPunchedCard
+flowChartPunchedTape, flowChartSummingJunction, flowChartOr
+flowChartCollate, flowChartSort, flowChartExtract, flowChartMerge
+flowChartOnlineStorage, flowChartDelay, flowChartMagneticTape
+flowChartMagneticDisk, flowChartMagneticDrum, flowChartDisplay
+
+CONNECTORS:
+line, lineInv, straightConnector1
+curvedConnector2, curvedConnector3, curvedConnector4, curvedConnector5
+bentConnector2, bentConnector3, bentConnector4, bentConnector5
+
+ACTION BUTTONS:
+actionButtonBackPrevious, actionButtonForwardNext, actionButtonBeginning
+actionButtonEnd, actionButtonHome, actionButtonInformation, actionButtonReturn
+actionButtonDocument, actionButtonSound, actionButtonMovie
+actionButtonHelp, actionButtonBlank
+
+SYMBOLS & MISC:
+heart, lightningBolt, sun, moon, cloud, arc, plaque, gear6, gear9
+bracePair, bracketPair, leftBrace, rightBrace, leftBracket, rightBracket
+smileyFace, funnel, mathPlus, mathMinus, mathMultiply, mathDivide
+mathEqual, mathNotEqual, cornerTabs, squareTabs, plaqueTabs
+chartPlus, chartStar, chartX, leftCircularArrow, leftRightCircularArrow
+circularArrow, curvedConnector2
+
+================================================================================
+## TROUBLESHOOTING: "NEEDS REPAIR" ERRORS
+================================================================================
+
+PowerPoint repair errors indicate XML doesn't conform to OOXML spec.
+
+DIAGNOSIS STEPS:
+
+1. ISOLATE PROBLEMATIC SLIDE:
+   - Generate with only a few slides
+   - Add slides back one by one
+   - Test after each addition
+
+2. PINPOINT PROBLEMATIC FEATURE:
+   - Remove elements one by one (text, images, tables, charts, shapes)
+   - Test after each removal
+   - Try different options on auto-paged tables/charts
+
+RESOLUTION:
+- Review options against documentation
+- Check for typos, wrong data types, out-of-bounds values
+- Search GitHub issues (open and closed)
+- Open new issue with: version, minimal code example, error messages
+
+================================================================================
+## RESOURCES
+================================================================================
+
+- GitHub: https://github.com/gitbrent/PptxGenJS
+- npm: https://npmjs.com/package/pptxgenjs
+- Live Demo: https://gitbrent.github.io/PptxGenJS/demos/
+- Stack Overflow: https://stackoverflow.com/questions/tagged/pptxgenjs
+- jsFiddle: https://jsfiddle.net/gitbrent/L1uctxm0/
+
+DEMO FILES:
+- demos/modules/demo_chart.mjs
+- demos/modules/demo_image.mjs
+- demos/modules/demo_media.mjs
+- demos/modules/demo_shape.mjs
+- demos/node/demo.js
+- demos/node/demo_stream.js
+- demos/browser/index.html
+
+================================================================================
+## END OF DOCUMENTATION
+================================================================================

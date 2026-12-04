@@ -1,0 +1,615 @@
+{
+  "deckName": "Bài 1: Kỹ thuật xung và Mạch biến đổi xung RC",
+  "totalSlides": 6,
+  "colorPalette": {
+    "primary": "#2E5266",
+    "secondary": "#6E8898",
+    "accent": "#9FB1BC",
+    "text": "#2C3E50",
+    "background": "#FFFFFF"
+  },
+  "slides": [
+    {
+      "slideNumber": 1,
+      "title": "BÀI 1: KỸ THUẬT XUNG VÀ MẠCH BIẾN ĐỔI XUNG RC",
+      "type": "title",
+      "session": "Buổi 1",
+      "section": "S1 - Nhập môn kỹ thuật xung",
+      "coveredKUs": ["KU-01"],
+      "objective": "Giới thiệu tên bài học, bối cảnh ứng dụng radar và phạm vi nghiên cứu mạch RC.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Học phần: Kỹ thuật xung số và Vi xử lý (Mã K18000)",
+        "Trọng tâm: Tham số xung vuông thực tế và mạch RC tuyến tính",
+        "Thời lượng chuyên đề: 06 tiết lý thuyết, 02 tiết thực hành mô phỏng"
+      ],
+      "notesElaboration": [
+        "Giới thiệu vị trí bài Kỹ thuật xung trong học phần K18000 dành cho kỹ sư và sĩ quan chuyên ngành kỹ thuật.",
+        "Nêu mối liên hệ trực tiếp giữa dạng xung thực tế và đáp ứng quá độ của các mạch điện trở - tụ điện RC.",
+        "Thông báo cấu trúc 6 tiết lý thuyết kết hợp 2 tiết mô phỏng mạch trên phần mềm Proteus."
+      ],
+      "densityLevel": 1,
+      "keyTerms": ["Kỹ thuật xung", "Tín hiệu xung", "Mạch RC"],
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "low",
+        "sourceAnchor": "Bài giảng Kỹ thuật xung số – Bài 1 – Trang 1",
+        "kind": "image",
+        "description": "Minh họa anten radar và dạng sóng xung vuông hiển thị trên màn hình dao động ký.",
+        "renderDescription": "STYLE: clean academic technical cover, palette #2E5266. SUBJECT: naval radar waveform and digital rectangular pulse trace on oscilloscope grid. LABELS: none.",
+        "altText": "Hình ảnh mở đầu Bài 1 thể hiện tín hiệu xung vuông trên màn hình dao động ký.",
+        "mustIncludeLabels": [],
+        "mustNotInclude": ["cartoon", "chữ chồng lấn"],
+        "visualSpec": {
+          "_purpose": "documentation-only",
+          "image": {
+            "subject": "Oscilloscope square pulse trace for pulse techniques lecture",
+            "style": "technical illustration"
+          }
+        }
+      },
+      "speakerNotes": "Chào mừng các em đến với Bài 1 của học phần Kỹ thuật xung số và Vi xử lý mang mã số K18000. Trong các hệ thống radar đo khoảng cách, thông tin số hay điều khiển tự động, tín hiệu không tồn tại dạng sóng sin liên tục mà xuất hiện dưới dạng các xung điện áp rời rạc. Hôm nay chúng ta sẽ tìm hiểu bản chất các tham số xung vuông thực tế, sau đó phân tích hai mạch biến đổi xung kinh điển nhất bằng điện trở và tụ điện là mạch tích phân RC và mạch vi phân RC. Trước hết, hãy cùng điểm qua các chuẩn đầu ra cụ thể của bài học.",
+      "sources": [
+        "Bài giảng Kỹ thuật xung số và Vi xử lý (K18000) – Bài 1 – Trang 1"
+      ],
+      "pacing": {
+        "suggestedMinutes": 2.0,
+        "basis": "slide-type override"
+      },
+      "style": {
+        "colorPalette": {
+          "name": "Education/Learning",
+          "primary": "#2E5266",
+          "secondary": "#6E8898",
+          "accent": "#9FB1BC",
+          "text": "#2C3E50",
+          "background": "#FFFFFF",
+          "wcagStandard": "AAA"
+        },
+        "typographyPt": {
+          "h1": 44,
+          "h2": 32,
+          "h3": 26,
+          "body": 26,
+          "bullets": 24,
+          "caption": 20,
+          "lineSpacing": 1.25
+        },
+        "layout": {
+          "ratio": "16:9",
+          "marginPx": 30,
+          "maxBullets": 6,
+          "preferredBullets": "4–6",
+          "visualTextRatio": "60/40",
+          "signatureOverlay": {
+            "enabled": false,
+            "position": "bottom-right",
+            "heightPx": 24
+          }
+        }
+      },
+      "animation": {
+        "allowed": ["Appear", "Fade", "None"],
+        "recommended": "Fade"
+      },
+      "wcag": {
+        "contrastMinimum": "AA (>=4.5:1)"
+      }
+    },
+    {
+      "slideNumber": 2,
+      "title": "CHUẨN ĐẦU RA BÀI HỌC KỸ THUẬT XUNG",
+      "type": "outcomes",
+      "session": "Buổi 1",
+      "section": "S1 - Nhập môn kỹ thuật xung",
+      "coveredKUs": ["KU-01", "KU-02"],
+      "objective": "Xác định bốn năng lực cốt lõi sinh viên phải đạt được sau khi hoàn thành Bài 1.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Kiến thức: Định nghĩa các tham số xung vuông và hệ số đầy",
+        "Phân tích mạch: Giải thích quá trình nạp xả tụ trong mạch RC",
+        "Kỹ năng vẽ: Dựng giản đồ xung vào ra theo hằng số thời gian",
+        "Thực hành: Kiểm chứng dạng sóng mạch RC trên phần mềm Proteus"
+      ],
+      "notesElaboration": [
+        "Yêu cầu nắm chắc các ký hiệu biên độ Um, độ rộng xung tx, chu kỳ Tx, độ rỗng Q và hệ số đầy D.",
+        "Nhấn mạnh việc tính hằng số thời gian tau = R*C và so sánh với độ rộng xung tx để dự đoán chế độ mạch.",
+        "Rèn khả năng vẽ đúng chiều sườn xung, độ sụt đỉnh và các xung nhọn hai cực tính trên trục thời gian.",
+        "Kết nối lý thuyết trên lớp với bài thực hành đo dạng sóng bằng dao động ký ảo trong Proteus."
+      ],
+      "densityLevel": 1,
+      "keyTerms": ["Độ rộng xung", "Hằng số thời gian", "Giản đồ xung", "Proteus"],
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "low",
+        "sourceAnchor": "Bài giảng Kỹ thuật xung số – Bài 1 – Mục tiêu bài học",
+        "kind": "process",
+        "description": "Lộ trình bốn bậc năng lực từ khái niệm xung đến mô phỏng mạch RC.",
+        "renderDescription": "DIAGRAM TYPE: process. NODES: Tham số xung, Quá độ mạch RC, Vẽ giản đồ xung, Mô phỏng Proteus. CONNECTIONS: sequential left-to-right arrows. STYLE: clean step progression, palette #2E5266. LABELS: Tham số xung, Quá độ RC, Giản đồ xung, Proteus.",
+        "altText": "Sơ đồ bốn bậc chuẩn đầu ra từ nhận biết tham số xung đến mô phỏng mạch trên Proteus.",
+        "mustIncludeLabels": ["Tham số xung", "Quá độ RC", "Giản đồ xung", "Proteus"],
+        "mustNotInclude": ["icon trang trí thừa"],
+        "visualSpec": {
+          "_purpose": "documentation-only",
+          "process": {
+            "steps": [
+              "1. Tham số tín hiệu xung",
+              "2. Phân tích quá độ mạch RC",
+              "3. Vẽ giản đồ xung vào/ra",
+              "4. Mô phỏng kiểm chứng Proteus"
+            ],
+            "direction": "LR"
+          }
+        }
+      },
+      "speakerNotes": "Để định hướng việc nghe giảng và tự học hiệu quả, các em hãy lưu ý bốn chuẩn đầu ra theo tiến trình bậc thang bên phải. Thứ nhất, các em cần định nghĩa chính xác tham số xung vuông như độ rộng tx, chu kỳ Tx và hệ số đầy. Thứ hai, các em giải thích được quá trình nạp xả tụ để suy ra điều kiện làm việc của mạch RC. Thứ ba là kỹ năng vẽ đúng giản đồ xung vào ra, và cuối cùng là kiểm chứng dạng sóng trên Proteus. Bây giờ ta đi vào mạch tích phân RC.",
+      "sources": [
+        "Bài giảng Kỹ thuật xung số và Vi xử lý (K18000) – Bài 1, Mục tiêu – Trang 2"
+      ],
+      "pacing": {
+        "suggestedMinutes": 2.0,
+        "basis": "slide-type override"
+      },
+      "style": {
+        "colorPalette": {
+          "name": "Education/Learning",
+          "primary": "#2E5266",
+          "secondary": "#6E8898",
+          "accent": "#9FB1BC",
+          "text": "#2C3E50",
+          "background": "#FFFFFF",
+          "wcagStandard": "AAA"
+        },
+        "typographyPt": {
+          "h1": 44,
+          "h2": 32,
+          "h3": 26,
+          "body": 26,
+          "bullets": 24,
+          "caption": 20,
+          "lineSpacing": 1.25
+        },
+        "layout": {
+          "ratio": "16:9",
+          "marginPx": 30,
+          "maxBullets": 6,
+          "preferredBullets": "4–6",
+          "visualTextRatio": "50/50",
+          "signatureOverlay": {
+            "enabled": false,
+            "position": "bottom-right",
+            "heightPx": 24
+          }
+        }
+      },
+      "animation": {
+        "allowed": ["Appear", "Fade", "None"],
+        "recommended": "Appear"
+      },
+      "wcag": {
+        "contrastMinimum": "AA (>=4.5:1)"
+      }
+    },
+    {
+      "slideNumber": 3,
+      "title": "MẠCH TÍCH PHÂN RC (LỌC THÔNG THẤP TUYẾN TÍNH)",
+      "type": "concept",
+      "session": "Buổi 1",
+      "section": "S2 - Mạch biến đổi xung RC",
+      "coveredKUs": ["KU-03"],
+      "objective": "Phân tích sơ đồ nguyên lý, điều kiện hằng số thời gian và công thức điện áp ra của mạch tích phân RC.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Cấu trúc: Điện trở R nối tiếp nguồn vào, áp ra lấy trên tụ C",
+        "Hằng số thời gian: τ = R × C đặc trưng tốc độ nạp xả tụ",
+        "Điều kiện tích phân: τ ≫ tx (thực tế chọn τ ≥ 5 × tx)",
+        "Tần số cắt miền tần số: fc = 1 / (2πRC) suy hao thành phần cao",
+        "Đáp ứng xung vuông: Sườn ra tăng giảm dạng mũ thành xung tam giác"
+      ],
+      "notesElaboration": [
+        "Nhấn mạnh dấu hiệu nhận diện mạch tích phân RC: điện áp ra Vout luôn được lấy song song hai đầu tụ điện C.",
+        "Trình bày ý nghĩa vật lý của hằng số thời gian tau = R*C tính bằng giây (Ôm nhân Fara).",
+        "Giải thích khi tau rất lớn so với độ rộng xung tx, tụ mới nạp ở đoạn đầu gần tuyến tính nên Vout tỉ lệ tích phân Vin.",
+        "Liên hệ góc nhìn miền tần số: mạch đóng vai trò bộ lọc thông thấp có tần số cắt fc = 1/(2πRC).",
+        "Mô tả hiện tượng bo tròn sườn xung vuông và biến đổi xung vuông thành dạng răng cưa hoặc tam giác."
+      ],
+      "densityLevel": 2,
+      "definitionBox": {
+        "label": "ĐỊNH NGHĨA CHUẨN",
+        "text": "Mạch tích phân RC tạo điện áp ra trên tụ C xấp xỉ tỉ lệ với tích phân theo thời gian của điện áp vào khi τ = R·C ≫ tx."
+      },
+      "keyTerms": ["Mạch tích phân RC", "Hằng số thời gian τ", "Tần số cắt fc", "Nạp xả tụ"],
+      "guidingQuestions": [
+        {
+          "type": "prediction",
+          "question": "Nếu ta giảm giá trị tụ C đi 10 lần trong khi giữ nguyên R và tx thì dạng xung ra thay đổi ra sao?",
+          "purpose": "Kiểm tra khả năng suy luận tác động của hằng số thời gian τ lên độ dốc sườn xung",
+          "timing": "after_diagram"
+        }
+      ],
+      "visual": {
+        "mode": "reconstruct",
+        "criticality": "high",
+        "sourceAnchor": "Bài giảng Kỹ thuật xung số – Hình 1.6 Mạch tích phân RC – Trang 14",
+        "kind": "circuit",
+        "description": "Sơ đồ nguyên lý mạch tích phân / lọc thông thấp RC với Vin, điện trở R, tụ điện C và Vout.",
+        "renderDescription": "DIAGRAM TYPE: circuit schematic. COMPONENTS: Vin(left), Resistor R(top horizontal), Capacitor C(vertical to GND), Vout(right node between R and C), GND(bottom). STYLE: standard IEC/IEEE clean black-and-blue schematic. LABELS: Vin, R, C, Vout, GND.",
+        "altText": "Sơ đồ mạch tích phân RC gồm điện trở R mắc nối tiếp với tụ điện C nối đất, điện áp ra Vout lấy trên tụ C.",
+        "mustIncludeLabels": ["Vin", "R", "C", "Vout", "GND"],
+        "mustNotInclude": ["op-amp", "transistor", "cuộn cảm L"],
+        "visualSpec": {
+          "_purpose": "documentation-only",
+          "circuit": {
+            "type": "rc_lowpass",
+            "components": [
+              { "kind": "resistor", "label": "R", "value": "10kΩ", "direction": "right" },
+              { "kind": "capacitor", "label": "C", "value": "100nF", "direction": "down" },
+              { "kind": "ground", "label": "GND" }
+            ],
+            "description": "Mạch tích phân RC: Vin -> R -> Vout -> C -> GND"
+          }
+        }
+      },
+      "speakerNotes": "Bây giờ chúng ta phân tích mạch tích phân RC, hay còn gọi là mạch lọc thông thấp RC. Quan sát sơ đồ bên phải, điểm nhận diện quan trọng nhất là điện trở R nối tiếp đầu vào Vin, còn điện áp ra Vout lấy trực tiếp trên hai đầu tụ điện C. Do áp trên tụ không đổi đột ngột, tốc độ nạp xả phụ thuộc hằng số thời gian tau bằng R nhân C. Khi tau lớn hơn rất nhiều độ rộng xung tx, tụ nạp chậm gần tuyến tính, biến xung vuông thành xung tam giác. Nếu ta hoán đổi R và C thì sao? Ta xem bảng so sánh sau.",
+      "sources": [
+        "Bài giảng Kỹ thuật xung số và Vi xử lý (K18000) – Mục 1.2.2, Hình 1.6 – Trang 14"
+      ],
+      "pacing": {
+        "suggestedMinutes": 4.0,
+        "basis": "base rate"
+      },
+      "style": {
+        "colorPalette": {
+          "name": "Education/Learning",
+          "primary": "#2E5266",
+          "secondary": "#6E8898",
+          "accent": "#9FB1BC",
+          "text": "#2C3E50",
+          "background": "#FFFFFF",
+          "wcagStandard": "AAA"
+        },
+        "typographyPt": {
+          "h1": 44,
+          "h2": 32,
+          "h3": 26,
+          "body": 26,
+          "bullets": 24,
+          "caption": 20,
+          "lineSpacing": 1.25
+        },
+        "layout": {
+          "ratio": "16:9",
+          "marginPx": 30,
+          "maxBullets": 6,
+          "preferredBullets": "4–6",
+          "visualTextRatio": "60/40",
+          "signatureOverlay": {
+            "enabled": false,
+            "position": "bottom-right",
+            "heightPx": 24
+          }
+        }
+      },
+      "animation": {
+        "allowed": ["Appear", "Fade", "None"],
+        "recommended": "Appear"
+      },
+      "wcag": {
+        "contrastMinimum": "AA (>=4.5:1)"
+      }
+    },
+    {
+      "slideNumber": 4,
+      "title": "SO SÁNH MẠCH VI PHÂN RC VÀ MẠCH TÍCH PHÂN RC",
+      "type": "comparison",
+      "session": "Buổi 1",
+      "section": "S2 - Mạch biến đổi xung RC",
+      "coveredKUs": ["KU-03", "KU-04"],
+      "objective": "Phân biệt rõ cấu tạo, điều kiện hằng số thời gian, dạng sóng ra và ứng dụng của hai mạch RC.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Vị trí lấy áp ra: Vi phân lấy trên R, tích phân lấy trên C",
+        "Điều kiện mạch: Vi phân cần τ ≪ tx; tích phân cần τ ≫ tx",
+        "Đặc tính lọc: Vi phân là lọc thông cao; tích phân là thông thấp",
+        "Dạng sóng ra: Vi phân tạo xung kim nhọn; tích phân tạo xung tam giác",
+        "Ứng dụng chính: Tạo xung kích đồng bộ so với tách xung rộng"
+      ],
+      "notesElaboration": [
+        "So sánh trực quan sự hoán đổi vị trí giữa điện trở R và tụ điện C dẫn đến hai chức năng đối lập hoàn toàn.",
+        "Nhắc sinh viên không bao giờ nhầm dấu bất đẳng thức: vi phân đòi hỏi tau rất nhỏ, tích phân đòi hỏi tau rất lớn.",
+        "Liên hệ đặc tính tần số: tụ C cản thành phần một chiều ở mạch vi phân nhưng dẫn tần số cao xuống mass ở mạch tích phân.",
+        "Nêu hình ảnh đặc trưng trên dao động ký: hai xung kim ngược cực tính ở sườn lên/xuống của mạch vi phân.",
+        "Đưa ví dụ thực tế trong radar và mạch số: mạch vi phân phát hiện cạnh xung, mạch tích phân lọc nhiễu xung hẹp."
+      ],
+      "densityLevel": 2,
+      "keyTerms": ["Mạch vi phân RC", "Mạch tích phân RC", "Xung kim", "Lọc thông cao"],
+      "guidingQuestions": [
+        {
+          "type": "application",
+          "question": "Trong mạch tạo xung kích hoạt theo sườn lên của xung vuông, ta nên dùng mạch vi phân hay tích phân?",
+          "purpose": "Gắn bảng so sánh với quyết định thiết kế mạch thực tế",
+          "timing": "after_diagram"
+        }
+      ],
+      "visual": {
+        "mode": "reconstruct",
+        "criticality": "high",
+        "sourceAnchor": "Bài giảng Kỹ thuật xung số – Bảng tổng hợp Mục 1.2 – Trang 16",
+        "kind": "table",
+        "description": "Bảng so sánh năm tiêu chí kỹ thuật giữa mạch vi phân RC và mạch tích phân RC.",
+        "renderDescription": "DIAGRAM TYPE: table. COLUMNS: Tiêu chí, Mạch vi phân RC, Mạch tích phân RC. ROWS: Vị trí Vout, Điều kiện τ và tx, Tính chất lọc, Dạng sóng ra, Ứng dụng tiêu biểu. STYLE: clean 3-column academic comparison table, header #2E5266. LABELS: Vi phân RC, Tích phân RC, τ ≪ tx, τ ≫ tx.",
+        "altText": "Bảng so sánh mạch vi phân RC và mạch tích phân RC theo năm tiêu chí kỹ thuật.",
+        "mustIncludeLabels": ["Mạch vi phân RC", "Mạch tích phân RC", "τ ≪ tx", "τ ≫ tx", "Xung kim"],
+        "mustNotInclude": ["mạch hạn biên diode"],
+        "visualSpec": {
+          "_purpose": "documentation-only",
+          "table": {
+            "columns": ["Tiêu chí so sánh", "Mạch vi phân RC", "Mạch tích phân RC"],
+            "rows": [
+              ["Vị trí lấy Vout", "Trên điện trở R", "Trên tụ điện C"],
+              ["Điều kiện hằng số τ", "τ = R·C ≪ tx (τ ≤ 0,1·tx)", "τ = R·C ≫ tx (τ ≥ 5·tx)"],
+              ["Tính chất tần số", "Lọc thông cao (HPF)", "Lọc thông thấp (LPF)"],
+              ["Dạng xung ra (vào vuông)", "Xung kim nhọn hai cực tính", "Xung sườn mũ / tam giác"],
+              ["Ứng dụng tiêu biểu", "Tạo xung kích đồng bộ cạnh", "Lọc nhiễu, tách xung rộng"]
+            ]
+          }
+        }
+      },
+      "speakerNotes": "Bảng so sánh này tóm lược toàn bộ sự khác biệt bản chất giữa hai mạch biến đổi xung chỉ bằng hai linh kiện R và C. Chỉ cần hoán đổi vị trí lấy áp ra từ tụ C sang trở R và đảo ngược điều kiện hằng số thời gian, hành vi mạch đã thay đổi hoàn toàn. Mạch vi phân cần tau rất nhỏ so với tx để tạo các xung kim nhọn tại hai sườn xung. Ngược lại, mạch tích phân cần tau rất lớn để làm mượt tín hiệu và lọc nhiễu xung hẹp. Hãy nhớ năm dòng này cho câu hỏi trắc nghiệm kế tiếp.",
+      "sources": [
+        "Bài giảng Kỹ thuật xung số và Vi xử lý (K18000) – Mục 1.2.1 & 1.2.2 – Trang 12–16"
+      ],
+      "pacing": {
+        "suggestedMinutes": 3.5,
+        "basis": "base rate"
+      },
+      "style": {
+        "colorPalette": {
+          "name": "Education/Learning",
+          "primary": "#2E5266",
+          "secondary": "#6E8898",
+          "accent": "#9FB1BC",
+          "text": "#2C3E50",
+          "background": "#FFFFFF",
+          "wcagStandard": "AAA"
+        },
+        "typographyPt": {
+          "h1": 44,
+          "h2": 32,
+          "h3": 26,
+          "body": 26,
+          "bullets": 24,
+          "caption": 20,
+          "lineSpacing": 1.25
+        },
+        "layout": {
+          "ratio": "16:9",
+          "marginPx": 30,
+          "maxBullets": 6,
+          "preferredBullets": "4–6",
+          "visualTextRatio": "60/40",
+          "signatureOverlay": {
+            "enabled": false,
+            "position": "bottom-right",
+            "heightPx": 24
+          }
+        }
+      },
+      "animation": {
+        "allowed": ["Appear", "Fade", "None"],
+        "recommended": "Appear"
+      },
+      "wcag": {
+        "contrastMinimum": "AA (>=4.5:1)"
+      }
+    },
+    {
+      "slideNumber": 5,
+      "title": "KIỂM TRA NHANH: THIẾT KẾ MẠCH TÍCH PHÂN RC",
+      "type": "quiz",
+      "session": "Buổi 1",
+      "section": "S2 - Mạch biến đổi xung RC",
+      "coveredKUs": ["KU-03", "KU-04"],
+      "objective": "Kiểm tra nhanh khả năng chọn đúng điều kiện thông số cho mạch tích phân RC.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Câu hỏi: Xung vuông có tx = 1 ms, cần mạch tích phân RC",
+        "A. Lấy áp ra trên R và chọn τ = 0,05 ms",
+        "B. Lấy áp ra trên C và chọn τ = 0,05 ms",
+        "C. Lấy áp ra trên C và chọn τ = 10 ms",
+        "D. Lấy áp ra trên R và chọn τ = 10 ms"
+      ],
+      "notesElaboration": [
+        "Cho bài toán số liệu cụ thể tx = 1 ms để kiểm tra đồng thời hai điều kiện vị trí Vout và giá trị tau.",
+        "Phương án A chính là điều kiện chuẩn của mạch vi phân RC, không phải mạch tích phân.",
+        "Phương án B lấy áp trên C nhưng tau = 0,05 ms quá nhỏ nên dạng sóng ra gần giống nguyên vẹn xung vào.",
+        "Phương án C đúng hoàn toàn: lấy áp ra trên tụ C và tau = 10 ms = 10 * tx thỏa mãn τ ≥ 5*tx.",
+        "Phương án D là mạch truyền đạt xung qua tụ nối tầng chứ không phải mạch tích phân."
+      ],
+      "densityLevel": 1,
+      "keyTerms": ["Kiểm tra nhanh", "Chọn hằng số τ", "Mạch tích phân RC"],
+      "miniCheck": {
+        "question": "Đáp án đúng: C (Lấy Vout trên tụ C và τ = 10 ms ≥ 5 × tx)."
+      },
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "low",
+        "sourceAnchor": "Bài giảng Kỹ thuật xung số – Câu hỏi ôn tập Mục 1.2 – Trang 17",
+        "kind": "table",
+        "description": "Bảng ma trận bốn phương án kết hợp vị trí Vout và giá trị hằng số thời gian τ.",
+        "renderDescription": "DIAGRAM TYPE: table. COLUMNS: Phương án, Vị trí Vout, Giá trị τ, Tỉ số τ/tx. ROWS: A|Trên R|0,05 ms|0,05; B|Trên C|0,05 ms|0,05; C|Trên C|10 ms|10; D|Trên R|10 ms|10. STYLE: academic quiz matrix, header #2E5266. LABELS: A, B, C, D, τ/tx.",
+        "altText": "Bảng ma trận bốn phương án trắc nghiệm phân tích vị trí Vout và tỉ số tau trên tx.",
+        "mustIncludeLabels": ["Phương án", "Vị trí Vout", "Giá trị τ", "Tỉ số τ/tx"],
+        "mustNotInclude": ["ô tô màu đáp án đúng"],
+        "visualSpec": {
+          "_purpose": "documentation-only",
+          "table": {
+            "columns": ["Phương án", "Vị trí Vout", "Giá trị τ", "Tỉ số τ / tx"],
+            "rows": [
+              ["A", "Trên điện trở R", "0,05 ms", "0,05"],
+              ["B", "Trên tụ điện C", "0,05 ms", "0,05"],
+              ["C", "Trên tụ điện C", "10 ms", "10"],
+              ["D", "Trên điện trở R", "10 ms", "10"]
+            ]
+          }
+        }
+      },
+      "speakerNotes": "Bây giờ chúng ta làm bài kiểm tra nhanh trong 60 giây để kiểm chứng mức độ nắm bài. Cho chuỗi xung vuông có độ rộng tx bằng 1 mili giây và ta cần thiết kế mạch tích phân RC. Các em đối chiếu bảng bốn tổ hợp A, B, C, D bên phải và chọn đáp án đúng. Nhớ kiểm tra đủ hai điều kiện: áp ra lấy trên tụ điện C và hằng số tau lớn hơn ít nhất năm lần tx. Chính xác, phương án C với tau bằng 10 mili giây là đúng. Ta chuyển sang phần tổng kết.",
+      "sources": [
+        "Bài giảng Kỹ thuật xung số và Vi xử lý (K18000) – Câu hỏi củng cố Mục 1.2 – Trang 17"
+      ],
+      "pacing": {
+        "suggestedMinutes": 2.5,
+        "basis": "slide-type override"
+      },
+      "style": {
+        "colorPalette": {
+          "name": "Education/Learning",
+          "primary": "#2E5266",
+          "secondary": "#6E8898",
+          "accent": "#9FB1BC",
+          "text": "#2C3E50",
+          "background": "#FFFFFF",
+          "wcagStandard": "AAA"
+        },
+        "typographyPt": {
+          "h1": 44,
+          "h2": 32,
+          "h3": 26,
+          "body": 26,
+          "bullets": 24,
+          "caption": 20,
+          "lineSpacing": 1.25
+        },
+        "layout": {
+          "ratio": "16:9",
+          "marginPx": 30,
+          "maxBullets": 6,
+          "preferredBullets": "4–6",
+          "visualTextRatio": "50/50",
+          "signatureOverlay": {
+            "enabled": false,
+            "position": "bottom-right",
+            "heightPx": 24
+          }
+        }
+      },
+      "animation": {
+        "allowed": ["Appear", "Fade", "None"],
+        "recommended": "Appear"
+      },
+      "wcag": {
+        "contrastMinimum": "AA (>=4.5:1)"
+      }
+    },
+    {
+      "slideNumber": 6,
+      "title": "TỔNG KẾT BÀI 1: KỸ THUẬT XUNG VÀ MẠCH RC",
+      "type": "summary",
+      "session": "Buổi 1",
+      "section": "S3 - Tổng kết",
+      "coveredKUs": ["KU-01", "KU-02", "KU-03", "KU-04"],
+      "objective": "Hệ thống hóa chuỗi kiến thức từ tham số xung đến mạch tích phân và mạch vi phân RC.",
+      "selfReadingHint": true,
+      "selfReadingNote": "Đọc trước mục 1.3 Mạch hạn biên dùng Diode (trang 18–23) và chuẩn bị tệp mô phỏng Proteus mẫu.",
+      "bulletsOnSlide": [
+        "Xung vuông thực tế gồm biên độ Um, tx, sườn lên và sườn xuống",
+        "Chuỗi xung tuần hoàn gồm chu kỳ Tx, tần số Fx, hệ số đầy D",
+        "Hằng số thời gian τ = RC quyết định chế độ làm việc mạch RC",
+        "Mạch tích phân (Vout trên C, τ ≫ tx) làm mượt và lọc thông thấp",
+        "Mạch vi phân (Vout trên R, τ ≪ tx) tạo xung kim đánh dấu cạnh"
+      ],
+      "notesElaboration": [
+        "Nhắc lại các thông số không thể bỏ qua khi đọc dạng sóng xung vuông thực tế trên dao động ký.",
+        "Ôn lại hai công thức tính nhanh Fx = 1/Tx và D = tx/Tx giúp phân biệt xung hẹp với xung vuông đối xứng.",
+        "Khẳng định vai trò trung tâm của tỉ số tau/tx khi thiết kế hoặc chẩn đoán lỗi méo xung trong mạch.",
+        "Tóm gọn nguyên tắc nhớ nhanh: Tụ tích phân - Trở vi phân gắn với cặp bất đẳng thức đối lập.",
+        "Nhắc sinh viên cài sẵn Proteus và xem trước mạch hạn biên diode để chuẩn bị cho buổi tiếp theo."
+      ],
+      "densityLevel": 2,
+      "rememberBox": {
+        "label": "GHI NHỚ",
+        "items": [
+          "Tụ tích phân (Vout trên C, τ ≫ tx) — Trở vi phân (Vout trên R, τ ≪ tx).",
+          "Luôn kiểm tra tỉ số τ / tx trước khi vẽ giản đồ xung ra."
+        ]
+      },
+      "keyTerms": ["Hệ số đầy D", "Hằng số τ", "Mạch tích phân", "Mạch vi phân"],
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "medium",
+        "sourceAnchor": "Bài giảng Kỹ thuật xung số – Tổng kết Bài 1 – Trang 17",
+        "kind": "diagram",
+        "description": "Sơ đồ tổng hợp mối quan hệ giữa tín hiệu xung, tỉ số τ/tx và hai nhánh mạch RC.",
+        "renderDescription": "DIAGRAM TYPE: block diagram. NODES: Xung vuông vào (tx, Tx)(left), So sánh τ = R·C với tx(center), Nhánh trên: Tích phân RC (τ ≫ tx, Vout trên C)(top-right), Nhánh dưới: Vi phân RC (τ ≪ tx, Vout trên R)(bottom-right). CONNECTIONS: Input -> Compare -> both branches. STYLE: clean summary architecture, blue palette #2E5266. LABELS: Xung vuông vào, τ = R·C, Tích phân RC, Vi phân RC.",
+        "altText": "Sơ đồ tổng kết mối liên hệ giữa xung vuông vào, hằng số thời gian tau và hai mạch tích phân, vi phân RC.",
+        "mustIncludeLabels": ["Xung vuông vào", "τ = R·C", "Tích phân RC", "Vi phân RC"],
+        "mustNotInclude": ["mạch dao động đa hài"],
+        "visualSpec": {
+          "_purpose": "documentation-only",
+          "diagram": {
+            "nodes": [
+              { "id": "IN", "label": "Xung vuông vào (Um, tx, Tx)" },
+              { "id": "TAU", "label": "So sánh τ = R·C với tx" },
+              { "id": "INT", "label": "Tích phân RC (τ ≫ tx, Vout trên C)" },
+              { "id": "DIF", "label": "Vi phân RC (τ ≪ tx, Vout trên R)" }
+            ],
+            "edges": [
+              { "from": "IN", "to": "TAU", "label": "Phân tích" },
+              { "from": "TAU", "to": "INT", "label": "τ ≥ 5·tx" },
+              { "from": "TAU", "to": "DIF", "label": "τ ≤ 0,1·tx" }
+            ],
+            "layoutHint": "LR"
+          }
+        }
+      },
+      "speakerNotes": "Khép lại Bài 1 hôm nay, các em hãy nhìn sơ đồ bên phải như bản đồ tư duy cho phần mạch xung tuyến tính. Khi gặp bất kỳ mạch RC nào, phản xạ đầu tiên là xác định độ rộng xung tx, tính hằng số tau bằng R nhân C rồi so sánh tỉ số tau chia tx. Nhớ ngắn gọn: áp trên tụ với tau lớn là tích phân lọc thông thấp, còn áp trên trở với tau nhỏ là vi phân tạo xung kim. Về nhà các em đọc trước mục 1.3 mạch hạn biên diode và chuẩn bị phần mềm Proteus.",
+      "sources": [
+        "Bài giảng Kỹ thuật xung số và Vi xử lý (K18000) – Tổng kết Bài 1 – Trang 17"
+      ],
+      "pacing": {
+        "suggestedMinutes": 3.0,
+        "basis": "slide-type override"
+      },
+      "style": {
+        "colorPalette": {
+          "name": "Education/Learning",
+          "primary": "#2E5266",
+          "secondary": "#6E8898",
+          "accent": "#9FB1BC",
+          "text": "#2C3E50",
+          "background": "#FFFFFF",
+          "wcagStandard": "AAA"
+        },
+        "typographyPt": {
+          "h1": 44,
+          "h2": 32,
+          "h3": 26,
+          "body": 26,
+          "bullets": 24,
+          "caption": 20,
+          "lineSpacing": 1.25
+        },
+        "layout": {
+          "ratio": "16:9",
+          "marginPx": 30,
+          "maxBullets": 6,
+          "preferredBullets": "4–6",
+          "visualTextRatio": "60/40",
+          "signatureOverlay": {
+            "enabled": false,
+            "position": "bottom-right",
+            "heightPx": 24
+          }
+        }
+      },
+      "animation": {
+        "allowed": ["Appear", "Fade", "None"],
+        "recommended": "Appear"
+      },
+      "wcag": {
+        "contrastMinimum": "AA (>=4.5:1)"
+      }
+    }
+  ]
+}

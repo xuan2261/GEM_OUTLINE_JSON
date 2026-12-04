@@ -1,0 +1,77 @@
+[project]
+name = "json2slides"
+version = "0.1.0"
+description = "Convert Universal JSON to PowerPoint presentations"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [
+    {name = "JSON2Slides Team"}
+]
+keywords = ["powerpoint", "slides", "json", "presentation", "automation"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+
+dependencies = [
+    "python-pptx>=0.6.21",
+    "jsonschema>=4.17.0",
+    "Pillow>=9.0.0",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+visuals = [
+    "schemdraw>=0.18",
+    "openai>=1.0.0",
+    "requests>=2.28.0",
+]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-cov>=4.0.0",
+    "black>=23.0.0",
+    "ruff>=0.1.0",
+]
+all = [
+    "json2slides[visuals]",
+    "json2slides[dev]",
+    "cairosvg>=2.7.0",
+]
+
+[project.scripts]
+json2slides = "src.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/example/json2slides"
+Documentation = "https://github.com/example/json2slides#readme"
+Repository = "https://github.com/example/json2slides.git"
+
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-v --tb=short"
+
+[tool.black]
+line-length = 100
+target-version = ["py310"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N"]
+ignore = ["E501"]

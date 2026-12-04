@@ -1,0 +1,121 @@
+{
+  "deckName": "Invalid Sample Deck — Negative Test Fixture",
+  "totalSlides": 5,
+  "slides": [
+    {
+      "slideNumber": 1,
+      "title": "SLIDE MỞ ĐẦU (MẪU LỖI)",
+      "type": "title",
+      "session": "Buổi 1",
+      "section": "S1",
+      "bulletsOnSlide": [
+        "Mẫu kiểm thử âm tính cho linter GEM v4.3.0"
+      ],
+      "visual": {
+        "kind": "image",
+        "description": "Ảnh bìa minh họa",
+        "altText": "Ảnh bìa mẫu kiểm thử âm tính."
+      },
+      "speakerNotes": "Lời dẫn quá ngắn chỉ có mười từ mẫu lỗi.",
+      "sources": [],
+      "style": {
+        "layout": {
+          "marginPx": 50
+        }
+      }
+    },
+    {
+      "slideNumber": 2,
+      "title": "KIỂM TRA ĐẦU GIỜ: TRẮC NGHIỆM (SAI THỨ TỰ TRƯỚC TỰ LUẬN)",
+      "type": "check_previous_mcq",
+      "session": "Buổi 1",
+      "section": "S1",
+      "bulletsOnSlide": [
+        "Câu 1: Cơ số của hệ nhị phân là bao nhiêu?",
+        "A. 2",
+        "B. 8",
+        "C. 10",
+        "D. 16"
+      ],
+      "visual": {
+        "kind": "image",
+        "description": "Minh họa trắc nghiệm",
+        "altText": "Hình minh họa câu hỏi trắc nghiệm."
+      },
+      "speakerNotes": "Câu hỏi trắc nghiệm kiểm tra nhanh kiến thức hệ số.",
+      "sources": [],
+      "style": {
+        "layout": {
+          "marginPx": 50
+        }
+      }
+    },
+    {
+      "slideNumber": 3,
+      "title": "KIỂM TRA ĐẦU GIỜ: TỰ LUẬN (ĐẶT SAU TRẮC NGHIỆM)",
+      "type": "check_previous_essay",
+      "session": "Buổi 1",
+      "section": "S1",
+      "bulletsOnSlide": [
+        "Hãy giải thích lý do máy tính dùng hệ nhị phân."
+      ],
+      "visual": {
+        "kind": "image",
+        "description": "Minh họa câu hỏi tự luận"
+      },
+      "speakerNotes": "Các em suy nghĩ câu hỏi tự luận trong hai phút.",
+      "sources": [],
+      "style": {
+        "layout": {
+          "marginPx": 50
+        }
+      }
+    },
+    {
+      "slideNumber": 4,
+      "title": "SLIDE DÙNG TYPE VÀ VISUAL KIND KHÔNG HỢP LỆ",
+      "type": "check_previous_essay_2",
+      "session": "Buổi 1",
+      "section": "S2",
+      "bulletsOnSlide": [
+        "Slide này cố tình sử dụng slide type không thuộc 25 chuẩn §9",
+        "Slide này cố tình sử dụng visual kind là icon không hợp lệ",
+        "Slide này thiếu altText, thiếu sources và đặt marginPx bằng 50"
+      ],
+      "visual": {
+        "kind": "icon",
+        "description": "Icon minh họa thảo luận nhóm"
+      },
+      "speakerNotes": "Ghi chú ngắn không đạt yêu cầu độ dài tiêu chuẩn.",
+      "sources": [],
+      "style": {
+        "layout": {
+          "marginPx": 50
+        }
+      }
+    },
+    {
+      "slideNumber": 5,
+      "title": "SLIDE NỘI DUNG LEGACY THIẾU KU VÀ QUÁ DÀI",
+      "type": "content",
+      "session": "Buổi 1",
+      "section": "S2",
+      "bulletsOnSlide": [
+        "Đây là một gạch đầu dòng cố tình viết rất dài vượt quá ngưỡng hai mươi từ cho phép để kích hoạt cảnh báo độ dài bullet của trình kiểm tra",
+        "Gạch đầu dòng thứ hai quá ngắn nên tổng số bullet vẫn thiếu so với mục tiêu"
+      ],
+      "visual": {
+        "kind": "list",
+        "description": "Danh sách văn bản không tính vào tỉ lệ visual học thuật",
+        "altText": ""
+      },
+      "speakerNotes": "",
+      "sources": [],
+      "style": {
+        "layout": {
+          "marginPx": 50
+        }
+      }
+    }
+  ]
+}

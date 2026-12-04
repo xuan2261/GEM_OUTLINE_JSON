@@ -1,0 +1,515 @@
+{
+  "slides": [
+    {
+      "slideNumber": 1,
+      "title": "CHƯƠNG 1: HỆ THỐNG SỐ ĐẾM (ĐIỆN TỬ SỐ)",
+      "type": "title",
+      "session": "Buổi 1",
+      "section": "S1 - Giới thiệu chương",
+      "coveredKUs": ["KU-01"],
+      "objective": "Giới thiệu bối cảnh môn Điện tử số, phạm vi Chương 1 và lộ trình học tập Buổi 1.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Học phần: Điện tử số — ngành Điện tử và Viễn thông",
+        "Nội dung Buổi 1: Cơ số, trọng số và chuyển đổi cơ số",
+        "Tài liệu chính: Bài giảng Điện tử số, Chương 1 (trang 1–17)"
+      ],
+      "notesElaboration": [
+        "Giới thiệu vai trò nền tảng của môn Điện tử số trong chuỗi kiến thức thiết kế mạch logic và vi xử lý.",
+        "Trình bày phạm vi Buổi 1 tập trung vào mục 1.1: khái niệm hệ đếm, bốn cơ số thông dụng và quy tắc chuyển đổi.",
+        "Hướng dẫn sinh viên theo dõi mục lục và bảng ví dụ trong giáo trình từ trang 1 đến trang 17."
+      ],
+      "densityLevel": 1,
+      "keyTerms": ["Hệ thống số đếm", "Cơ số", "Điện tử số"],
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "low",
+        "sourceAnchor": "Bài giảng Điện tử số – Chương 1 – Trang 1",
+        "kind": "image",
+        "description": "Minh họa mạch tích hợp số và chuỗi bit nhị phân trên nền xanh học thuật.",
+        "renderDescription": "STYLE: clean academic cover visual, blue palette #2E5266. SUBJECT: digital logic circuit board lines combined with subtle binary digits 0 and 1. LABELS: none.",
+        "altText": "Hình ảnh mở đầu Chương 1 minh họa mạch điện tử số và tín hiệu nhị phân.",
+        "mustIncludeLabels": [],
+        "mustNotInclude": ["cartoon", "cluttered text"],
+        "visualSpec": {
+          "_purpose": "documentation-only",
+          "image": {
+            "subject": "Digital logic circuit with binary bit stream motif",
+            "style": "clean academic technical illustration"
+          }
+        }
+      },
+      "speakerNotes": "Chào mừng các em sinh viên đến với học phần Điện tử số dành cho ngành Điện tử và Viễn thông. Trong Chương 1 về Hệ thống số đếm, chúng ta xây dựng nền tảng toán học cốt lõi để hiểu cách máy tính và mạch logic biểu diễn dữ liệu. Ở Buổi 1 hôm nay, lớp sẽ giải quyết mục 1.1 về cơ số, trọng số và quy tắc chuyển đổi giữa thập phân, nhị phân, bát phân và thập lục phân. Trước khi vào bài mới, hãy cùng khởi động bằng một câu hỏi tự luận ngắn nhé.",
+      "sources": [
+        "Bài giảng Điện tử số – Chương 1: Hệ thống số đếm – Trang 1"
+      ],
+      "pacing": {
+        "suggestedMinutes": 2.0,
+        "basis": "slide-type override"
+      },
+      "style": {
+        "colorPalette": {
+          "name": "Education/Learning",
+          "primary": "#2E5266",
+          "secondary": "#6E8898",
+          "accent": "#9FB1BC",
+          "text": "#2C3E50",
+          "background": "#FFFFFF",
+          "wcagStandard": "AAA"
+        },
+        "typographyPt": {
+          "h1": 44,
+          "h2": 32,
+          "h3": 26,
+          "body": 26,
+          "bullets": 24,
+          "caption": 20,
+          "lineSpacing": 1.25
+        },
+        "layout": {
+          "ratio": "16:9",
+          "marginPx": 30,
+          "maxBullets": 6,
+          "preferredBullets": "4–6",
+          "visualTextRatio": "60/40",
+          "signatureOverlay": {
+            "enabled": false,
+            "position": "bottom-right",
+            "heightPx": 24
+          }
+        }
+      },
+      "animation": {
+        "allowed": ["Appear", "Fade", "None"],
+        "recommended": "Fade"
+      },
+      "wcag": {
+        "contrastMinimum": "AA (>=4.5:1)"
+      }
+    },
+    {
+      "slideNumber": 2,
+      "title": "KIỂM TRA ĐẦU GIỜ: TỰ LUẬN ĐỊNH HƯỚNG",
+      "type": "check_previous_essay",
+      "session": "Buổi 1",
+      "section": "S1 - Kiểm tra kiến thức nền",
+      "coveredKUs": ["KU-01", "KU-02"],
+      "objective": "Kích hoạt tư duy phân tích lý do mạch điện tử sử dụng hai mức điện áp rời rạc.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Câu hỏi: Vì sao máy tính dùng nhị phân thay vì thập phân?",
+        "Gợi ý 1: Xét khả năng biểu diễn trạng thái bật và tắt",
+        "Gợi ý 2: Đánh giá độ chống nhiễu giữa hai mức điện áp",
+        "Thời gian suy nghĩ cá nhân hai phút rồi trình bày ngắn"
+      ],
+      "notesElaboration": [
+        "Đặt vấn đề thực tế để sinh viên tự suy luận mối liên hệ giữa phần cứng bán dẫn và hệ cơ số 2.",
+        "Gợi mở đặc tính khóa chuyển mạch của transistor chỉ có hai trạng thái ổn định dẫn bão hòa và ngắt.",
+        "Nhấn mạnh bài toán phân biệt 10 mức điện áp trên cùng nguồn 5V rất dễ sai lệch khi có nhiễu điện từ.",
+        "Tổ chức gọi hai sinh viên trả lời nhanh trước khi chốt lý do kỹ thuật ở phần nội dung chính."
+      ],
+      "densityLevel": 1,
+      "keyTerms": ["Trạng thái logic", "Chống nhiễu", "Hệ nhị phân"],
+      "guidingQuestions": [
+        {
+          "type": "reflection",
+          "question": "Nếu một mạch 5V phải phân biệt 10 mức điện áp từ 0 đến 9 thì điều gì xảy ra khi có nhiễu 0,4V?",
+          "purpose": "Dẫn dắt sinh viên nhận ra ưu thế chống nhiễu của hệ nhị phân",
+          "timing": "before_explain"
+        }
+      ],
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "low",
+        "sourceAnchor": "Bài giảng Điện tử số – Mục 1.1.3 – Trang 5",
+        "kind": "process",
+        "description": "Quy trình tư duy bốn bước từ tín hiệu vật lý đến lựa chọn hệ nhị phân.",
+        "renderDescription": "DIAGRAM TYPE: process. NODES: Linh kiện hai trạng thái(left), So sánh mức nhiễu(center-left), Thiết kế cổng logic(center-right), Hệ nhị phân cơ số 2(right). CONNECTIONS: left-to-right sequential arrows. STYLE: horizontal flow, academic blue boxes. LABELS: Hai trạng thái, Chống nhiễu, Logic đơn giản, Hệ nhị phân.",
+        "altText": "Sơ đồ quy trình bốn bước giải thích lý do lựa chọn hệ nhị phân trong mạch số.",
+        "mustIncludeLabels": ["Hai trạng thái", "Chống nhiễu", "Logic đơn giản", "Hệ nhị phân"],
+        "mustNotInclude": ["đáp án chi tiết dài dòng"],
+        "visualSpec": {
+          "_purpose": "documentation-only",
+          "process": {
+            "steps": [
+              "Linh kiện 2 trạng thái ON/OFF",
+              "Biên độ chống nhiễu lớn",
+              "Mạch logic AND/OR/NOT đơn giản",
+              "Chọn hệ nhị phân (r = 2)"
+            ],
+            "direction": "LR"
+          }
+        }
+      },
+      "speakerNotes": "Trước khi đi vào định nghĩa chính thức, thầy có một câu hỏi tự luận ngắn để cả lớp cùng suy nghĩ trong hai phút. Con người chúng ta đếm theo hệ thập phân suốt hàng nghìn năm, vậy tại sao các kỹ sư lại chọn hệ nhị phân cho máy tính và mọi thiết bị điện tử số? Các em hãy thử đặt mình vào vị trí người thiết kế mạch nguồn 5 vôn và nghĩ xem điều gì xảy ra nếu có nhiễu điện áp nhỏ. Sau hai phút, thầy sẽ mời hai bạn chia sẻ lập luận, rồi chúng ta tiếp tục kiểm tra nhanh bằng câu hỏi trắc nghiệm ở slide kế tiếp.",
+      "sources": [
+        "Bài giảng Điện tử số – Mục 1.1.3 Hệ nhị phân – Trang 5"
+      ],
+      "pacing": {
+        "suggestedMinutes": 3.0,
+        "basis": "slide-type override"
+      },
+      "style": {
+        "colorPalette": {
+          "name": "Education/Learning",
+          "primary": "#2E5266",
+          "secondary": "#6E8898",
+          "accent": "#9FB1BC",
+          "text": "#2C3E50",
+          "background": "#FFFFFF",
+          "wcagStandard": "AAA"
+        },
+        "typographyPt": {
+          "h1": 44,
+          "h2": 32,
+          "h3": 26,
+          "body": 26,
+          "bullets": 24,
+          "caption": 20,
+          "lineSpacing": 1.25
+        },
+        "layout": {
+          "ratio": "16:9",
+          "marginPx": 30,
+          "maxBullets": 6,
+          "preferredBullets": "4–6",
+          "visualTextRatio": "50/50",
+          "signatureOverlay": {
+            "enabled": false,
+            "position": "bottom-right",
+            "heightPx": 24
+          }
+        }
+      },
+      "animation": {
+        "allowed": ["Appear", "Fade", "None"],
+        "recommended": "Appear"
+      },
+      "wcag": {
+        "contrastMinimum": "AA (>=4.5:1)"
+      }
+    },
+    {
+      "slideNumber": 3,
+      "title": "KIỂM TRA ĐẦU GIỜ: TRẮC NGHIỆM ĐƠN VỊ DỮ LIỆU",
+      "type": "check_previous_mcq",
+      "session": "Buổi 1",
+      "section": "S1 - Kiểm tra kiến thức nền",
+      "coveredKUs": ["KU-01"],
+      "objective": "Kiểm tra nhanh khả năng nhận biết các đơn vị lưu trữ dữ liệu số cơ bản.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Câu hỏi: Nhóm bốn bit liên tiếp được gọi là gì?",
+        "A. Bit (đơn vị thông tin nhỏ nhất trong hệ số)",
+        "B. Nibble (nửa byte, tương ứng một chữ số thập lục phân)",
+        "C. Byte (nhóm tám bit liên tiếp biểu diễn ký tự)",
+        "D. Word (đơn vị dữ liệu chuẩn của bộ xử lý)"
+      ],
+      "notesElaboration": [
+        "Nêu câu hỏi trắc nghiệm ngắn kiểm tra kiến thức nền về các đơn vị tổ chức bit trong kỹ thuật số.",
+        "Đáp án A sai vì bit chỉ là một chữ số nhị phân đơn lẻ nhận giá trị 0 hoặc 1.",
+        "Đáp án B đúng: Nibble gồm 4 bit liên tiếp, rất quan trọng khi gom nhóm đổi sang hệ thập lục phân.",
+        "Đáp án C là 8 bit và đáp án D thường là 16, 32 hoặc 64 bit tùy kiến trúc bộ xử lý."
+      ],
+      "densityLevel": 1,
+      "keyTerms": ["Bit", "Nibble", "Byte", "Word"],
+      "miniCheck": {
+        "question": "Đáp án đúng là B (Nibble = 4 bit = nửa Byte)."
+      },
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "low",
+        "sourceAnchor": "Bài giảng Điện tử số – Mục 1.1.1 – Trang 3",
+        "kind": "table",
+        "description": "Bảng đối chiếu bốn lựa chọn A, B, C, D về đơn vị thông tin số.",
+        "renderDescription": "DIAGRAM TYPE: table. COLUMNS: Lựa chọn, Đơn vị, Quy mô bit. ROWS: A|Bit|1 bit; B|Nibble|4 bit; C|Byte|8 bit; D|Word|16/32/64 bit. STYLE: clean academic table, header #2E5266. LABELS: Bit, Nibble, Byte, Word.",
+        "altText": "Bảng trắc nghiệm liệt kê bốn đơn vị thông tin số gồm Bit, Nibble, Byte và Word.",
+        "mustIncludeLabels": ["Bit", "Nibble", "Byte", "Word"],
+        "mustNotInclude": ["đánh dấu đáp án đúng trên slide"],
+        "visualSpec": {
+          "_purpose": "documentation-only",
+          "table": {
+            "columns": ["Lựa chọn", "Thuật ngữ", "Gợi ý bối cảnh"],
+            "rows": [
+              ["A", "Bit", "Giá trị 0 hoặc 1"],
+              ["B", "Nibble", "Nửa Byte"],
+              ["C", "Byte", "Nhóm bit lưu ký tự chuẩn"],
+              ["D", "Word", "Độ rộng thanh ghi CPU"]
+            ]
+          }
+        }
+      },
+      "speakerNotes": "Cảm ơn phần thảo luận rất chính xác vừa rồi của các em. Bây giờ chúng ta chuyển sang một câu hỏi trắc nghiệm nhanh trong một phút để ôn lại tên gọi các đơn vị dữ liệu số. Theo các em, một nhóm gồm bốn bit liên tiếp được gọi là gì trong bốn phương án A, B, C, D trên màn hình? Hãy giơ tay chọn phương án của mình nhé. Rất tốt, đáp án chính xác là B, Nibble. Khái niệm Nibble bốn bit sẽ xuất hiện liên tục ở nửa sau buổi học khi chúng ta chuyển đổi nhanh giữa nhị phân và thập lục phân. Sau đây ta bước vào phần khái niệm cốt lõi.",
+      "sources": [
+        "Bài giảng Điện tử số – Mục 1.1.1 Khái niệm về hệ thống số – Trang 3"
+      ],
+      "pacing": {
+        "suggestedMinutes": 2.0,
+        "basis": "slide-type override"
+      },
+      "style": {
+        "colorPalette": {
+          "name": "Education/Learning",
+          "primary": "#2E5266",
+          "secondary": "#6E8898",
+          "accent": "#9FB1BC",
+          "text": "#2C3E50",
+          "background": "#FFFFFF",
+          "wcagStandard": "AAA"
+        },
+        "typographyPt": {
+          "h1": 44,
+          "h2": 32,
+          "h3": 26,
+          "body": 26,
+          "bullets": 24,
+          "caption": 20,
+          "lineSpacing": 1.25
+        },
+        "layout": {
+          "ratio": "16:9",
+          "marginPx": 30,
+          "maxBullets": 6,
+          "preferredBullets": "4–6",
+          "visualTextRatio": "50/50",
+          "signatureOverlay": {
+            "enabled": false,
+            "position": "bottom-right",
+            "heightPx": 24
+          }
+        }
+      },
+      "animation": {
+        "allowed": ["Appear", "Fade", "None"],
+        "recommended": "Appear"
+      },
+      "wcag": {
+        "contrastMinimum": "AA (>=4.5:1)"
+      }
+    },
+    {
+      "slideNumber": 4,
+      "title": "KHÁI NIỆM HỆ THỐNG SỐ ĐẾM VÀ BỐN CƠ SỐ THÔNG DỤNG",
+      "type": "concept",
+      "session": "Buổi 1",
+      "section": "S2 - Cơ số và trọng số",
+      "coveredKUs": ["KU-01", "KU-02"],
+      "objective": "Trình bày chính xác định nghĩa cơ số, chữ số, trọng số và phân loại bốn hệ đếm phổ biến.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Cơ số r: Tổng số ký hiệu chữ số phân biệt sử dụng",
+        "Chữ số a_i: Nhận các giá trị nguyên từ 0 đến r−1",
+        "Trọng số vị trí: Giá trị bằng r^i phụ thuộc vị trí i",
+        "Bốn hệ chuẩn: Thập phân, nhị phân, bát phân, thập lục phân",
+        "Hệ nhị phân có hai trạng thái nên độ tin cậy mạch cao"
+      ],
+      "notesElaboration": [
+        "Giải thích cơ số r xác định số lượng ký hiệu gốc của hệ đếm, ký hiệu thường dùng là r hoặc b.",
+        "Nhấn mạnh quy tắc bất biến: không bao giờ tồn tại chữ số lớn hơn hoặc bằng cơ số r trong hệ đó.",
+        "Làm rõ sự khác biệt giữa giá trị bản thân chữ số và trọng số do vị trí đứng của nó quyết định.",
+        "Giới thiệu vai trò từng hệ: thập phân cho người dùng, nhị phân cho phần cứng, bát phân và hex để viết gọn.",
+        "Liên hệ câu hỏi tự luận đầu giờ: mạch điện tử dùng hai mức điện áp giúp giảm sai số do nhiễu."
+      ],
+      "densityLevel": 2,
+      "definitionBox": {
+        "label": "ĐỊNH NGHĨA CHUẨN",
+        "text": "Hệ thống số (Number System) là tập hợp các ký hiệu chữ số và quy tắc trọng số vị trí để biểu diễn giá trị số."
+      },
+      "keyTerms": ["Cơ số (Radix)", "Chữ số (Digit)", "Trọng số (Weight)", "Bit"],
+      "guidingQuestions": [
+        {
+          "type": "rhetorical",
+          "question": "Trong hệ bát phân (r = 8), chữ số lớn nhất hợp lệ có thể xuất hiện là số mấy?",
+          "purpose": "Kiểm tra hiểu biết về miền giá trị chữ số 0 đến r-1",
+          "timing": "after_diagram"
+        }
+      ],
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "medium",
+        "sourceAnchor": "Bài giảng Điện tử số – Mục 1.1.1–1.1.5 – Trang 3–8",
+        "kind": "tree",
+        "description": "Cây phân loại bốn hệ thống số đếm thông dụng theo cơ số và tập ký hiệu.",
+        "renderDescription": "DIAGRAM TYPE: mindmap tree. ROOT: Hệ thống số đếm. BRANCHES: Thập phân (r=10, 0-9); Nhị phân (r=2, 0-1); Bát phân (r=8, 0-7); Thập lục phân (r=16, 0-9 và A-F). STYLE: clean academic tree, palette #2E5266. LABELS: r=10, r=2, r=8, r=16.",
+        "altText": "Sơ đồ cây phân loại bốn hệ thống số đếm gồm thập phân, nhị phân, bát phân và thập lục phân.",
+        "mustIncludeLabels": ["Hệ thống số đếm", "Thập phân (r=10)", "Nhị phân (r=2)", "Bát phân (r=8)", "Thập lục phân (r=16)"],
+        "mustNotInclude": ["hệ La Mã", "hình minh họa giải trí"],
+        "visualSpec": {
+          "_purpose": "documentation-only",
+          "tree": {
+            "root": "Hệ thống số đếm",
+            "children": [
+              { "label": "Thập phân (r = 10: 0–9)" },
+              { "label": "Nhị phân (r = 2: 0, 1)" },
+              { "label": "Bát phân (r = 8: 0–7)" },
+              { "label": "Thập lục phân (r = 16: 0–9, A–F)" }
+            ]
+          }
+        }
+      },
+      "speakerNotes": "Bắt đầu mục 1.1.1, chúng ta nắm vững ba khái niệm trụ cột của mọi hệ đếm: cơ số, chữ số và trọng số. Cơ số r xác định số ký hiệu phân biệt, nên các chữ số hợp lệ luôn chạy từ 0 đến r trừ 1. Trên sơ đồ cây bên phải là bốn hệ quen thuộc gồm thập phân, nhị phân, bát phân và thập lục phân. Hỏi nhanh nhé: trong hệ bát phân, ta có viết được chữ số 8 không? Chắc chắn là không vì tối đa chỉ đến 7. Tiếp theo, ta tính giá trị số bằng công thức đa thức trọng số.",
+      "sources": [
+        "Bài giảng Điện tử số – Mục 1.1.1–1.1.5 – Trang 3–8"
+      ],
+      "pacing": {
+        "suggestedMinutes": 3.0,
+        "basis": "base rate"
+      },
+      "style": {
+        "colorPalette": {
+          "name": "Education/Learning",
+          "primary": "#2E5266",
+          "secondary": "#6E8898",
+          "accent": "#9FB1BC",
+          "text": "#2C3E50",
+          "background": "#FFFFFF",
+          "wcagStandard": "AAA"
+        },
+        "typographyPt": {
+          "h1": 44,
+          "h2": 32,
+          "h3": 26,
+          "body": 26,
+          "bullets": 24,
+          "caption": 20,
+          "lineSpacing": 1.25
+        },
+        "layout": {
+          "ratio": "16:9",
+          "marginPx": 30,
+          "maxBullets": 6,
+          "preferredBullets": "4–6",
+          "visualTextRatio": "60/40",
+          "signatureOverlay": {
+            "enabled": false,
+            "position": "bottom-right",
+            "heightPx": 24
+          }
+        }
+      },
+      "animation": {
+        "allowed": ["Appear", "Fade", "None"],
+        "recommended": "Appear"
+      },
+      "wcag": {
+        "contrastMinimum": "AA (>=4.5:1)"
+      }
+    },
+    {
+      "slideNumber": 5,
+      "title": "BIỂU DIỄN ĐA THỨC TRỌNG SỐ VỊ TRÍ (N = Σ a_i × r^i)",
+      "type": "diagram",
+      "session": "Buổi 1",
+      "section": "S2 - Cơ số và trọng số",
+      "coveredKUs": ["KU-02", "KU-03"],
+      "objective": "Phân tích giá trị thập phân của một số bất kỳ dựa trên vị trí phần nguyên và phần lẻ.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Công thức tổng quát: N = Σ(a_i × r^i) theo chỉ số vị trí i",
+        "Phần nguyên dùng số mũ không âm từ i = 0 đến n−1",
+        "Phần lẻ sau dấu chấm dùng số mũ âm từ i = −1 trở xuống",
+        "Bit trái nhất gọi là MSB mang trọng số lớn nhất",
+        "Ví dụ: 10110111_2 đổi theo lũy thừa 2 bằng 183_10"
+      ],
+      "notesElaboration": [
+        "Giải thích từng thành phần trong công thức đa thức trọng số: chữ số a_i nhân với lũy thừa cơ số r^i.",
+        "Chỉ rõ hàng đơn vị luôn có chỉ số i = 0 tương ứng trọng số r^0 = 1, tăng dần sang bên trái.",
+        "Giải thích phần lẻ đứng bên phải dấu chấm cơ số có trọng số r^-1, r^-2 giảm dần theo lũy thừa âm.",
+        "Định nghĩa hai thuật ngữ kỹ thuật bắt buộc nhớ là MSB (Most Significant Bit) và LSB (Least Significant Bit).",
+        "Kiểm chứng bằng Ví dụ 1.11 trong bài giảng: cộng 128 + 32 + 16 + 4 + 2 + 1 cho đúng kết quả 183."
+      ],
+      "densityLevel": 2,
+      "rememberBox": {
+        "label": "GHI NHỚ",
+        "items": [
+          "MSB nằm ngoài cùng bên trái, quyết định giá trị lớn nhất.",
+          "LSB nằm ngoài cùng bên phải phần nguyên (trọng số r^0 = 1)."
+        ]
+      },
+      "keyTerms": ["MSB", "LSB", "Trọng số lũy thừa", "Phần nguyên", "Phần lẻ"],
+      "guidingQuestions": [
+        {
+          "type": "prediction",
+          "question": "Nếu ta đảo giá trị của bit MSB trong một số 8-bit thì giá trị thập phân thay đổi bao nhiêu?",
+          "purpose": "Khắc sâu ý nghĩa trọng số 2^7 = 128 của bit MSB",
+          "timing": "after_diagram"
+        }
+      ],
+      "visual": {
+        "mode": "reconstruct",
+        "criticality": "high",
+        "sourceAnchor": "Bài giảng Điện tử số – Mục 1.1.1 & Ví dụ 1.11 – Trang 3, 12",
+        "kind": "diagram",
+        "description": "Sơ đồ khối phân rã số 10110111_2 thành tích chữ số với trọng số 2^7..2^0 để tính tổng 183_10.",
+        "renderDescription": "DIAGRAM TYPE: block diagram. NODES: MSB(left, bit=1, w=128), Bits6to1(center, weights 64..2), LSB(right, bit=1, w=1), SumBox(bottom, 183_10). CONNECTIONS: Each bit block points down to SumBox with product values. STYLE: horizontal decomposition diagram, blue palette #2E5266. LABELS: MSB, LSB, 2^7=128, 2^0=1, 183_10.",
+        "altText": "Sơ đồ phân tích trọng số vị trí của số nhị phân 10110111 thành tổng thập phân 183.",
+        "mustIncludeLabels": ["MSB", "LSB", "2^7=128", "2^0=1", "183_10"],
+        "mustNotInclude": ["số âm bù 2", "dấu phẩy động IEEE 754"],
+        "visualSpec": {
+          "_purpose": "documentation-only",
+          "diagram": {
+            "nodes": [
+              { "id": "N1", "label": "MSB: 1 × 2^7 = 128" },
+              { "id": "N2", "label": "Giữa: 0·64 + 1·32 + 1·16 + 0·8 + 1·4 + 1·2" },
+              { "id": "N3", "label": "LSB: 1 × 2^0 = 1" },
+              { "id": "N4", "label": "Tổng giá trị = 183 (Hệ 10)" }
+            ],
+            "edges": [
+              { "from": "N1", "to": "N4", "label": "+128" },
+              { "from": "N2", "to": "N4", "label": "+54" },
+              { "from": "N3", "to": "N4", "label": "+1" }
+            ],
+            "layoutHint": "TD"
+          }
+        }
+      },
+      "speakerNotes": "Để quy đổi mọi hệ cơ số về hệ thập phân, chúng ta dùng công thức tổng quát: N bằng tổng của a i nhân r mũ i. Quan sát sơ đồ cho số nhị phân 8 bit 10110111 trên màn hình. Ngoài cùng bên trái là bit trọng số lớn nhất MSB bằng 2 mũ 7 tức 128; ngoài cùng bên phải là LSB bằng 2 mũ 0 tức 1. Nhân từng bit với trọng số rồi cộng lại, ta thu được 183 hệ thập phân. Vậy đổi ngược từ thập phân sang nhị phân ra sao? Ta sang slide tiếp theo.",
+      "sources": [
+        "Bài giảng Điện tử số – Mục 1.1.1 Công thức tổng quát & Ví dụ 1.11 – Trang 3, 12"
+      ],
+      "pacing": {
+        "suggestedMinutes": 3.5,
+        "basis": "base rate"
+      },
+      "style": {
+        "colorPalette": {
+          "name": "Education/Learning",
+          "primary": "#2E5266",
+          "secondary": "#6E8898",
+          "accent": "#9FB1BC",
+          "text": "#2C3E50",
+          "background": "#FFFFFF",
+          "wcagStandard": "AAA"
+        },
+        "typographyPt": {
+          "h1": 44,
+          "h2": 32,
+          "h3": 26,
+          "body": 26,
+          "bullets": 24,
+          "caption": 20,
+          "lineSpacing": 1.25
+        },
+        "layout": {
+          "ratio": "16:9",
+          "marginPx": 30,
+          "maxBullets": 6,
+          "preferredBullets": "4–6",
+          "visualTextRatio": "60/40",
+          "signatureOverlay": {
+            "enabled": false,
+            "position": "bottom-right",
+            "heightPx": 24
+          }
+        }
+      },
+      "animation": {
+        "allowed": ["Appear", "Fade", "None"],
+        "recommended": "Appear"
+      },
+      "wcag": {
+        "contrastMinimum": "AA (>=4.5:1)"
+      }
+    }
+  ]
+}

@@ -1,0 +1,422 @@
+{
+  "slides": [
+    {
+      "slideNumber": 6,
+      "title": "THUẬT TOÁN CHUYỂN ĐỔI THẬP PHÂN SANG CƠ SỐ r",
+      "type": "mechanism",
+      "session": "Buổi 1",
+      "section": "S3 - Chuyển đổi cơ số",
+      "coveredKUs": ["KU-03", "KU-04"],
+      "objective": "Vận dụng thành thạo phương pháp chia liên tiếp để đổi số nguyên thập phân sang nhị phân, bát phân, hex.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Bước 1: Lấy số nguyên thập phân chia nguyên cho cơ số đích r",
+        "Bước 2: Ghi nhận phần dư (giá trị nằm trong 0 đến r−1)",
+        "Bước 3: Tiếp tục chia thương vừa tìm được cho cơ số r",
+        "Bước 4: Dừng vòng lặp ngay khi thương số bằng 0",
+        "Kết quả: Đọc các phần dư theo chiều ngược từ dưới lên trên"
+      ],
+      "notesElaboration": [
+        "Giải thích bước khởi tạo vòng lặp chia nguyên cho cơ số r (r = 2 cho nhị phân, 8 cho bát phân, 16 cho hex).",
+        "Lưu ý với hệ thập lục phân: các phần dư từ 10 đến 15 phải đổi sang ký tự A đến F.",
+        "Minh họa trực tiếp Ví dụ 1.8: chia 156 cho 2 tám lần liên tiếp thu được các dư 0, 0, 1, 1, 1, 0, 0, 1.",
+        "Nhấn mạnh điều kiện dừng thương = 0 để sinh viên không bỏ sót chữ số dư cuối cùng.",
+        "Cảnh báo lỗi phổ biến nhất khi thi là đọc phần dư từ trên xuống dưới làm đảo ngược toàn bộ chuỗi bit."
+      ],
+      "densityLevel": 2,
+      "commonMistakes": [
+        "Đọc chuỗi phần dư từ trên xuống dưới thay vì từ dưới lên trên (LSB → MSB)."
+      ],
+      "keyTerms": ["Chia liên tiếp", "Thương nguyên", "Phần dư", "Đọc ngược"],
+      "guidingQuestions": [
+        {
+          "type": "prediction",
+          "question": "Vì sao phần dư của phép chia đầu tiên luôn đóng vai trò là chữ số LSB ngoài cùng bên phải?",
+          "purpose": "Giúp sinh viên hiểu bản chất toán học thay vì học thuộc máy móc quy tắc đọc ngược",
+          "timing": "before_explain"
+        }
+      ],
+      "visual": {
+        "mode": "reconstruct",
+        "criticality": "high",
+        "sourceAnchor": "Bài giảng Điện tử số – Mục 1.1.6A & Ví dụ 1.8 – Trang 10",
+        "kind": "flowchart",
+        "description": "Lưu đồ thuật toán chia liên tiếp cho r kèm nhánh minh họa 156_10 = 10011100_2.",
+        "renderDescription": "DIAGRAM TYPE: flowchart. NODES: Input N_10(top), Divide N by r(middle-1), Store remainder(middle-2), Decision Q=0?(middle-3), Reverse remainders -> Output(bottom). CONNECTIONS: Input->Divide->Store->Decision; Decision No->Divide; Decision Yes->Reverse. STYLE: vertical flowchart, academic blue #2E5266. LABELS: N ÷ r, Lưu dư, Thương = 0?, Đọc từ dưới lên, 156_10 = 10011100_2.",
+        "altText": "Lưu đồ thuật toán chia liên tiếp cho cơ số đích để chuyển số thập phân sang hệ đếm khác.",
+        "mustIncludeLabels": ["N ÷ r", "Lưu dư", "Thương = 0?", "Đọc từ dưới lên"],
+        "mustNotInclude": ["phần lẻ thập phân"],
+        "visualSpec": {
+          "_purpose": "documentation-only",
+          "process": {
+            "steps": [
+              "Nhập số nguyên N (hệ 10) và cơ số đích r",
+              "Chia lấy thương Q = floor(N / r) và dư R = N mod r",
+              "Lưu phần dư R vào ngăn xếp, đặt N = Q",
+              "Lặp lại đến khi Q = 0",
+              "Đọc ngược các phần dư để nhận kết quả (VD: 156_10 = 10011100_2)"
+            ],
+            "direction": "TD"
+          }
+        }
+      },
+      "speakerNotes": "Bây giờ chúng ta xét cơ chế chuyển đổi từ hệ thập phân sang bất kỳ cơ số đích r nào theo lưu đồ bên phải. Ta lấy số nguyên N chia nguyên cho r, giữ lại phần dư, rồi tiếp tục chia thương cho đến khi thương bằng 0. Điểm mấu chốt là phần dư đầu tiên chính là chữ số LSB, nên kết quả cuối cùng phải đọc ngược từ dưới lên. Áp dụng vào Ví dụ 1.8, chia 156 liên tiếp cho 2 ta nhận đúng 10011100 hệ nhị phân. Vậy đổi giữa nhị phân, bát phân và hex có cách nào nhanh hơn không? Ta cùng xem bảng kế tiếp.",
+      "sources": [
+        "Bài giảng Điện tử số – Mục 1.1.6A & Ví dụ 1.8 – Trang 10"
+      ],
+      "pacing": {
+        "suggestedMinutes": 3.5,
+        "basis": "base rate"
+      },
+      "style": {
+        "colorPalette": {
+          "name": "Education/Learning",
+          "primary": "#2E5266",
+          "secondary": "#6E8898",
+          "accent": "#9FB1BC",
+          "text": "#2C3E50",
+          "background": "#FFFFFF",
+          "wcagStandard": "AAA"
+        },
+        "typographyPt": {
+          "h1": 44,
+          "h2": 32,
+          "h3": 26,
+          "body": 26,
+          "bullets": 24,
+          "caption": 20,
+          "lineSpacing": 1.25
+        },
+        "layout": {
+          "ratio": "16:9",
+          "marginPx": 30,
+          "maxBullets": 6,
+          "preferredBullets": "4–6",
+          "visualTextRatio": "60/40",
+          "signatureOverlay": {
+            "enabled": false,
+            "position": "bottom-right",
+            "heightPx": 24
+          }
+        }
+      },
+      "animation": {
+        "allowed": ["Appear", "Fade", "None"],
+        "recommended": "Appear"
+      },
+      "wcag": {
+        "contrastMinimum": "AA (>=4.5:1)"
+      }
+    },
+    {
+      "slideNumber": 7,
+      "title": "BẢNG QUY ĐỔI NHANH NHỊ PHÂN ↔ BÁT PHÂN ↔ THẬP LỤC PHÂN",
+      "type": "table",
+      "session": "Buổi 1",
+      "section": "S3 - Chuyển đổi cơ số",
+      "coveredKUs": ["KU-04"],
+      "objective": "Áp dụng quy tắc gom nhóm 3 bit và 4 bit để chuyển đổi nhanh giữa các hệ cơ số lũy thừa của 2.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Cơ sở toán học: 8 = 2^3 và 16 = 2^4 nên nhóm bit trực tiếp",
+        "Nhị phân sang bát phân: Gom từng nhóm 3 bit từ phải sang trái",
+        "Nhị phân sang hex: Gom từng nhóm 4 bit từ phải sang trái",
+        "Bổ sung số 0 vào bên trái nếu nhóm cuối cùng bị thiếu bit",
+        "Đổi bát phân sang hex: Chuyển qua nhị phân làm hệ trung gian"
+      ],
+      "notesElaboration": [
+        "Giải thích tại sao chỉ giữa 2, 8 và 16 mới nhóm bit trực tiếp được mà không cần đổi qua hệ 10.",
+        "Minh họa Ví dụ 1.13: 11010110101_2 gom 3 bit thành 011 010 110 101 tương ứng 3265_8.",
+        "Minh họa Ví dụ 1.14: cùng số trên gom 4 bit thành 0110 1011 0101 tương ứng 6B5_16.",
+        "Lưu ý hướng đệm số 0: phần nguyên đệm bên trái (trước MSB), phần lẻ đệm bên phải để giữ đúng giá trị.",
+        "Nêu chiến lược hai bước cho Ví dụ 1.17: đổi 752_8 thành 111101010_2 rồi gom 4 bit ra 1EA_16."
+      ],
+      "densityLevel": 2,
+      "keyTerms": ["Nhóm 3 bit", "Nhóm 4 bit", "Đệm bit 0", "Hệ trung gian"],
+      "guidingQuestions": [
+        {
+          "type": "comparison",
+          "question": "Giữa việc đổi 752_8 sang hệ 16 qua hệ 10 với qua hệ nhị phân, cách nào ít sai sót hơn?",
+          "purpose": "Củng cố lựa chọn dùng nhị phân làm trung gian khi tính tay",
+          "timing": "after_diagram"
+        }
+      ],
+      "visual": {
+        "mode": "reconstruct",
+        "criticality": "high",
+        "sourceAnchor": "Bài giảng Điện tử số – Mục 1.1.6C – Trang 13–14",
+        "kind": "table",
+        "description": "Bảng đối chiếu quy tắc chuyển đổi nhanh và các giá trị tiêu biểu giữa 4 hệ đếm.",
+        "renderDescription": "DIAGRAM TYPE: table. COLUMNS: Thập phân, Nhị phân (4-bit), Bát phân, Thập lục phân. ROWS: 0..15 representative rows (0, 5, 7, 8, 10, 11, 14, 15). STYLE: academic striped table, header #2E5266. LABELS: Thập phân, Nhị phân, Bát phân, Thập lục phân.",
+        "altText": "Bảng đối chiếu giá trị tương đương giữa thập phân, nhị phân 4 bit, bát phân và thập lục phân.",
+        "mustIncludeLabels": ["Thập phân", "Nhị phân (4-bit)", "Bát phân", "Thập lục phân", "A", "F"],
+        "mustNotInclude": ["mã ASCII"],
+        "visualSpec": {
+          "_purpose": "documentation-only",
+          "table": {
+            "columns": ["Thập phân (10)", "Nhị phân (4-bit)", "Bát phân (8)", "Thập lục phân (16)"],
+            "rows": [
+              ["0", "0000", "0", "0"],
+              ["5", "0101", "5", "5"],
+              ["7", "0111", "7", "7"],
+              ["8", "1000", "10", "8"],
+              ["10", "1010", "12", "A"],
+              ["11", "1011", "13", "B"],
+              ["14", "1110", "16", "E"],
+              ["15", "1111", "17", "F"]
+            ]
+          }
+        }
+      },
+      "speakerNotes": "Nhờ quan hệ 8 bằng 2 mũ 3 và 16 bằng 2 mũ 4, chúng ta có đường tắt chuyển đổi rất nhanh mà không cần qua hệ thập phân. Từ nhị phân sang bát phân, các em gom cụm 3 bit từ phải sang trái; sang thập lục phân thì gom cụm 4 bit đúng bằng một Nibble. Nếu cụm ngoài cùng bên trái thiếu bit, hãy thêm chữ số 0 phía trước. Muốn đổi bát phân sang hex như 752 hệ 8, ta tách qua nhị phân rồi gom 4 bit ra ngay 1EA hệ 16. Giờ hãy áp dụng bảng này vào bài tập thực hành.",
+      "sources": [
+        "Bài giảng Điện tử số – Mục 1.1.6C Chuyển đổi nhanh – Trang 13–14"
+      ],
+      "pacing": {
+        "suggestedMinutes": 3.5,
+        "basis": "base rate"
+      },
+      "style": {
+        "colorPalette": {
+          "name": "Education/Learning",
+          "primary": "#2E5266",
+          "secondary": "#6E8898",
+          "accent": "#9FB1BC",
+          "text": "#2C3E50",
+          "background": "#FFFFFF",
+          "wcagStandard": "AAA"
+        },
+        "typographyPt": {
+          "h1": 44,
+          "h2": 32,
+          "h3": 26,
+          "body": 26,
+          "bullets": 24,
+          "caption": 20,
+          "lineSpacing": 1.25
+        },
+        "layout": {
+          "ratio": "16:9",
+          "marginPx": 30,
+          "maxBullets": 6,
+          "preferredBullets": "4–6",
+          "visualTextRatio": "60/40",
+          "signatureOverlay": {
+            "enabled": false,
+            "position": "bottom-right",
+            "heightPx": 24
+          }
+        }
+      },
+      "animation": {
+        "allowed": ["Appear", "Fade", "None"],
+        "recommended": "Appear"
+      },
+      "wcag": {
+        "contrastMinimum": "AA (>=4.5:1)"
+      }
+    },
+    {
+      "slideNumber": 8,
+      "title": "BÀI TẬP THỰC HÀNH TẠI LỚP: CHUYỂN ĐỔI CƠ SỐ",
+      "type": "exercise",
+      "session": "Buổi 1",
+      "section": "S3 - Chuyển đổi cơ số",
+      "coveredKUs": ["KU-03", "KU-04"],
+      "objective": "Rèn kỹ năng tính toán chuyển đổi chính xác giữa bốn hệ đếm trong thời gian giới hạn.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Bài 1: Chuyển 456_10 sang hệ bát phân và hệ thập lục phân",
+        "Bài 2: Chuyển 11010110101_2 sang bát phân và thập lục phân",
+        "Bài 3: Chuyển 752_8 sang hệ thập lục phân qua nhị phân",
+        "Thực hiện cá nhân năm phút rồi kiểm tra chéo theo cặp"
+      ],
+      "notesElaboration": [
+        "Đáp án Bài 1: 456_10 = 710_8 (chia 8 lấy dư 0, 1, 7) và 456_10 = 1C8_16.",
+        "Đáp án Bài 2: gom 3 bit ra 3265_8; gom 4 bit ra 6B5_16 (Ví dụ 1.13 và 1.14).",
+        "Đáp án Bài 3: 752_8 = 111 101 010_2 = 0001 1110 1010_2 = 1EA_16 (Ví dụ 1.17).",
+        "Gọi ba sinh viên lên bảng trình bày các bước trung gian và kiểm tra ngược lại kết quả."
+      ],
+      "densityLevel": 1,
+      "keyTerms": ["Kiểm tra ngược", "Gom nhóm bit", "Chia liên tiếp"],
+      "miniCheck": {
+        "question": "Đáp án đối chiếu: 456_10 = 710_8 = 1C8_16; 11010110101_2 = 3265_8 = 6B5_16; 752_8 = 1EA_16."
+      },
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "low",
+        "sourceAnchor": "Bài giảng Điện tử số – Ví dụ 1.9, 1.13, 1.14, 1.17 – Trang 11–14",
+        "kind": "process",
+        "description": "Quy trình giải và tự kiểm tra bài tập chuyển đổi cơ số theo bốn bước.",
+        "renderDescription": "DIAGRAM TYPE: process. NODES: Xác định cơ số gốc/đích, Chọn thuật toán phù hợp, Tính toán từng bước, Kiểm tra ngược kết quả. CONNECTIONS: left-to-right arrows. STYLE: clean horizontal steps, blue palette #2E5266. LABELS: Xác định cơ số, Chọn phương pháp, Tính toán, Kiểm tra ngược.",
+        "altText": "Sơ đồ bốn bước thực hiện và tự kiểm tra bài tập chuyển đổi hệ thống số đếm.",
+        "mustIncludeLabels": ["Xác định cơ số", "Chọn phương pháp", "Tính toán", "Kiểm tra ngược"],
+        "mustNotInclude": ["đáp án cuối cùng"],
+        "visualSpec": {
+          "_purpose": "documentation-only",
+          "process": {
+            "steps": [
+              "Xác định cơ số gốc và cơ số đích",
+              "Chọn chia liên tiếp hoặc gom 3/4 bit",
+              "Thực hiện tính toán từng bước rõ ràng",
+              "Đổi ngược về hệ gốc để kiểm chứng"
+            ],
+            "direction": "LR"
+          }
+        }
+      },
+      "speakerNotes": "Để biến lý thuyết thành phản xạ thực sự, cả lớp hãy dành năm phút giải ba bài tập trên bảng vào vở cá nhân. Bài 1 áp dụng thuật toán chia liên tiếp cho 456 hệ 10. Bài 2 và Bài 3 luyện kỹ thuật gom 3 bit và 4 bit gọn gàng. Các em nhớ quy trình bốn bước bên phải, đặc biệt là bước cuối: tự kiểm tra ngược lại kết quả để tránh lỗi đọc sai chiều dư hay thiếu bit 0 đệm. Hết giờ, thầy sẽ mời ba bạn trình bày trước khi ta tổng kết buổi học.",
+      "sources": [
+        "Bài giảng Điện tử số – Ví dụ 1.9, 1.13, 1.14, 1.17 – Trang 11–14"
+      ],
+      "pacing": {
+        "suggestedMinutes": 5.0,
+        "basis": "slide-type override"
+      },
+      "style": {
+        "colorPalette": {
+          "name": "Education/Learning",
+          "primary": "#2E5266",
+          "secondary": "#6E8898",
+          "accent": "#9FB1BC",
+          "text": "#2C3E50",
+          "background": "#FFFFFF",
+          "wcagStandard": "AAA"
+        },
+        "typographyPt": {
+          "h1": 44,
+          "h2": 32,
+          "h3": 26,
+          "body": 26,
+          "bullets": 24,
+          "caption": 20,
+          "lineSpacing": 1.25
+        },
+        "layout": {
+          "ratio": "16:9",
+          "marginPx": 30,
+          "maxBullets": 6,
+          "preferredBullets": "4–6",
+          "visualTextRatio": "50/50",
+          "signatureOverlay": {
+            "enabled": false,
+            "position": "bottom-right",
+            "heightPx": 24
+          }
+        }
+      },
+      "animation": {
+        "allowed": ["Appear", "Fade", "None"],
+        "recommended": "Appear"
+      },
+      "wcag": {
+        "contrastMinimum": "AA (>=4.5:1)"
+      }
+    },
+    {
+      "slideNumber": 9,
+      "title": "KẾT LUẬN BUỔI 1 VÀ HƯỚNG DẪN TỰ HỌC",
+      "type": "conclusion_guidance",
+      "session": "Buổi 1",
+      "section": "S4 - Tổng kết và định hướng",
+      "coveredKUs": ["KU-01", "KU-02", "KU-03", "KU-04"],
+      "objective": "Hệ thống hóa kiến thức trọng tâm Buổi 1 và giao nhiệm vụ tự học chuẩn bị cho Buổi 2.",
+      "selfReadingHint": true,
+      "selfReadingNote": "Đọc kỹ mục 1.1.7 (trang 15–17) về chuyển đổi phần lẻ và làm trước 3 ví dụ phép cộng nhị phân mục 1.2.1.",
+      "bulletsOnSlide": [
+        "Đã hoàn thành: Bốn hệ đếm, trọng số và quy tắc chuyển đổi",
+        "Tự học mục 1.1.7: Đổi số có phần lẻ bằng phép nhân liên tiếp",
+        "Lưu ý sai số: Số 0,1 và 0,3 tuần hoàn vô hạn ở hệ 2",
+        "Chuẩn bị Buổi 2: Đọc trước mục 1.2 phép toán số học nhị phân",
+        "Hoàn thành bài tập cuối chương từ bài 1 đến bài 5 vào vở"
+      ],
+      "notesElaboration": [
+        "Tổng kết nhanh bốn nhóm kiến thức đã nắm vững trong Buổi 1, nhấn mạnh tính nền tảng cho toàn chương.",
+        "Giao phần tự đọc mục 1.1.7 trang 15–17 với ví dụ mẫu 0.6875_10 = 0.1011_2 và 25.375_10 = 11001.011_2.",
+        "Giải thích ngắn nguyên nhân máy tính có sai số làm tròn dấu phẩy động khi biểu diễn 0.1 hay 0.3.",
+        "Định hướng chuẩn bị cho Buổi 2 về phép cộng, trừ, nhân, chia nhị phân và bộ mã BCD, Gray.",
+        "Thông báo đầu giờ Buổi 2 sẽ kiểm tra bài cũ bằng một câu tự luận ngắn và câu trắc nghiệm đổi số."
+      ],
+      "densityLevel": 2,
+      "rememberBox": {
+        "label": "GHI NHỚ",
+        "items": [
+          "Phần nguyên: chia liên tiếp cho r, đọc dư từ dưới lên.",
+          "Phần lẻ: nhân liên tiếp với r, đọc phần nguyên từ trên xuống."
+        ]
+      },
+      "keyTerms": ["Chuyển đổi phần lẻ", "Sai số làm tròn", "Phép toán nhị phân"],
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "low",
+        "sourceAnchor": "Bài giảng Điện tử số – Mục 1.1.7 & 1.2 – Trang 15–20",
+        "kind": "list",
+        "description": "Danh mục bốn nhiệm vụ ôn tập và chuẩn bị trước Buổi 2.",
+        "renderDescription": "DIAGRAM TYPE: checklist card. ITEMS: 1. Ôn bảng lũy thừa 2^0..2^10; 2. Tự đọc mục 1.1.7 (phần lẻ); 3. Giải Bài tập 1–5 trang 53; 4. Đọc trước mục 1.2 Phép toán nhị phân. STYLE: clean academic checklist, palette #2E5266.",
+        "altText": "Danh sách bốn nhiệm vụ tự học và chuẩn bị bài cho Buổi 2 môn Điện tử số.",
+        "mustIncludeLabels": ["Mục 1.1.7", "Bài tập 1–5", "Mục 1.2"],
+        "mustNotInclude": ["icon hoạt hình"],
+        "visualSpec": {
+          "_purpose": "documentation-only",
+          "list": {
+            "title": "Nhiệm vụ tự học trước Buổi 2",
+            "ordered": true,
+            "items": [
+              "Ôn thuộc bảng lũy thừa của 2 từ 2^0 đến 2^10",
+              "Tự đọc mục 1.1.7: đổi số có phần lẻ (trang 15–17)",
+              "Làm Bài tập 1 đến 5 cuối Chương 1 (trang 53)",
+              "Đọc trước mục 1.2: Phép cộng và trừ nhị phân"
+            ]
+          }
+        }
+      },
+      "speakerNotes": "Trong Buổi 1 hôm nay, chúng ta đã hoàn thành nền tảng bốn hệ thống số đếm, công thức trọng số và hai kỹ thuật chuyển đổi nhanh. Về nhà, các em tự học mục 1.1.7 trang 15 đến 17 về đổi phần lẻ bằng phép nhân liên tiếp, đồng thời lưu ý vì sao 0,3 thành số nhị phân tuần hoàn gây sai số làm tròn. Hãy hoàn thành bài tập 1 đến 5 vào vở và đọc trước mục 1.2 để sẵn sàng cho phần kiểm tra đầu giờ Buổi 2. Hẹn gặp lại các em buổi tới.",
+      "sources": [
+        "Bài giảng Điện tử số – Mục 1.1.7 & Mục 1.2 – Trang 15–20, 53"
+      ],
+      "pacing": {
+        "suggestedMinutes": 3.0,
+        "basis": "slide-type override"
+      },
+      "style": {
+        "colorPalette": {
+          "name": "Education/Learning",
+          "primary": "#2E5266",
+          "secondary": "#6E8898",
+          "accent": "#9FB1BC",
+          "text": "#2C3E50",
+          "background": "#FFFFFF",
+          "wcagStandard": "AAA"
+        },
+        "typographyPt": {
+          "h1": 44,
+          "h2": 32,
+          "h3": 26,
+          "body": 26,
+          "bullets": 24,
+          "caption": 20,
+          "lineSpacing": 1.25
+        },
+        "layout": {
+          "ratio": "16:9",
+          "marginPx": 30,
+          "maxBullets": 6,
+          "preferredBullets": "4–6",
+          "visualTextRatio": "40/60",
+          "signatureOverlay": {
+            "enabled": false,
+            "position": "bottom-right",
+            "heightPx": 24
+          }
+        }
+      },
+      "animation": {
+        "allowed": ["Appear", "Fade", "None"],
+        "recommended": "Appear"
+      },
+      "wcag": {
+        "contrastMinimum": "AA (>=4.5:1)"
+      }
+    }
+  ]
+}

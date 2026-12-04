@@ -1,0 +1,159 @@
+/**
+ * Visual Router - Route visual specs to appropriate generators.
+ */
+
+import {
+  PlaceholderGenerator,
+  sanitizeKind,
+  type GeneratorResult,
+  type VisualSpec,
+} from './base-generator.js';
+import { MermaidGenerator } from './mermaid-generator.js';
+import { CircuitGenerator } from './circuit-generator.js';
+import { HTMLGenerator } from './html-generator.js';
+import { ImageGenerator } from './image-generator.js';
+import { VisualCache } from './cache.js';
+import type { SlideData } from '../schema-validator.js';
+
+// Generator instances
+const generators = {
+  circuit: new CircuitGenerator(),
+  diagram: new MermaidGenerator('flowchart'),
+  flowchart: new MermaidGenerator('flowchart'),
+  process: new MermaidGenerator('flowchart'),
+  timeline: new MermaidGenerator('timeline'),
+  tree: new MermaidGenerator('mindmap'),
+  table: new HTMLGenerator('table'),
+  comparison: new HTMLGenerator('table'),
+  list: new HTMLGenerator('list'),
+  image: new ImageGenerator(),
+  placeholder: new PlaceholderGenerator(),
+};
+
+type GeneratorKind = keyof typeof generators;
+
+/**
+ * Route visual to appropriate generator.
+ */
+export async function routeVisual(
+  visual: VisualSpec,
+  outputDir: string,
+  slideNumber: number,
+  cache?: VisualCache
+): Promise<GeneratorResult | null> {
+  const rawKind = visual.kind;
+  const kind = rawKind !== undefined && rawKind !== '' ? sanitizeKind(rawKind) : 'text';
+
+  // Skip text-only slides
+  if (kind === 'text') {
+    return null;
+  }
+
+  // Build full spec for generation
+  const spec: VisualSpec = {
+    ...((visual.visualSpec as Record<string, unknown>) || {}),
+    ...(visual.mermaidExport ? { mermaidExport: visual.mermaidExport } : {}),
+    kind,
+    description: visual.description || '',
+    mode: visual.mode || 'conceptual',
+  };
+
+  // Check cache
+  if (cache) {
+    const cached = await cache.get(spec);
+    if (cached) {
+      return {
+        path: cached,
+        format: cached.endsWith('.svg') ? 'svg' : 'png',
+      };
+    }
+  }
+
+  // Get appropriate generator (avoid prototype lookups)
+  const generator = Object.prototype.hasOwnProperty.call(generators, kind)
+    ? generators[kind as GeneratorKind]
+    : generators.placeholder;
+
+  try {
+    const result = await generator.generate(spec, outputDir, slideNumber);
+
+    // Persist in cache
+    if (cache) {
+      await cache.put(spec, result.path);
+    }
+
+    return result;
+  } catch (error) {
+    console.error(`Visual generation failed for ${kind}:`, error);
+
+    // Fall back to placeholder
+    return generators.placeholder.generate(spec, outputDir, slideNumber);
+  }
+}
+
+/**
+ * Get statistics about visual kinds in deck.
+ */
+export function getVisualStats(data: SlideData): Record<string, number> {
+  const stats: Record<string, number> = {};
+
+  for (const slide of data.slides || []) {
+    const kind = slide.visual?.kind || 'none';
+    stats[kind] = (stats[kind] || 0) + 1;
+  }
+
+  return stats;
+}
+
+/**
+ * Route all visuals in a deck.
+ */
+export async function batchRouteVisuals(
+  data: SlideData,
+  outputDir: string,
+  options?: {
+    cache?: VisualCache;
+    onProgress?: (current: number, total: number, message: string) => void;
+  }
+): Promise<Map<number, GeneratorResult>> {
+  const { cache, onProgress } = options || {};
+  const visualMap = new Map<number, GeneratorResult>();
+  const slides = data.slides || [];
+  const total = slides.length;
+
+  // Ensure cache directory exists
+  if (cache) {
+    await cache.ensureDir();
+  }
+
+  for (let i = 0; i < slides.length; i++) {
+    const slide = slides[i];
+    const slideNum = slide.slideNumber;
+
+    if (slide.visual && slide.visual.kind !== 'text') {
+      try {
+        const result = await routeVisual(
+          slide.visual as VisualSpec,
+          outputDir,
+          slideNum,
+          cache
+        );
+
+        if (result) {
+          visualMap.set(slideNum, result);
+        }
+      } catch (error) {
+        console.warn(`Slide ${slideNum} visual failed:`, error);
+      }
+    }
+
+    if (onProgress) {
+      onProgress(i + 1, total, `Slide ${slideNum}`);
+    }
+  }
+
+  return visualMap;
+}
+
+export { VisualCache };
+export type { GeneratorResult, VisualSpec };

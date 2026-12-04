@@ -1,0 +1,49 @@
+# Secrets and environment
+.env
+.env.*
+
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Build outputs
+dist/
+build/
+
+# Generated slides, visuals, and binaries
+visuals/
+*.pptx
+*.pdf
+*.rar
+*.zip
+slide-deck/**/*.png
+Test*/
+repomix-output.xml
+ChatGPT-*.md
+
+# IDE
+.vscode/
+.idea/
+
+# Claude local settings
+.claude/settings.local.json
+
+# OS files
+.DS_Store
+Thumbs.db
+nul
+
+# Logs
+*.log
+npm-debug.log*
+
+# Cache
+.cache/
+*.tmp

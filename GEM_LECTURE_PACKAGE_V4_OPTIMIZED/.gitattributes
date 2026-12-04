@@ -1,0 +1,9 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
+# Markdown files
+*.md text eol=lf
+
+# Ensure consistent line endings
+*.json text eol=lf
+*.txt text eol=lf
