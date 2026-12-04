@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "lecture-slide-architect",
   "version": "5.1.0",
-  "description": "Coverage-first university lecture slide architect (Vietnamese & English, 45-min default): outlines, Google Slides AI prompts (EDU_DS_V1_MINI), and Stage 4A JSON for json2slides PPTX.",
+  "description": "Coverage-first university lecture slide architect (Vietnamese & English, 45-min single-period default): outlines, EDU_DS_V1_MINI Google Slides AI prompts, and Stage 4A JSON for json2slides PPTX.",
   "author": {
     "name": "Xuan2261",
     "url": "https://github.com/xuan2261"
@@ -17,5 +17,28 @@
     "google-slides",
     "vietnamese",
     "agent-skills"
-  ]
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Lecture Slide Architect",
+        "shortDescription": "Soạn slide bài giảng đại học 45 phút (1 tiết) từ giáo trình",
+        "longDescription": "Chuyển giáo trình PDF/DOCX/MD thành dàn ý phủ 100% kiến thức (Coverage-First), buổi chuẩn 45 phút (10–15 slide, kiểm tra bài cũ Essay→MCQ), prompt Google Slides AI (EDU_DS_V1_MINI) hoặc Universal JSON cho json2slides PowerPoint.",
+        "developerName": "Xuan2261",
+        "category": "Education",
+        "capabilities": [
+          "Read"
+        ],
+        "websiteURL": "https://github.com/xuan2261/GEM_OUTLINE_JSON",
+        "defaultPrompt": [
+          "Soạn bài giảng 2 buổi × 45 phút (1 tiết/buổi) từ giáo trình đính kèm — chạy Stage 1 trước.",
+          "Chuyển dàn ý Stage 2B sang prompt Google Slides AI (Stage 3.5 EDU_DS_V1_MINI).",
+          "Xuất Stage 4A Universal JSON (batch 5 slide) để dựng PowerPoint bằng json2slides."
+        ],
+        "brandColor": "#2E5266",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/logo.png"
+      }
+    }
+  }
 }

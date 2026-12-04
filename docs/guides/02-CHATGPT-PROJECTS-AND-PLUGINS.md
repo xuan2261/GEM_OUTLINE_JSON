@@ -1,37 +1,45 @@
-# Hướng dẫn 02: Cài đặt trên ChatGPT Projects & Plugins (v5.1.0)
+# Hướng dẫn 02: Cài đặt Plugin & Project trên ChatGPT Web (v5.1.0)
 
-> Dành cho giảng viên dùng **ChatGPT Web (Free / Plus / Pro)** và **ChatGPT Edu / Business** — thiết lập **0-code trong chưa tới 2 phút**.
+> Dành cho giảng viên dùng **ChatGPT Web (Plus / Pro / Edu / Business / Free)** và **ChatGPT Desktop / Codex** — **0-code, sẵn sàng trước hạn khai tử Custom GPTs 11/12/2026**.
 
-> [!WARNING]
-> **Mốc chuyển đổi bắt buộc:** **ChatGPT Custom GPTs sẽ ngừng hoạt động vào ngày 11/12/2026.**
-> Trên **ChatGPT Web (Free / Plus / Pro)**, manifest `.agents/plugins/marketplace.json` chỉ chạy trên ChatGPT Desktop/Codex còn tải plugin ZIP trực tiếp trên Web đòi hỏi quyền Workspace Admin — vì vậy **ChatGPT Projects** là lộ trình 0-code chính thức cho giảng viên.
+Trong thư mục Google Drive **`GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`** (hoặc build bằng `npm run pack:skill`), có **2 file ZIP khác cấu trúc** — nhớ chọn đúng file:
+- **`chatgpt-plugin-lecture-slide-architect-v5.1.0.zip`** → dành cho **ChatGPT Web Plugin / Developer Portal** (chứa `plugin.json`, `assets/icon.png`, `assets/logo.png` và `skills/lecture-slide-architect/` ở gốc ZIP).
+- **`lecture-slide-architect-v5.1.0.zip`** → chỉ dành cho **Gemini App Skills** (`SKILL.md` ở gốc ZIP).
 
 ---
 
-## Lộ trình chính (Free / Plus / Pro): ChatGPT Projects (< 2 phút)
+## Cách 1: Cài Plugin trực tiếp trên ChatGPT Web (khuyên dùng nếu tài khoản mở Plugins)
 
-### Bước 1: Chuẩn bị đúng 4 file tham chiếu theo mục tiêu xuất slide
+### 1A. Tài khoản có nút **Upload plugin** (Workspace Owner/Admin, tài khoản được cấp quyền upload, hoặc Developer Portal)
+1. Tải **`chatgpt-plugin-lecture-slide-architect-v5.1.0.zip`** từ Drive `RELEASES_FOR_LECTURERS/`.
+2. **Với ChatGPT Workspace (Business / Edu / Enterprise):** Mở **Admin console → chọn Workspace → Plugins → Add → Upload plugin** → chọn file ZIP trên → bật cho workspace/tổ bộ môn.
+3. **Với OpenAI Public Directory (chia sẻ công khai):** Mở [developers.openai.com/plugins/deploy/submission](https://developers.openai.com/plugins/deploy/submission) → **Plugins → Upload plugin** → tải ZIP lên, chờ quét tự động và gửi duyệt *(lưu ý: cần xác minh danh tính developer; plugin Skills-only đã nộp sẽ không gắn thêm MCP về sau)*.
+4. Sử dụng ngay trong mọi đoạn chat trên Web bằng **`@Lecture Slide Architect`** (hoặc bấm `+` → chọn plugin).
 
-Từ thư mục [`skills/lecture-slide-architect/references/`](../../skills/lecture-slide-architect/references/) (hoặc giải nén `lecture-slide-architect-v5.1.0.zip` tải từ Drive `GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`), chọn **đúng 1 trong 2 bộ 4 file** sau:
+### 1B. Tài khoản ChatGPT Web cá nhân (Plus / Pro / Edu / Business) KHÔNG có nút Upload ZIP
+OpenAI hiện giới hạn nút *Upload plugin ZIP* cho Workspace Admin / Developer Portal, nhưng cho phép tạo **Personal Plugin** trực tiếp trên Web qua **`@plugin-creator`**:
+1. Vào [chatgpt.com/plugins](https://chatgpt.com/plugins) → bấm **Add (+)** (hoặc tìm và cài **`Plugin Creator`**).
+2. Đính kèm file **`chatgpt-plugin-lecture-slide-architect-v5.1.0.zip`** (hoặc các file trong `ChatGPT-Project-Files/`) và gửi:
+   > `@plugin-creator Tạo Personal Plugin tên "Lecture Slide Architect" (Skills-only, không MCP) sử dụng nguyên văn SKILL.md và 5 file references/ trong file ZIP đính kèm.`
+3. Bấm xác nhận cài vào mục **Personal** → từ giờ gõ **`@Lecture Slide Architect`** trong bất kỳ cuộc trò chuyện nào trên ChatGPT Web.
+   *(Nếu bạn đã có Custom GPT cũ, dùng thêm nút **`My GPTs → Migrate to plugin`** trước 11/12/2026.)*
 
-| Mục tiêu xuất slide | 4 file cần upload vào Project Files |
-|---------------------|-------------------------------------|
-| **Xuất PowerPoint (`.pptx`)** qua `json2slides` | `01-stage1-analysis-and-sizing.md`, `02-stage2-pedagogy-and-outline.md`, `03-stage3-design-and-visual-prompts.md`, **`04a-stage4a-json-pptx.md`** |
-| **Xuất Google Slides AI / Nano Banana** | `01-stage1-analysis-and-sizing.md`, `02-stage2-pedagogy-and-outline.md`, `03-stage3-design-and-visual-prompts.md`, **`04b-stage4b-banana-google-slides.md`** |
+---
 
-> **Tại sao chỉ upload 4 file?** Bộ 4 file nằm gọn dưới **giới hạn 5 file/Project của ChatGPT Free** (vừa tránh lỗi quá tải vừa gọn cửa sổ ngữ cảnh **27k token**). Giáo trình từng chương sẽ đính kèm trực tiếp trong mỗi cuộc trò chuyện.
+## Cách 2: ChatGPT Projects (0-code, chạy được 100% trên MỌI gói kể cả ChatGPT Free)
 
-### Bước 2: Tạo Project & nạp Skill
-
-1. Mở [chatgpt.com](https://chatgpt.com) → thanh bên trái chọn **Projects → New Project** (đặt tên ví dụ: `Lecture Slide Architect v5.1`).
-2. Vào **Project Instructions**: mở file [`skills/lecture-slide-architect/SKILL.md`](../../skills/lecture-slide-architect/SKILL.md), copy toàn bộ nội dung dán vào ô Instructions → **Save**.
-3. Vào **Project Files → Add files**: upload **4 file `references/`** đã chọn ở Bước 1.
+Dùng khi gói **ChatGPT Free** chưa bật `Plugin Creator` hoặc không có nút Upload ZIP:
+1. Mở [chatgpt.com](https://chatgpt.com) → **Projects → New Project** (`Lecture Slide Architect v5.1`).
+2. Vào **Project Instructions**: copy toàn bộ file `SKILL.md` trong Drive `RELEASES_FOR_LECTURERS/ChatGPT-Project-Files/` dán vào → **Save**.
+3. Vào **Project Files → Add files**: chọn **đúng 4 file** theo nhánh xuất slide *(gọn dưới trần 5 file của ChatGPT Free & cửa sổ 27k token)*:
+   - **Xuất PowerPoint (`.pptx`):** `01`, `02`, `03` + **`04a-stage4a-json-pptx.md`**
+   - **Xuất Google Slides AI / Banana:** `01`, `02`, `03` + **`04b-stage4b-banana-google-slides.md`**
 
 ---
 
 ## Prompt đầu tiên (Copy-paste)
 
-Mở cuộc trò chuyện mới bên trong Project, đính kèm file giáo trình (PDF/DOCX/MD) vào ô nhập chat, rồi gửi:
+Đính kèm giáo trình (PDF/DOCX/MD) vào ô chat (gọi `@Lecture Slide Architect` nếu dùng Plugin, hoặc chat thẳng trong Project) rồi gửi:
 
 ```text
 RUN STAGE 1.
@@ -39,36 +47,15 @@ Môn học: Kỹ thuật xung (2 buổi × 45 phút, 1 tiết/buổi).
 Phân tích tài liệu đính kèm và xuất đủ 5 phần: Content Map, KU List, Glossary Draft, Coverage Matrix và FinalN.
 ```
 
-**Chạy tiếp pipeline:**
-1. `RUN STAGE 2A` — Chốt khung slide (`10–15` slides/buổi 45p, hard cap `18`; Buổi 2+ có 2 slides Essay trước → MCQ sau) & kiểm tra cổng **`Pending KU = 0`**.
-2. `RUN STAGE 2B` — Xuất nội dung chi tiết 18 trường & speaker notes 80–120 từ/slide.
-3. Xuất đầu ra theo bộ 4 file bạn đã chọn:
-   - Nhánh `.pptx` (`04a`): `RUN STAGE 4A` (mỗi lô 3–5 slides, gõ `CONTINUE` sau mỗi lô).
-   - Nhánh Google Slides / Banana (`04b`): `RUN STAGE 3.5` (prose 16:9) hoặc `RUN STAGE 4B for Slide X`.
-
----
-
-## Lộ trình phụ: ChatGPT Edu / Business & Desktop
-
-- **ChatGPT Edu / Business (Web):** Dùng **`@Plugin Creator`** hoặc vào **`My GPTs → Migrate to plugin`** để chuyển Custom GPT cũ sang plugin (hoặc nhờ Workspace Admin tải lên `lecture-slide-architect-v5.1.0.zip`).
-- **ChatGPT Desktop / Codex:** Dùng trực tiếp marketplace manifest [`.agents/plugins/marketplace.json`](../../.agents/plugins/marketplace.json) — xem [Hướng dẫn 03](03-GEMINI-EDU-AND-POWER-USERS.md).
+**Chạy tiếp:** `RUN STAGE 2A` (`10–15` slides/tiết, hard cap `18`, 2 slides Essay→MCQ) → `RUN STAGE 2B` → `RUN STAGE 4A` (PPTX) hoặc `RUN STAGE 3.5` / `RUN STAGE 4B` (Google Slides). Hết batch gõ **`CONTINUE`**.
 
 ---
 
 ## Xử lý lỗi nhanh
 
 | Tình huống | Cách xử lý |
-|------------|------------|
-| **ChatGPT Free báo chạm giới hạn 5 file** | Chỉ để đúng 4 file `references/` trong **Project Files**; đính kèm giáo trình trực tiếp trong từng đoạn chat. |
-| **Phản hồi dừng giữa chừng / hết batch** | Gõ **`CONTINUE`** hoặc **`Tiếp tục từ Slide X`**. |
-| **Xuất sai định dạng Stage 4A ↔ Stage 4B** | Kiểm tra Project Files đang gắn `04a-stage4a-json-pptx.md` hay `04b-stage4b-banana-google-slides.md` và đổi đúng file. |
-| **Thiếu kiến thức (`Pending KU > 0`) hoặc lỗi mật độ chữ** | Gõ **`FIX COVERAGE GAP`**, **`REGENERATE SLIDE X`**, hoặc **`CONSISTENCY CHECK`**. |
-
----
-
-## Liên kết nhanh
-
-- **Skill chuẩn v5.1.0:** [`skills/lecture-slide-architect/SKILL.md`](../../skills/lecture-slide-architect/SKILL.md)
-- **Dùng Gemini `@gmail.com`?** Xem [Hướng dẫn 01: Gemini App Skills](01-GEMINI-APP-SKILLS.md)
-- **Dùng `.edu.vn` hoặc Coding Agents?** Xem [Hướng dẫn 03: Gemini Education & Power Users](03-GEMINI-EDU-AND-POWER-USERS.md)
-- **Tổng quan & CLI `json2slides`:** [`README.md`](../../README.md)
+|---|---|
+| **ChatGPT Web báo lỗi cấu trúc ZIP** | Đảm bảo tải đúng **`chatgpt-plugin-lecture-slide-architect-v5.1.0.zip`** (có `plugin.json` ở gốc), KHÔNG dùng file ZIP của Gemini. |
+| **Không thấy nút Upload plugin trên ChatGPT Web** | Đây là giới hạn quyền gói của OpenAI → dùng **Cách 1B (`@plugin-creator`)** hoặc **Cách 2 (ChatGPT Projects)**. |
+| **Dùng ChatGPT Desktop / Codex** | Cài trực tiếp từ repo qua [`.agents/plugins/marketplace.json`](../../.agents/plugins/marketplace.json) — xem [Hướng dẫn 03](03-GEMINI-EDU-AND-POWER-USERS.md). |
+| **Thiếu kiến thức hoặc tràn slide (>18/tiết)** | Gõ **`FIX COVERAGE GAP`**, **`REGENERATE SLIDE X`**, hoặc **`CONSISTENCY CHECK`**. |

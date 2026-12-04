@@ -102,6 +102,9 @@ async function createRepoManifestMirror(): Promise<string> {
     join(REPO_ROOT, '.claude-plugin', 'plugin.json'),
     join(tempRepo, '.claude-plugin', 'plugin.json')
   );
+  if (existsSync(join(REPO_ROOT, 'assets'))) {
+    await cp(join(REPO_ROOT, 'assets'), join(tempRepo, 'assets'), { recursive: true });
+  }
 
   return tempRepo;
 }
@@ -447,5 +450,20 @@ describe('packSkillZip and runPack', () => {
     const expectedZip = join(tempRepo, 'dist', 'releases', 'lecture-slide-architect-v5.2.0.zip');
     expect(packRes.zip?.outZipPath).toBe(expectedZip);
     expect(existsSync(expectedZip)).toBe(true);
+
+    const expectedPluginZip = join(
+      tempRepo,
+      'dist',
+      'releases',
+      'chatgpt-plugin-lecture-slide-architect-v5.2.0.zip'
+    );
+    expect(packRes.pluginZip?.outZipPath).toBe(expectedPluginZip);
+    expect(existsSync(expectedPluginZip)).toBe(true);
+    const inspectedPlugin = inspectZipWithPython(expectedPluginZip);
+    expect(inspectedPlugin.badFile).toBeNull();
+    expect(inspectedPlugin.entries[0]).toBe('plugin.json');
+    expect(inspectedPlugin.entries).toContain('assets/icon.png');
+    expect(inspectedPlugin.entries).toContain('assets/logo.png');
+    expect(inspectedPlugin.entries).toContain('skills/lecture-slide-architect/SKILL.md');
   });
 });

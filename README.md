@@ -7,12 +7,14 @@ Hệ thống tạo bài giảng trình chiếu đại học theo chuẩn học t
 | Tài khoản / Công cụ | Mốc nền tảng (12/2026) | Lộ trình khuyến nghị | Hướng dẫn (< 2 phút) |
 |---------------------|------------------------|----------------------|----------------------|
 | **Gemini cá nhân (`@gmail.com`, 18+)** | Personal Gems chỉ đọc từ **17/11/2026**, xóa **16–17/12/2026** | Upload `lecture-slide-architect-v5.1.0.zip` vào **Gemini App Skills** (`Customize → Skills`) | [01-GEMINI-APP-SKILLS.md](docs/guides/01-GEMINI-APP-SKILLS.md) |
-| **ChatGPT Web (Free / Plus / Pro)** | Custom GPTs ngừng **11/12/2026** | **ChatGPT Projects**: dán `SKILL.md` + upload 4 file `references/` (gọn trong giới hạn 5 file bản Free) | [02-CHATGPT-PROJECTS-AND-PLUGINS.md](docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) |
-| **ChatGPT Edu / Business** | Custom GPTs ngừng **11/12/2026** | `@Plugin Creator` / `My GPTs → Migrate to plugin` hoặc **ChatGPT Projects** | [02-CHATGPT-PROJECTS-AND-PLUGINS.md](docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) |
+| **ChatGPT Web (Plus / Pro / Edu / Business)** | Custom GPTs ngừng **11/12/2026** | Upload **`chatgpt-plugin-lecture-slide-architect-v5.1.0.zip`** (Admin / Developer Portal) hoặc tạo Personal Plugin bằng **`@plugin-creator`** | [02-CHATGPT-PROJECTS-AND-PLUGINS.md](docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) |
+| **ChatGPT Web (Free / không bật Plugin)** | Custom GPTs ngừng **11/12/2026** | **ChatGPT Projects**: dán `SKILL.md` + upload 4 file `references/` (gọn trong giới hạn 5 file bản Free) | [02-CHATGPT-PROJECTS-AND-PLUGINS.md](docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) |
 | **Gemini Workspace Education (`.edu.vn`)** | Gems hoạt động đến **≥ 01/06/2027** (chưa bật App Skills) | Giữ nguyên nhánh tương thích **v4.4.0** (`GEM_LECTURE_PACKAGE_V4_OPTIMIZED/`, 4 file Knowledge) | [03-GEMINI-EDU-AND-POWER-USERS.md](docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md) |
 | **Coding Agents** (Claude Code, Codex CLI/Desktop, Antigravity, Gemini CLI, Cursor) | Sẵn sàng ngay | Cài **Portable Skills-Only Plugin** từ `xuan2261/GEM_OUTLINE_JSON` + chạy linter/CLI tự động end-to-end | [03-GEMINI-EDU-AND-POWER-USERS.md](docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md) |
 
-> **Gói ZIP cho giảng viên (0-code):** `lecture-slide-architect-v5.1.0.zip` được phát hành trên [GitHub Releases](https://github.com/xuan2261/GEM_OUTLINE_JSON/releases) và thư mục Google Drive `GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`.
+> **2 gói ZIP cho giảng viên (0-code)** tại thư mục Google Drive `GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/` (hoặc build bằng `npm run pack:skill`):
+> - **`lecture-slide-architect-v5.1.0.zip`** → dành cho **Gemini App Skills** (`SKILL.md` ở gốc ZIP).
+> - **`chatgpt-plugin-lecture-slide-architect-v5.1.0.zip`** → dành cho **ChatGPT Web Plugin / `@plugin-creator` / Developer Portal** (`plugin.json` + `assets/icon.png` + `skills/lecture-slide-architect/` ở gốc ZIP).
 
 ## Single Source of Truth (SSOT)
 

@@ -122,9 +122,14 @@ export function getDefaultOutRelZip(version) {
   return `dist/releases/${EXPECTED_PLUGIN_NAME}-v${version}.zip`;
 }
 
+export function getDefaultChatGptPluginRelZip(version) {
+  return `dist/releases/chatgpt-plugin-${EXPECTED_PLUGIN_NAME}-v${version}.zip`;
+}
+
 const DEFAULT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '5.1.0';
 export const DEFAULT_OUT_REL_ZIP = getDefaultOutRelZip(EXPECTED_PLUGIN_VERSION);
+export const DEFAULT_CHATGPT_PLUGIN_REL_ZIP = getDefaultChatGptPluginRelZip(EXPECTED_PLUGIN_VERSION);
 
 // ---------------------------------------------------------------------------
 // Utilities
@@ -774,6 +779,28 @@ export function validateManifests(repoRoot) {
         validateManifestRelativePath(p, `plugin.json skills[${idx}]`, rootResolved, errors)
       );
     }
+    const openaiExt = rootPlugin.extensions?.['com.openai'];
+    if (openaiExt && typeof openaiExt === 'object') {
+      const iface = openaiExt.interface;
+      if (iface && typeof iface === 'object') {
+        if (iface.composerIcon !== undefined) {
+          validateManifestRelativePath(
+            iface.composerIcon,
+            'plugin.json extensions["com.openai"].interface.composerIcon',
+            rootResolved,
+            errors
+          );
+        }
+        if (iface.logo !== undefined) {
+          validateManifestRelativePath(
+            iface.logo,
+            'plugin.json extensions["com.openai"].interface.logo',
+            rootResolved,
+            errors
+          );
+        }
+      }
+    }
   }
 
   // Validate .agents/plugins/marketplace.json (Codex CLI / ChatGPT Desktop)
@@ -1020,6 +1047,108 @@ export function packSkillZip(skillDir, outZipPath) {
   };
 }
 
+const PYTHON_PLUGIN_ZIP_BUILDER = `
+import json, os, sys, zipfile
+
+manifest_json_path = os.path.abspath(sys.argv[1])
+repo_root = os.path.abspath(sys.argv[2])
+skill_dir = os.path.abspath(sys.argv[3])
+skill_name = sys.argv[4]
+out_zip = os.path.abspath(sys.argv[5])
+
+entries = [("plugin.json", manifest_json_path)]
+
+# Include declared OpenAI interface icon/logo assets under ./assets/ if present
+with open(manifest_json_path, 'r', encoding='utf-8') as f:
+    manifest = json.load(f)
+
+iface = (manifest.get("extensions") or {}).get("com.openai", {}).get("interface", {})
+seen_assets = set()
+for key in ("composerIcon", "logo"):
+    rel = iface.get(key)
+    if isinstance(rel, str) and rel.strip():
+        norm = rel.lstrip("./").replace("\\\\", "/")
+        abs_p = os.path.abspath(os.path.join(repo_root, norm))
+        if os.path.isfile(abs_p) and norm not in seen_assets:
+            seen_assets.add(norm)
+            entries.append((norm, abs_p))
+
+for dirpath, dirnames, filenames in os.walk(skill_dir):
+    dirnames.sort()
+    filenames.sort()
+    for fname in filenames:
+        abs_path = os.path.join(dirpath, fname)
+        rel_path = os.path.relpath(abs_path, skill_dir).replace(os.sep, '/')
+        zip_rel = f"skills/{skill_name}/{rel_path}"
+        entries.append((zip_rel, abs_path))
+
+entries.sort(key=lambda item: (0 if item[0] == 'plugin.json' else 1, item[0]))
+
+os.makedirs(os.path.dirname(out_zip), exist_ok=True)
+uncompressed_bytes = 0
+with zipfile.ZipFile(out_zip, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+    for rel_path, abs_path in entries:
+        with open(abs_path, 'rb') as f:
+            data = f.read()
+        uncompressed_bytes += len(data)
+        info = zipfile.ZipInfo(filename=rel_path, date_time=(2026, 1, 1, 0, 0, 0))
+        info.compress_type = zipfile.ZIP_DEFLATED
+        info.create_system = 3
+        info.external_attr = 0o100644 << 16
+        zf.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+
+print(json.dumps({
+    "entries": [rel for rel, _ in entries],
+    "uncompressedBytes": uncompressed_bytes,
+}))
+`.trim();
+
+/**
+ * Package a Portable Agent Plugin / ChatGPT Web Plugin ZIP with `plugin.json`,
+ * optional OpenAI icon/logo assets, and `skills/<name>/...` at ZIP root.
+ *
+ * @param {string} repoRoot
+ * @param {string} skillDir
+ * @param {string} outPluginZipPath
+ */
+export function packChatGptPluginZip(repoRoot, skillDir, outPluginZipPath) {
+  const resolvedRoot = resolve(repoRoot);
+  const resolvedSkillDir = resolve(skillDir);
+  const resolvedOutZip = resolve(outPluginZipPath);
+  const pluginJsonPath = join(resolvedRoot, 'plugin.json');
+
+  if (!existsSync(pluginJsonPath)) {
+    throw new Error(`Cannot pack ChatGPT Plugin ZIP: plugin.json not found at ${pluginJsonPath}`);
+  }
+  const scan = scanSkillTree(resolvedSkillDir);
+  if (scan.errors.length > 0) {
+    throw new Error(`Refusing to pack ChatGPT Plugin ZIP due to forbidden files:\n- ${scan.errors.join('\n- ')}`);
+  }
+
+  const skillName = EXPECTED_PLUGIN_NAME;
+  mkdirSync(dirname(resolvedOutZip), { recursive: true });
+  const stdout = execFileSync(
+    'python3',
+    ['-c', PYTHON_PLUGIN_ZIP_BUILDER, pluginJsonPath, resolvedRoot, resolvedSkillDir, skillName, resolvedOutZip],
+    { encoding: 'utf-8' }
+  );
+  const parsed = JSON.parse(stdout.trim());
+  const zipBytes = statSync(resolvedOutZip).size;
+  if (zipBytes >= MAX_PACKAGE_BYTES) {
+    rmSync(resolvedOutZip, { force: true });
+    throw new Error(`Packed ChatGPT Plugin ZIP size (${zipBytes} bytes) exceeds 1 MB limit`);
+  }
+
+  return {
+    outZipPath: resolvedOutZip,
+    entries: parsed.entries,
+    fileCount: parsed.entries.length,
+    uncompressedBytes: parsed.uncompressedBytes,
+    zipBytes,
+    sha256: sha256File(resolvedOutZip),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 4. runPack(repoRoot, options)
 // ---------------------------------------------------------------------------
@@ -1031,13 +1160,16 @@ export function packSkillZip(skillDir, outZipPath) {
  *   2. Validate skill directory (`SKILL.md`, `references/`, banned files, size).
  *   3. Validate all 3 v5.x manifests (`plugin.json`, `.agents/plugins/marketplace.json`, `.claude-plugin/plugin.json`)
  *      and verify version parity across `plugin.json`, `.claude-plugin/plugin.json`, and `SKILL.md` `metadata.version` (if present).
- *   4. Pack deterministic ZIP to `dist/releases/lecture-slide-architect-v<version>.zip` (unless `checkOnly`).
+ *   4. Pack deterministic ZIPs (unless `checkOnly`):
+ *      - Gemini App Skills ZIP: `dist/releases/lecture-slide-architect-v<version>.zip` (`SKILL.md` at root)
+ *      - ChatGPT Web Plugin ZIP: `dist/releases/chatgpt-plugin-lecture-slide-architect-v<version>.zip` (`plugin.json` + `skills/...` at root)
  *
  * @param {string} repoRoot
  * @param {{
  *   checkOnly?: boolean,
  *   outZipPath?: string,
  *   out?: string,
+ *   outPluginZipPath?: string,
  *   skillDir?: string,
  *   schemaSourcePath?: string,
  * }} [options]
@@ -1100,6 +1232,12 @@ export function runPack(repoRoot, options = {}) {
   const outZipPath = resolve(
     options.outZipPath ?? options.out ?? join(root, getDefaultOutRelZip(resolvedVersion))
   );
+  const outPluginZipPath = resolve(
+    options.outPluginZipPath ??
+      (options.outZipPath || options.out
+        ? join(dirname(outZipPath), `chatgpt-plugin-${outZipPath.split(sep).pop()}`)
+        : join(root, getDefaultChatGptPluginRelZip(resolvedVersion)))
+  );
 
   const errors = [...preErrors, ...skill.errors, ...manifests.errors, ...parityErrors];
   const warnings = [...skill.warnings, ...manifests.warnings];
@@ -1113,16 +1251,19 @@ export function runPack(repoRoot, options = {}) {
       skill,
       manifests,
       zip: null,
+      pluginZip: null,
       errors,
       warnings,
     };
   }
 
-  // Step 6: Build clean deterministic ZIP
+  // Step 6: Build clean deterministic ZIPs (Gemini Skill ZIP + ChatGPT Plugin ZIP)
   let zip = null;
+  let pluginZip = null;
   if (!checkOnly) {
     try {
       zip = packSkillZip(skillDir, outZipPath);
+      pluginZip = packChatGptPluginZip(root, skillDir, outPluginZipPath);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       errors.push(msg);
@@ -1134,6 +1275,7 @@ export function runPack(repoRoot, options = {}) {
         skill,
         manifests,
         zip: null,
+        pluginZip: null,
         errors,
         warnings,
       };
@@ -1148,6 +1290,7 @@ export function runPack(repoRoot, options = {}) {
     skill,
     manifests,
     zip,
+    pluginZip,
     errors,
     warnings,
   };
@@ -1198,9 +1341,17 @@ export function formatSummary(result, repoRoot) {
   if (result.zip) {
     const relZip = toPosix(relative(resolve(repoRoot), result.zip.outZipPath));
     lines.push(
-      `ZIP Output : ${relZip} | ${result.zip.fileCount} files | raw ${formatBytes(result.zip.uncompressedBytes)} -> zip ${formatBytes(result.zip.zipBytes)} | sha256:${result.zip.sha256.slice(0, 12)}`
+      `Gemini ZIP : ${relZip} | ${result.zip.fileCount} files | raw ${formatBytes(result.zip.uncompressedBytes)} -> zip ${formatBytes(result.zip.zipBytes)} | sha256:${result.zip.sha256.slice(0, 12)}`
     );
     lines.push(`ZIP Root   : ${result.zip.entries.join(', ')}`);
+  }
+
+  if (result.pluginZip) {
+    const relPluginZip = toPosix(relative(resolve(repoRoot), result.pluginZip.outZipPath));
+    lines.push(
+      `Plugin ZIP : ${relPluginZip} | ${result.pluginZip.fileCount} files | raw ${formatBytes(result.pluginZip.uncompressedBytes)} -> zip ${formatBytes(result.pluginZip.zipBytes)} | sha256:${result.pluginZip.sha256.slice(0, 12)}`
+    );
+    lines.push(`Plugin Root: ${result.pluginZip.entries.join(', ')}`);
   }
 
   if (result.warnings.length > 0) {
