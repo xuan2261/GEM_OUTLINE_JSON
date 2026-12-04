@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "lecture-slide-architect",
+  "version": "5.0.0",
+  "description": "Coverage-first university lecture slide architect (Vietnamese & English): outlines, Google Slides AI prompts (EDU_DS_V1_MINI), and Stage 4A JSON for json2slides PPTX.",
+  "author": {
+    "name": "Xuan2261",
+    "url": "https://github.com/xuan2261"
+  },
+  "homepage": "https://github.com/xuan2261/GEM_OUTLINE_JSON",
+  "repository": "https://github.com/xuan2261/GEM_OUTLINE_JSON",
+  "license": "MIT",
+  "keywords": [
+    "education",
+    "lecture-slides",
+    "pptx",
+    "google-slides",
+    "vietnamese",
+    "agent-skills"
+  ]
+}

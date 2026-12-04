@@ -1,3 +1,8 @@
+> [!NOTE]
+> **Nhánh tương thích v4.3.0 cho `.edu.vn`:** Gemini Workspace Education giữ Gems hoạt động đến ít nhất **01/06/2027** và chưa bật Gemini App Skills — giảng viên `.edu.vn` hãy **tiếp tục dùng bộ 4 file v4.3.0 bên dưới**.
+> **Đã có bản v5.0.0 (Agent Skills) cho nền tảng khác:** `@gmail.com` (Personal Gems xóa 16–17/12/2026) → [Guide 01](../docs/guides/01-GEMINI-APP-SKILLS.md) | ChatGPT (Custom GPTs ngừng 11/12/2026) → [Guide 02](../docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) | Coding Agents → [Guide 03](../docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md).
+> Nguồn sự thật v5.0.0: [`skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) (giữ nguyên chuẩn học thuật & JSON schema v4.3.0).
+
 # GEM LECTURE PACKAGE v4.3.0
 
 > **Summary:** Hướng dẫn setup Gemini Gem (Gem Manager), pipeline overview (Stage 1–4B kèm Stage 3.5 `EDU_DS_V1_MINI`), và lệnh copy-paste. SSOT: `01_MASTER_SPEC.md`, `02_PROMPTS.md`.

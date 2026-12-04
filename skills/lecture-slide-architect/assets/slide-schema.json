@@ -1,0 +1,295 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "slide-schema-v4.json",
+  "title": "Universal Slide JSON Schema",
+  "description": "Single Source of Truth schema for full slide decks and Gem Stage 4A slide batches.",
+  "type": "object",
+  "required": ["slides"],
+  "properties": {
+    "deckName": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Name of the slide deck (optional in Stage 4A batch wrapper)"
+    },
+    "totalSlides": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Total number of slides in the deck (optional in Stage 4A batch wrapper)"
+    },
+    "colorPalette": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "primary": { "type": "string" },
+        "secondary": { "type": "string" },
+        "accent": { "type": "string" },
+        "text": { "type": "string" },
+        "background": { "type": "string" },
+        "wcagStandard": { "type": "string" }
+      }
+    },
+    "courseMetadata": {
+      "type": "object",
+      "description": "Optional Stage 4A §16.2 course metadata"
+    },
+    "slides": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/slide"
+      }
+    }
+  },
+  "definitions": {
+    "slide": {
+      "type": "object",
+      "required": ["slideNumber", "title", "type"],
+      "properties": {
+        "slideNumber": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "title",
+            "hook",
+            "outcomes",
+            "agenda",
+            "session_divider",
+            "check_previous_essay",
+            "check_previous_mcq",
+            "purpose",
+            "section",
+            "concept",
+            "diagram",
+            "table",
+            "comparison",
+            "mechanism",
+            "example",
+            "application",
+            "tool",
+            "workflow",
+            "exercise",
+            "quiz",
+            "recap",
+            "conclusion_guidance",
+            "summary",
+            "references",
+            "appendix",
+            "content",
+            "action",
+            "conclusion"
+          ]
+        },
+        "session": {
+          "type": "string"
+        },
+        "section": {
+          "type": "string"
+        },
+        "coveredKUs": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "objective": {
+          "type": "string"
+        },
+        "selfReadingHint": {
+          "type": "boolean"
+        },
+        "selfReadingNote": {
+          "type": ["string", "null"]
+        },
+        "bulletsOnSlide": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "notesElaboration": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "densityLevel": {
+          "type": "integer",
+          "enum": [1, 2, 3]
+        },
+        "definitionBox": {
+          "type": ["object", "null"],
+          "properties": {
+            "label": { "type": "string" },
+            "text": { "type": "string" }
+          }
+        },
+        "rememberBox": {
+          "type": ["object", "null"],
+          "properties": {
+            "label": { "type": "string" },
+            "items": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        },
+        "keyTerms": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "miniCheck": {
+          "type": ["object", "null"],
+          "properties": {
+            "question": { "type": "string" },
+            "answer": { "type": "string" },
+            "hint": { "type": "string" }
+          }
+        },
+        "commonMistakes": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "guidingQuestions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": { "type": "string" },
+              "question": { "type": "string" },
+              "purpose": { "type": "string" },
+              "timing": { "type": "string" }
+            }
+          }
+        },
+        "visual": {
+          "$ref": "#/definitions/visual"
+        },
+        "speakerNotes": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "pacing": {
+          "type": "object",
+          "properties": {
+            "suggestedMinutes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "basis": { "type": "string" }
+          }
+        },
+        "style": {
+          "type": "object",
+          "properties": {
+            "colorPalette": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "primary": { "type": "string" },
+                "secondary": { "type": "string" },
+                "accent": { "type": "string" },
+                "text": { "type": "string" },
+                "background": { "type": "string" },
+                "wcagStandard": { "type": "string" }
+              }
+            },
+            "typographyPt": { "type": "object" },
+            "layout": { "type": "object" }
+          }
+        },
+        "animation": {
+          "type": "object",
+          "properties": {
+            "allowed": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "recommended": { "type": "string" }
+          }
+        },
+        "wcag": {
+          "type": "object",
+          "properties": {
+            "contrastMinimum": { "type": "string" }
+          }
+        }
+      }
+    },
+    "visual": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "diagram",
+            "table",
+            "flowchart",
+            "timeline",
+            "process",
+            "image",
+            "circuit",
+            "comparison",
+            "tree",
+            "list",
+            "text"
+          ]
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["reproduce", "reconstruct", "conceptual"]
+        },
+        "criticality": {
+          "type": "string",
+          "enum": ["high", "medium", "low"]
+        },
+        "sourceAnchor": { "type": "string" },
+        "description": { "type": "string" },
+        "renderDescription": { "type": "string" },
+        "altText": { "type": "string" },
+        "caption": { "type": "string" },
+        "layoutIntent": {
+          "type": "object",
+          "properties": {
+            "twoColumn": { "type": "boolean" },
+            "visualPercent": { "type": "number" },
+            "captionPosition": { "type": "string" }
+          }
+        },
+        "mustIncludeLabels": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "mustNotInclude": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "allowedSymbols": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "assumptions": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "validationChecklist": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "visualSpec": {
+          "type": "object"
+        },
+        "mermaidExport": {
+          "type": ["object", "null"],
+          "properties": {
+            "type": { "type": "string" },
+            "code": { "type": "string" },
+            "theme": { "type": "string" },
+            "renderFormat": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

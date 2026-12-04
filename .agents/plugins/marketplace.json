@@ -1,0 +1,20 @@
+{
+  "name": "gem-outline-json",
+  "interface": {
+    "displayName": "GEM Lecture Slide Architect"
+  },
+  "plugins": [
+    {
+      "name": "lecture-slide-architect",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Education"
+    }
+  ]
+}

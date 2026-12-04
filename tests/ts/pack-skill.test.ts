@@ -1,0 +1,388 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+// @ts-expect-error ESM script module without companion .d.ts
+import {
+  validateSkillDir,
+  validateManifests,
+  packSkillZip,
+  runPack,
+  parseFrontmatter,
+} from '../../scripts/pack-skill.mjs';
+
+const REPO_ROOT = resolve(__dirname, '..', '..');
+const SAMPLE_SCHEMA = JSON.stringify(
+  {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    type: 'object',
+    properties: { slides: { type: 'array' } },
+  },
+  null,
+  2
+);
+
+const tempDirs: string[] = [];
+
+async function makeTempDir(prefix: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+interface FixtureOptions {
+  name?: string;
+  description?: string;
+  body?: string;
+  referenceCount?: number;
+  schemaContent?: string;
+  sourceSchemaContent?: string;
+  rawSkillMd?: string;
+}
+
+async function createSkillFixture(opts: FixtureOptions = {}): Promise<{
+  rootDir: string;
+  skillDir: string;
+  schemaSourcePath: string;
+}> {
+  const rootDir = await makeTempDir('pack-skill-fixture-');
+  const skillDir = join(rootDir, 'skill');
+  const refsDir = join(skillDir, 'references');
+  const assetsDir = join(skillDir, 'assets');
+  const schemaSourcePath = join(rootDir, 'slide-schema.json');
+
+  await mkdir(refsDir, { recursive: true });
+  await mkdir(assetsDir, { recursive: true });
+
+  const name = opts.name ?? 'lecture-slide-architect';
+  const description =
+    opts.description ??
+    'Coverage-first university lecture slide architect for outlines, Google Slides prompts, and Stage 4A JSON.';
+  const body =
+    opts.body ??
+    '# Lecture Slide Architect\n\nFollow the 4-stage pipeline to produce lecture outlines, prompts, and JSON.';
+
+  const skillMd =
+    opts.rawSkillMd ??
+    `---\nname: ${name}\ndescription: "${description}"\n---\n\n${body}\n`;
+
+  await writeFile(join(skillDir, 'SKILL.md'), skillMd, 'utf-8');
+
+  const refCount = opts.referenceCount ?? 5;
+  for (let i = 1; i <= refCount; i++) {
+    await writeFile(
+      join(refsDir, `0${i}-ref-${i}.md`),
+      `# Reference ${i}\n\nConcise reference content ${i}.\n`,
+      'utf-8'
+    );
+  }
+
+  const sourceSchema = opts.sourceSchemaContent ?? SAMPLE_SCHEMA;
+  const assetSchema = opts.schemaContent ?? sourceSchema;
+  await writeFile(schemaSourcePath, sourceSchema, 'utf-8');
+  await writeFile(join(assetsDir, 'slide-schema.json'), assetSchema, 'utf-8');
+
+  return { rootDir, skillDir, schemaSourcePath };
+}
+
+async function createRepoManifestMirror(): Promise<string> {
+  const tempRepo = await makeTempDir('pack-manifest-mirror-');
+  await mkdir(join(tempRepo, '.agents', 'plugins'), { recursive: true });
+  await mkdir(join(tempRepo, '.claude-plugin'), { recursive: true });
+  await mkdir(join(tempRepo, 'skills', 'lecture-slide-architect'), { recursive: true });
+
+  await cp(join(REPO_ROOT, 'plugin.json'), join(tempRepo, 'plugin.json'));
+  await cp(
+    join(REPO_ROOT, '.agents', 'plugins', 'marketplace.json'),
+    join(tempRepo, '.agents', 'plugins', 'marketplace.json')
+  );
+  await cp(
+    join(REPO_ROOT, '.claude-plugin', 'plugin.json'),
+    join(tempRepo, '.claude-plugin', 'plugin.json')
+  );
+
+  return tempRepo;
+}
+
+function inspectZipWithPython(zipPath: string): { entries: string[]; badFile: string | null } {
+  const out = execFileSync(
+    'python3',
+    [
+      '-c',
+      'import json, sys, zipfile; zf = zipfile.ZipFile(sys.argv[1], "r"); print(json.dumps({"entries": zf.namelist(), "badFile": zf.testzip()})); zf.close()',
+      zipPath,
+    ],
+    { encoding: 'utf-8' }
+  );
+  return JSON.parse(out.trim());
+}
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+describe('validateManifests', () => {
+  it('passes against the real repository v5.0.0 manifests', () => {
+    const result = validateManifests(REPO_ROOT);
+    expect(result.errors).toEqual([]);
+    expect(result.valid).toBe(true);
+    expect(result.manifests.plugin?.name).toBe('lecture-slide-architect');
+    expect(result.manifests.plugin?.version).toBe('5.0.0');
+    expect(result.manifests.claudePlugin?.skills).toContain('./skills/');
+    expect(result.manifests.marketplace?.plugins?.[0]?.source?.path).toBe('./');
+  });
+
+  it('fails if a manifest uses "../" path traversal', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    const claudePath = join(tempRepo, '.claude-plugin', 'plugin.json');
+    const claudeJson = JSON.parse(await readFile(claudePath, 'utf-8'));
+    claudeJson.skills = ['../skills/'];
+    await writeFile(claudePath, JSON.stringify(claudeJson, null, 2), 'utf-8');
+
+    const result = validateManifests(tempRepo);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e: string) => e.includes('path traversal'))).toBe(true);
+  });
+
+  it('fails if a manifest references mcp.json or mcpServers in Skills-only v5.0.0', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    const pluginPath = join(tempRepo, 'plugin.json');
+    const pluginJson = JSON.parse(await readFile(pluginPath, 'utf-8'));
+    pluginJson.mcpServers = './mcp.json';
+    await writeFile(pluginPath, JSON.stringify(pluginJson, null, 2), 'utf-8');
+
+    const result = validateManifests(tempRepo);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e: string) => /mcp/i.test(e))).toBe(true);
+  });
+
+  it('fails if marketplace source.path points to dist/ instead of ./', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    await mkdir(join(tempRepo, 'dist'), { recursive: true });
+    const mpPath = join(tempRepo, '.agents', 'plugins', 'marketplace.json');
+    const mpJson = JSON.parse(await readFile(mpPath, 'utf-8'));
+    mpJson.plugins[0].source.path = './dist/';
+    await writeFile(mpPath, JSON.stringify(mpJson, null, 2), 'utf-8');
+
+    const result = validateManifests(tempRepo);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e: string) => e.includes('dist/'))).toBe(true);
+  });
+
+  it('fails if a referenced relative path (./skills/) does not exist', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    await rm(join(tempRepo, 'skills'), { recursive: true, force: true });
+
+    const result = validateManifests(tempRepo);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e: string) => e.includes('./skills/'))).toBe(true);
+  });
+});
+
+describe('validateSkillDir', () => {
+  it('passes a valid minimal skill with 5 references, synced schema, and <= 1024-char description', async () => {
+    const { skillDir, schemaSourcePath } = await createSkillFixture({
+      description: 'a'.repeat(1024),
+    });
+
+    const result = validateSkillDir(skillDir, schemaSourcePath);
+    expect(result.errors).toEqual([]);
+    expect(result.valid).toBe(true);
+    expect(result.stats.referenceCount).toBe(5);
+    expect(result.stats.schemaSha256).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it('supports folded YAML multiline descriptions (> / >-)', async () => {
+    const rawSkillMd = [
+      '---',
+      'name: lecture-slide-architect',
+      'description: >-',
+      '  Coverage-first university lecture slide architect',
+      '  supporting Vietnamese and English workflows.',
+      'metadata:',
+      '  version: "5.0.0"',
+      '  name: nested-should-not-overwrite-top-level',
+      '---',
+      '',
+      '# Body content',
+      '',
+    ].join('\n');
+
+    const parsed = parseFrontmatter(rawSkillMd);
+    expect(parsed.frontmatter.name).toBe('lecture-slide-architect');
+    expect(parsed.frontmatter.description).toBe(
+      'Coverage-first university lecture slide architect supporting Vietnamese and English workflows.'
+    );
+
+    const { skillDir, schemaSourcePath } = await createSkillFixture({ rawSkillMd });
+    const result = validateSkillDir(skillDir, schemaSourcePath);
+    expect(result.errors).toEqual([]);
+    expect(result.valid).toBe(true);
+  });
+
+  it('fails if a Gemini-banned .ts file exists inside the skill directory', async () => {
+    const { skillDir, schemaSourcePath } = await createSkillFixture();
+    await writeFile(join(skillDir, 'helper.ts'), 'export const x = 1;\n', 'utf-8');
+
+    const result = validateSkillDir(skillDir, schemaSourcePath);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e: string) => e.includes('.ts') && e.includes('helper.ts'))).toBe(
+      true
+    );
+  });
+
+  it('fails if .DS_Store exists inside the skill directory', async () => {
+    const { skillDir, schemaSourcePath } = await createSkillFixture();
+    await writeFile(join(skillDir, 'references', '.DS_Store'), 'junk', 'utf-8');
+
+    const result = validateSkillDir(skillDir, schemaSourcePath);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e: string) => e.includes('.DS_Store'))).toBe(true);
+  });
+
+  it('fails if description exceeds 1,024 characters (Gemini Skills cap)', async () => {
+    const { skillDir, schemaSourcePath } = await createSkillFixture({
+      description: 'd'.repeat(1025),
+    });
+
+    const result = validateSkillDir(skillDir, schemaSourcePath);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e: string) => e.includes('1024'))).toBe(true);
+  });
+
+  it('fails if name is not lowercase kebab-case', async () => {
+    const { skillDir, schemaSourcePath } = await createSkillFixture({
+      name: 'Lecture_Slide_Architect',
+    });
+
+    const result = validateSkillDir(skillDir, schemaSourcePath);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e: string) => e.includes('kebab-case'))).toBe(true);
+  });
+
+  it('fails if references/ has more than 5 files (protects ChatGPT Free 5-file cap)', async () => {
+    const { skillDir, schemaSourcePath } = await createSkillFixture({
+      referenceCount: 6,
+    });
+
+    const result = validateSkillDir(skillDir, schemaSourcePath);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e: string) => e.includes('exactly 5'))).toBe(true);
+  });
+
+  it('fails if references/ has fewer than 5 files', async () => {
+    const { skillDir, schemaSourcePath } = await createSkillFixture({
+      referenceCount: 4,
+    });
+
+    const result = validateSkillDir(skillDir, schemaSourcePath);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e: string) => e.includes('exactly 5'))).toBe(true);
+  });
+
+  it('fails if assets/slide-schema.json SHA-256 is out of sync with source schema', async () => {
+    const { skillDir, schemaSourcePath } = await createSkillFixture({
+      sourceSchemaContent: SAMPLE_SCHEMA,
+      schemaContent: JSON.stringify({ stale: true }),
+    });
+
+    const result = validateSkillDir(skillDir, schemaSourcePath);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e: string) => e.includes('out of sync'))).toBe(true);
+  });
+
+  it('warns above 2,900 estimated tokens and fails above 3,000 estimated tokens', async () => {
+    // 2,950 tokens * 3.2 chars/token = 9,440 chars -> warning only
+    const warnFixture = await createSkillFixture({
+      body: 'x'.repeat(Math.floor(2950 * 3.2)),
+    });
+    const warnResult = validateSkillDir(warnFixture.skillDir, warnFixture.schemaSourcePath);
+    expect(warnResult.valid).toBe(true);
+    expect(warnResult.warnings.length).toBe(1);
+
+    // 3,010 tokens * 3.2 chars/token = 9,632 chars -> error
+    const errFixture = await createSkillFixture({
+      body: 'x'.repeat(Math.ceil(3010 * 3.2)),
+    });
+    const errResult = validateSkillDir(errFixture.skillDir, errFixture.schemaSourcePath);
+    expect(errResult.valid).toBe(false);
+    expect(errResult.errors.some((e: string) => e.includes('3000') || e.includes('3,000'))).toBe(
+      true
+    );
+  });
+});
+
+describe('packSkillZip and runPack', () => {
+  it('creates a valid deterministic ZIP with SKILL.md at the ZIP root (no extra wrapper folder)', async () => {
+    const { rootDir, skillDir } = await createSkillFixture();
+    const zip1 = join(rootDir, 'out', 'skill-1.zip');
+    const zip2 = join(rootDir, 'out', 'skill-2.zip');
+
+    const packed1 = packSkillZip(skillDir, zip1);
+    const packed2 = packSkillZip(skillDir, zip2);
+
+    expect(existsSync(zip1)).toBe(true);
+    expect(packed1.entries[0]).toBe('SKILL.md');
+    expect(packed1.entries).toContain('assets/slide-schema.json');
+    expect(packed1.entries.filter((e: string) => e.startsWith('references/')).length).toBe(5);
+    expect(packed1.entries.every((e: string) => !e.startsWith('skill/'))).toBe(true);
+
+    // Deterministic archive bytes & SHA-256
+    expect(packed1.sha256).toBe(packed2.sha256);
+
+    // Verify archive integrity with Python zipfile
+    const inspected = inspectZipWithPython(zip1);
+    expect(inspected.badFile).toBeNull();
+    expect(inspected.entries[0]).toBe('SKILL.md');
+    expect(inspected.entries).toEqual(packed1.entries);
+  });
+
+  it('runPack syncs schema in pack mode and strictly checks SHA-256 in checkOnly mode', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    const skillDir = join(tempRepo, 'skills', 'lecture-slide-architect');
+    const schemaSrcDir = join(tempRepo, 'src', 'schemas');
+    await mkdir(join(skillDir, 'references'), { recursive: true });
+    await mkdir(join(skillDir, 'assets'), { recursive: true });
+    await mkdir(schemaSrcDir, { recursive: true });
+
+    await writeFile(join(schemaSrcDir, 'slide-schema.json'), SAMPLE_SCHEMA, 'utf-8');
+    await writeFile(
+      join(skillDir, 'SKILL.md'),
+      '---\nname: lecture-slide-architect\ndescription: "Valid test skill"\n---\n\n# Body\n',
+      'utf-8'
+    );
+    for (let i = 1; i <= 5; i++) {
+      await writeFile(join(skillDir, 'references', `0${i}-ref.md`), `# Ref ${i}\n`, 'utf-8');
+    }
+    // Intentionally stale schema first
+    await writeFile(join(skillDir, 'assets', 'slide-schema.json'), '{"stale":true}', 'utf-8');
+
+    // --check-only must fail without mutating assets/slide-schema.json
+    const checkFail = runPack(tempRepo, { checkOnly: true });
+    expect(checkFail.ok).toBe(false);
+    expect(checkFail.zip).toBeNull();
+    expect(await readFile(join(skillDir, 'assets', 'slide-schema.json'), 'utf-8')).toBe(
+      '{"stale":true}'
+    );
+
+    // Normal pack mode syncs schema and produces ZIP
+    const outZip = join(tempRepo, 'dist', 'releases', 'test-pack.zip');
+    const packRes = runPack(tempRepo, { outZipPath: outZip });
+    expect(packRes.errors).toEqual([]);
+    expect(packRes.ok).toBe(true);
+    expect(packRes.schemaSynced).toBe(true);
+    expect(packRes.zip?.outZipPath).toBe(outZip);
+    expect(existsSync(outZip)).toBe(true);
+
+    // Subsequent --check-only passes cleanly
+    const checkPass = runPack(tempRepo, { checkOnly: true });
+    expect(checkPass.errors).toEqual([]);
+    expect(checkPass.ok).toBe(true);
+    expect(checkPass.zip).toBeNull();
+  });
+});

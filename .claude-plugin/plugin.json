@@ -1,0 +1,23 @@
+{
+  "name": "lecture-slide-architect",
+  "displayName": "Lecture Slide Architect",
+  "version": "5.0.0",
+  "description": "Coverage-first university lecture slide architect: outlines, EDU_DS_V1_MINI Google Slides AI prompts, and Stage 4A JSON validated for json2slides PPTX.",
+  "author": {
+    "name": "Xuan2261",
+    "url": "https://github.com/xuan2261"
+  },
+  "homepage": "https://github.com/xuan2261/GEM_OUTLINE_JSON",
+  "repository": "https://github.com/xuan2261/GEM_OUTLINE_JSON",
+  "license": "MIT",
+  "keywords": [
+    "education",
+    "lecture-slides",
+    "pptx",
+    "google-slides",
+    "vietnamese"
+  ],
+  "skills": [
+    "./skills/"
+  ]
+}
