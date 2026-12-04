@@ -1,10 +1,10 @@
-# PROMPT TEMPLATES — Lecture Hall EDU v4.3.0
+# PROMPT TEMPLATES — Lecture Hall EDU v4.4.0
 
-> **Summary:** Copy-paste prompts for Stage 1/1.1/2A/2B/3/3.5/4A/4B & fix commands. SSOT: `01_MASTER_SPEC.md` v4.3.0.
+> **Summary:** Copy-paste prompts for Stage 1/1.1/2A/2B/3/3.5/4A/4B & fix commands. SSOT: `01_MASTER_SPEC.md` v4.4.0.
 
-**Version:** 4.3.0 | **Updated:** 2026-12-04 | **Synced with MASTER_SPEC:** ✓
+**Version:** 4.4.0 | **Updated:** 2026-12-04 | **Synced with MASTER_SPEC:** ✓
 
-> **Quick Ref (`01_MASTER_SPEC.md`):** Pipeline A–H (§4) | Coverage Gate (§1.3) | Check-Previous Essay→MCQ 3–4 slides (§6) | Session Cap 20–30, hard cap 35 (§8) | 25 Canonical Types (§9) | Bullets 4–6 / 0–3 Level 1 & Oral Notes 80–120 từ (§10) | VISUAL LOCK & 11 `visual.kind` (§11) | 16:9 & Safe Margin 30px (§15) | JSON Schema (§16).
+> **Quick Ref (`01_MASTER_SPEC.md`):** Pipeline A–H (§4) | Coverage Gate (§1.3) | Check-Previous Essay→MCQ 2 slides/buổi 45p (§6) | Session Cap 10–15, hard cap 18 (90p opt-in: 20–30 / 35) (§8) | 25 Canonical Types (§9) | Bullets 4–6 / 0–3 Level 1 & Oral Notes 80–120 từ (§10) | VISUAL LOCK & 11 `visual.kind` (§11) | 16:9 & Safe Margin 30px (§15) | JSON Schema (§16).
 
 ---
 
@@ -25,11 +25,11 @@
 RUN STAGE 1.
 
 Dựa trên toàn bộ tài liệu nguồn đã cung cấp, XUẤT ĐẦY ĐỦ 5 PHẦN THEO THỨ TỰ:
-☐ PHẦN 0 — CONTENT MAP: LectureTitle, SourceFiles, Time info (totalPeriods, periodMinutes, periodsPerSession, sessionsCount), Pacing assumptions (~3.0 phút/slide mặc định + overrides §8.5–§8.6), Session Map (nếu ≥2 buổi), Sections S1…Sn + topic labels, Coverage plan, Risk flags.
+☐ PHẦN 0 — CONTENT MAP: LectureTitle, SourceFiles, Time info (totalPeriods, periodMinutes=45, periodsPerSession=1 mặc định [hoặc 2 nếu override 90p], sessionsCount), Pacing assumptions (~3.0 phút/slide mặc định + overrides §8.5–§8.6), Session Map (nếu ≥2 buổi), Sections S1…Sn + topic labels, Coverage plan, Risk flags.
 ☐ PHẦN 1 — KU LIST: KU-01…KU-n (id, title, typeTag, sources: file + mục/trang, importance: Core/Support).
 ☐ PHẦN 1.5 — GLOSSARY DRAFT: 15–40 thuật ngữ cốt lõi (term_vi, term_en, definition_short, sources, firstSlideNumber=null).
 ☐ PHẦN 2 — COVERAGE MATRIX: KU ID | Title | Type | Source | Mapped Slide(s) | Status=Planned.
-☐ SLIDE ALLOCATION (FinalN theo §8.8): KU_count, BaseSlidesKU, overhead (Buổi 1: opening+conclusion; Buổi 2+: 3–4 Check-Previous Essay→MCQ + Purpose + Conclusion; cuối bài: summary+references), CoreSlidesTime & NeedTime (tính trên coreMinutes §8.5), đối chiếu Session Cap 20–30 slides/buổi 90p (hard cap ≤35), FinalN + lý do.
+☐ SLIDE ALLOCATION (FinalN theo §8.8): KU_count, BaseSlidesKU, overhead (Buổi 1: 3 opening + 1 conclusion; Buổi 2+: 2 Check-Previous [1 Essay → 1 MCQ] + 1 Purpose + 1 Conclusion cho buổi 45p, hoặc 3–4 Check-Previous nếu override 90p; cuối bài: summary+references), CoreSlidesTime & NeedTime (tính trên coreMinutes=30p/buổi 45p §8.5), đối chiếu Session Cap 10–15 slides/buổi 45p (hard cap ≤18; tùy chọn 90p: 20–30, hard cap ≤35), FinalN + lý do.
 
 CHƯA XUẤT OUTLINE. CHƯA XUẤT JSON.
 ```
@@ -194,7 +194,7 @@ Xuất UNIVERSAL JSON theo đúng schema `01_MASTER_SPEC.md` §16.1, bọc trong
 
 ⚠️ SAU LÔ CUỐI, XUẤT THÊM PHẦN C (§16.2):
 1. COURSE METADATA JSON
-2. QUALITY REPORT CHECKLIST (Time/Session Cap 20–30, Essay→MCQ 3–4 slides, Pending=0, Visual 100% / ≥40%, Bullets ≤6, Notes 80–120 từ, marginPx=30, AltText & Sources không rỗng).
+2. QUALITY REPORT CHECKLIST (Time/Session Cap 10–15 slides/buổi 45p [hard cap ≤18], Essay→MCQ 2 slides/buổi 45p [tùy chọn 90p: 3–4 slides, cap 20–30/35], Pending=0, Visual 100% / ≥40%, Bullets ≤6, Notes 80–120 từ, marginPx=30, AltText & Sources không rỗng).
 ```
 
 ---
@@ -242,8 +242,8 @@ Xuất lại JSON Slide X với object `visual` đầy đủ.
 CONSISTENCY CHECK.
 
 Kiểm tra & báo lỗi + đề xuất sửa (không viết lại toàn deck):
-1. Coverage & Sizing: Pending=0; 20–30 slides/buổi 90p (hard cap ≤35); 100% đúng 25 canonical types & 11 visual.kind.
-2. Session Template (từ Buổi 2): 3–4 Check-Previous (1–2 check_previous_essay TRƯỚC → 1–2 check_previous_mcq SAU) + 1 purpose + 1–3 conclusion_guidance.
+1. Coverage & Sizing: Pending=0; 10–15 slides/buổi 45p (hard cap ≤18; tùy chọn 90p: 20–30, hard cap ≤35); 100% đúng 25 canonical types & 11 visual.kind.
+2. Session Template (từ Buổi 2, chuẩn 45p): 2 slides Check-Previous (1 check_previous_essay TRƯỚC → 1 check_previous_mcq SAU) + 1 purpose + 1 conclusion_guidance (tùy chọn 90p: 3–4 Check-Previous + 1 purpose + 1–3 conclusion_guidance).
 3. Visual & Sources: 100% slide có 1 visual chính; ≥40% diagram/table/flowchart/circuit; đủ mode/altText/renderDescription; sources không rỗng.
 4. Bullets & Notes: 4–6 (max 6) cho 60/40, 0–3 Level 1, 10–16 từ/bullet + 20–35 từ notes; Speaker Notes 80–120 từ văn nói; lược bỏ field tùy chọn (không "N/A").
 5. Glossary Lock: nhất quán thuật ngữ & đã điền firstSlideNumber.
@@ -277,8 +277,8 @@ Giữ nguyên format, đủ 18 fields chuẩn (Stage 2B; lược bỏ field tùy
 | Hard Constraints & Sources | `01_MASTER_SPEC.md` §2 |
 | Design Principles (Visual 100% / ≥40%) | `01_MASTER_SPEC.md` §3 |
 | Pipeline A-H | `01_MASTER_SPEC.md` §4 |
-| Session Template & Check-Previous (Essay→MCQ) | `01_MASTER_SPEC.md` §5–§6 |
-| Time Budget & Slide Count (Cap 20–30 / 35) | `01_MASTER_SPEC.md` §7–§8 |
+| Session Template & Check-Previous (45p: 2 slides Essay→MCQ) | `01_MASTER_SPEC.md` §5–§6 |
+| Time Budget & Slide Count (45p: 10–15 / 18; 90p opt-in: 20–30 / 35) | `01_MASTER_SPEC.md` §7–§8 |
 | 25 Canonical Slide Types | `01_MASTER_SPEC.md` §9 |
 | Bullets (4–6; 0–3 Level 1) & Oral Notes (80–120 từ) | `01_MASTER_SPEC.md` §10 |
 | VISUAL LOCK & 11 `visual.kind` | `01_MASTER_SPEC.md` §11 |
@@ -290,4 +290,4 @@ Giữ nguyên format, đủ 18 fields chuẩn (Stage 2B; lược bỏ field tùy
 
 ---
 
-*PROMPT TEMPLATES v4.3.0 | 2026-12-04 | Synced with MASTER_SPEC v4.3.0*
+*PROMPT TEMPLATES v4.4.0 | 2026-12-04 | Synced with MASTER_SPEC v4.4.0*

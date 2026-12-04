@@ -127,14 +127,28 @@ afterEach(async () => {
 });
 
 describe('validateManifests', () => {
-  it('passes against the real repository v5.0.0 manifests', () => {
+  it('passes against the real repository v5.1.0 manifests', () => {
     const result = validateManifests(REPO_ROOT);
     expect(result.errors).toEqual([]);
     expect(result.valid).toBe(true);
+    expect(result.version).toBe('5.1.0');
     expect(result.manifests.plugin?.name).toBe('lecture-slide-architect');
-    expect(result.manifests.plugin?.version).toBe('5.0.0');
+    expect(result.manifests.plugin?.version).toBe('5.1.0');
+    expect(result.manifests.claudePlugin?.version).toBe('5.1.0');
     expect(result.manifests.claudePlugin?.skills).toContain('./skills/');
     expect(result.manifests.marketplace?.plugins?.[0]?.source?.path).toBe('./');
+  });
+
+  it('fails if .claude-plugin/plugin.json version mismatches plugin.json', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    const claudePath = join(tempRepo, '.claude-plugin', 'plugin.json');
+    const claudeJson = JSON.parse(await readFile(claudePath, 'utf-8'));
+    claudeJson.version = '5.0.0';
+    await writeFile(claudePath, JSON.stringify(claudeJson, null, 2), 'utf-8');
+
+    const result = validateManifests(tempRepo);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e: string) => e.includes('Manifest version mismatch'))).toBe(true);
   });
 
   it('fails if a manifest uses "../" path traversal', async () => {
@@ -149,7 +163,7 @@ describe('validateManifests', () => {
     expect(result.errors.some((e: string) => e.includes('path traversal'))).toBe(true);
   });
 
-  it('fails if a manifest references mcp.json or mcpServers in Skills-only v5.0.0', async () => {
+  it('fails if a manifest references mcp.json or mcpServers in Skills-only v5.x', async () => {
     const tempRepo = await createRepoManifestMirror();
     const pluginPath = join(tempRepo, 'plugin.json');
     const pluginJson = JSON.parse(await readFile(pluginPath, 'utf-8'));
@@ -205,7 +219,7 @@ describe('validateSkillDir', () => {
       '  Coverage-first university lecture slide architect',
       '  supporting Vietnamese and English workflows.',
       'metadata:',
-      '  version: "5.0.0"',
+      '  version: "5.1.0"',
       '  name: nested-should-not-overwrite-top-level',
       '---',
       '',
@@ -384,5 +398,54 @@ describe('packSkillZip and runPack', () => {
     expect(checkPass.errors).toEqual([]);
     expect(checkPass.ok).toBe(true);
     expect(checkPass.zip).toBeNull();
+  });
+
+  it('runPack reads version dynamically from plugin.json, enforces SKILL.md metadata.version parity, and names ZIP dynamically', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    const skillDir = join(tempRepo, 'skills', 'lecture-slide-architect');
+    const schemaSrcDir = join(tempRepo, 'src', 'schemas');
+    await mkdir(join(skillDir, 'references'), { recursive: true });
+    await mkdir(join(skillDir, 'assets'), { recursive: true });
+    await mkdir(schemaSrcDir, { recursive: true });
+
+    await writeFile(join(schemaSrcDir, 'slide-schema.json'), SAMPLE_SCHEMA, 'utf-8');
+    await writeFile(join(skillDir, 'assets', 'slide-schema.json'), SAMPLE_SCHEMA, 'utf-8');
+    for (let i = 1; i <= 5; i++) {
+      await writeFile(join(skillDir, 'references', `0${i}-ref.md`), `# Ref ${i}\n`, 'utf-8');
+    }
+
+    // Bump tempRepo manifests to dynamic version 5.2.0
+    for (const rel of ['plugin.json', join('.claude-plugin', 'plugin.json')]) {
+      const p = join(tempRepo, rel);
+      const j = JSON.parse(await readFile(p, 'utf-8'));
+      j.version = '5.2.0';
+      await writeFile(p, JSON.stringify(j, null, 2), 'utf-8');
+    }
+
+    // Mismatched SKILL.md metadata.version must fail
+    await writeFile(
+      join(skillDir, 'SKILL.md'),
+      '---\nname: lecture-slide-architect\ndescription: "Dynamic version test"\nmetadata:\n  version: "5.0.0"\n---\n\n# Body\n',
+      'utf-8'
+    );
+    const mismatchRes = runPack(tempRepo, { checkOnly: true });
+    expect(mismatchRes.ok).toBe(false);
+    expect(mismatchRes.errors.some((e: string) => e.includes('SKILL.md metadata.version'))).toBe(
+      true
+    );
+
+    // Matching SKILL.md metadata.version passes and writes dist/releases/lecture-slide-architect-v5.2.0.zip
+    await writeFile(
+      join(skillDir, 'SKILL.md'),
+      '---\nname: lecture-slide-architect\ndescription: "Dynamic version test"\nmetadata:\n  version: "5.2.0"\n---\n\n# Body\n',
+      'utf-8'
+    );
+    const packRes = runPack(tempRepo);
+    expect(packRes.errors).toEqual([]);
+    expect(packRes.ok).toBe(true);
+    expect(packRes.version).toBe('5.2.0');
+    const expectedZip = join(tempRepo, 'dist', 'releases', 'lecture-slide-architect-v5.2.0.zip');
+    expect(packRes.zip?.outZipPath).toBe(expectedZip);
+    expect(existsSync(expectedZip)).toBe(true);
   });
 });

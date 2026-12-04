@@ -20,9 +20,9 @@ Mỗi slide chọn đúng **1 `type`** trong 25 giá trị chuẩn dưới đây
 ### 1.2 Session Structure Slides (3)
 | Type | Mô tả | Khi dùng | Density |
 |---|---|---|---|
-| `check_previous_essay` | Kiểm tra bài cũ – Tự luận / Lên bảng | Đầu mỗi buổi (**TRƯỚC** MCQ; lặp lại type gốc nếu 2 slides) | Level 1 |
-| `check_previous_mcq` | Kiểm tra bài cũ – Trắc nghiệm | Ngay sau `check_previous_essay` (1–2 slides) | Level 1 |
-| `purpose` | Mục đích buổi học | Sau cụm Check-Previous | Level 1 |
+| `check_previous_essay` | Kiểm tra bài cũ – Tự luận / Lên bảng | Đầu mỗi buổi từ Buổi 2+ (`1` slide, `1` câu ngắn, `4–5`p, **TRƯỚC** MCQ; ghi đè 90p: `1–2` slides, lặp type gốc — không `_2`) | Level 1 |
+| `check_previous_mcq` | Kiểm tra bài cũ – Trắc nghiệm nhanh | Ngay sau `check_previous_essay` (`1` slide, `2–3` câu, `2–3`p; ghi đè 90p: `1–2` slides) | Level 1 |
+| `purpose` | Mục đích & dàn ý tiết học | Sau cụm Check-Previous (`1` slide, `2–3`p, `3–4` CĐR ngắn + dàn ý tiết) | Level 1 |
 
 ### 1.3 Core Content Slides (10)
 | Type | Mô tả | Visual chính | Density |
@@ -48,17 +48,17 @@ Mỗi slide chọn đúng **1 `type`** trong 25 giá trị chuẩn dưới đây
 | Type | Mô tả | Khi dùng | Density |
 |---|---|---|---|
 | `recap` | Tóm tắt nội dung | Cuối section | Level 2–3 |
-| `conclusion_guidance` | Kết luận + hướng dẫn tự học | Cuối buổi | Level 2–3 |
+| `conclusion_guidance` | Kết luận + hướng dẫn tự học | Cuối buổi (`1` slide, `4–5`p: recap `3` ý + nhiệm vụ tự học tiết sau) | Level 2–3 |
 | `summary` | Tóm tắt toàn bài | Cuối bài giảng | Level 2–3 |
 | `references` | Tài liệu tham khảo | Cuối bài | Level 1 |
 | `appendix` | Phụ lục | Cuối bài | Level 1 |
 
 ### 1.6 Quy tắc chọn type
-- `purpose`/`outcomes`: `3–6` chuẩn đầu ra, liên kết trực tiếp với mục "Mục đích/CĐR" trong tài liệu.
+- `purpose`/`outcomes`: `3–4` chuẩn đầu ra ngắn + dàn ý tiết (chuẩn buổi 45p; tối đa `3–6` khi tổng quan bài/ghi đè 90p), liên kết trực tiếp với mục "Mục đích/CĐR" trong tài liệu.
 - `concept`: ưu tiên Density Level 2; kèm `definitionBox` + `rememberBox` khi phù hợp.
 - `diagram`/`table`/`comparison`/`mechanism`: visual là trung tâm; bullet đóng vai trò chú thích/nhãn.
 - `quiz`/`exercise`: câu hỏi trên slide; đáp án/định hướng đặt trong `speakerNotes`.
-- `conclusion_guidance`: recap + checklist tự học + câu hỏi ôn tập/chuẩn bị bài sau.
+- `conclusion_guidance`: recap `3` ý trọng tâm + nhiệm vụ tự học/chuẩn bị tiết sau (`1` slide, `4–5` phút).
 
 ---
 
@@ -183,7 +183,7 @@ LABELS: [các nhãn tiếng Việt/ký hiệu bắt buộc hiển thị]
 ## 4. Pedagogy Framework — Hook + EDER + Guiding Questions
 
 ### 4.1 Hook → Outcomes & EDER cho concept lớn (3–6 slides/cụm)
-- Mở bài / mở phần lớn: `1` Hook ngữ cảnh thực tế + `3–6` Learning Outcomes (từ Buổi 2 trở đi, dùng cụm Check-Previous + `purpose`).
+- Mở bài / Buổi 1: `title` + `outcomes`/`agenda` (`2` slides, `4–5`p) + `purpose`/`hook` (`1` slide, `2–3`p); từ Buổi 2 trở đi dùng cụm `2` slides Check-Previous (`1` Essay → `1` MCQ) + `1` `purpose` (`3–4` CĐR ngắn + dàn ý tiết).
 - **Chuỗi EDER:**
   - **E**xplain (`concept`): ĐỊNH NGHĨA CHUẨN + thuật ngữ cốt lõi.
   - **D**emonstrate (`diagram`/`table`/`mechanism`): Sơ đồ/bảng/luồng trực quan + chú thích.
@@ -231,7 +231,7 @@ LABELS: [các nhãn tiếng Việt/ký hiệu bắt buộc hiển thị]
 RUN STAGE 2A.
 
 Sinh SKELETON OUTLINE để chốt cấu trúc và Coverage Gate trước khi viết chi tiết:
-1. Skeleton Table (chỉ dùng 25 canonical types; Check-Previous đúng thứ tự Essay TRƯỚC → MCQ SAU, lặp lại type gốc nếu 2 slides — KHÔNG dùng hậu tố _2):
+1. Skeleton Table (chỉ dùng 25 canonical types; mỗi buổi 45p đạt 10–15 slides, hard cap <= 18; từ Buổi 2+ có 2 slides Check-Previous đúng thứ tự 1 check_previous_essay TRƯỚC → 1 check_previous_mcq SAU + 1 purpose + 1 conclusion_guidance; ghi đè 90p dùng 3–4 Check-Previous và lặp type gốc, KHÔNG dùng hậu tố _2):
    | Slide # | Title | Type | Session | Section | Covered KUs |
 2. Coverage Update: cập nhật Coverage Matrix, báo số Pending KU và tỷ lệ slides học thuật (diagram/table/flowchart/timeline/process/circuit/comparison/tree >= 40%).
 
@@ -300,8 +300,8 @@ QUY TẮC:
 
 ### `CONSISTENCY CHECK` (Kiểm toán toàn deck không viết lại)
 Kiểm tra và báo lỗi + đề xuất sửa trên 6 trục:
-1. **Coverage & Sizing:** `Pending = 0`; `20–30` slides/buổi 90p (hard cap `<= 35`); 100% đúng 25 canonical types & 11 `visual.kind`.
-2. **Session Template (từ Buổi 2):** `3–4` Check-Previous (`1–2` `check_previous_essay` TRƯỚC → `1–2` `check_previous_mcq` SAU) + `1` `purpose` + `1–3` `conclusion_guidance`.
+1. **Coverage & Sizing:** `Pending = 0`; `10–15` slides/buổi 45p (1 tiết, hard cap `<= 18`; nếu ghi đè 90p: `20–30`, hard cap `<= 35`); 100% đúng 25 canonical types & 11 `visual.kind`.
+2. **Session Template (buổi 45p, từ Buổi 2):** `2` Check-Previous (`1` `check_previous_essay` TRƯỚC `4–5`p → `1` `check_previous_mcq` SAU `2–3`p) + `1` `purpose` (`2–3`p) + `8–11` Core (`28–32`p) + `1` `conclusion_guidance` (`4–5`p) — tổng `45` phút *(ghi đè 90p: `3–4` Check-Previous + `1` `purpose` + `1–3` `conclusion_guidance`)*.
 3. **Visual & Sources:** 100% slide có 1 visual chính; `>= 40%` academic visual kinds; đủ `mode`/`altText`/`renderDescription`; `sources` không rỗng (trừ `title`/`session_divider`).
 4. **Bullets & Notes:** `4–6` (max `6`) cho 60/40, `0–3` Level 1, `10–16` từ/bullet (`<= 20` max) + `20–35` từ notes; `speakerNotes` `80–120` từ văn nói (`>= 60` min); không ghi `"N/A"` cho field tùy chọn.
 5. **Glossary Lock:** Nhất quán thuật ngữ xuyên suốt và đã điền `firstSlideNumber`.

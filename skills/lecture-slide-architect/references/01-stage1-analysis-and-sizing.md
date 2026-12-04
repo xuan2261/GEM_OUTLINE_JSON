@@ -1,6 +1,6 @@
 # Stage 1 — Content Analysis, Session Template & Auto-Sizing
 
-> Reference for **Stage 1** (`RUN STAGE 1`), **Stage 1.1** (`RUN VISUAL INVENTORY`), Pipeline STEP A–H, 90-minute Session Template, Check-Previous (Essay→MCQ), Auto-Sizing `FinalN`, Glossary Lock, and Advanced Controls.
+> Reference for **Stage 1** (`RUN STAGE 1`), **Stage 1.1** (`RUN VISUAL INVENTORY`), Pipeline STEP A–H, 45-minute Session Template (1 tiết mặc định; tùy chọn ghi đè 90 phút), Check-Previous (Essay→MCQ), Auto-Sizing `FinalN`, Glossary Lock, and Advanced Controls.
 
 ---
 
@@ -68,8 +68,9 @@ Làm theo đúng thứ tự data dependency, nhưng CHỈ xuất đúng Stage đ
 - **STEP B — KNOWLEDGE UNITS (Stage 1):** Lập danh sách `KU-01…KU-n`. Mỗi KU là 1 ý kiến thức kiểm tra được, gồm: `KU id`, `title` ngắn, `typeTag`, `sources` (file + mục/đoạn/trang), `importance` (`Core/Support`).
 - **STEP C — GLOSSARY DRAFT (Stage 1):** Lập `15–40` thuật ngữ cốt lõi (`term_vi`, `term_en` nếu có, `definition_short` 1 câu, `sources`, `firstSlideNumber: null` — cập nhật ở Stage 2B).
 - **STEP D — COVERAGE MATRIX (Stage 1 → cập nhật Stage 2A):** Bảng `KU ID | KU Title | Type | Source | Mapped Slide(s) | Status (Planned/Mapped/Pending)`. Quy tắc cứng: `Pending = 0` trước khi xuất JSON.
-- **STEP E — SLIDE ALLOCATION (Stage 1):** Tính `FinalN` theo Mục 6 bên dưới (dải chuẩn `20–30` slides/buổi 90 phút, trần cứng `35`/buổi). Ràng buộc phân bổ:
-  - Mỗi buổi chuẩn (từ Buổi 2 trở đi): `3–4` slides `check_previous` (`1–2` `check_previous_essay` TRƯỚC + `1–2` `check_previous_mcq` SAU) + `1` `purpose` + `1–3` `conclusion_guidance` (Buổi 1 dùng cụm opening `title`/`hook`/`outcomes`/`agenda` + tùy chọn ôn kiến thức nền).
+- **STEP E — SLIDE ALLOCATION (Stage 1):** Tính `FinalN` theo Mục 6 bên dưới (dải chuẩn **`10–15` slides/buổi 45 phút = 1 tiết**, trần cứng **`<= 18`/buổi**; ghi đè buổi kép 90 phút = `20–30`, trần cứng `35`). Ràng buộc phân bổ:
+  - Buổi 1 (45 phút): `2` opening (`title` + `outcomes`/`agenda`) + `1` `purpose` (hoặc `hook`) + `1` `conclusion_guidance` (`4` slides overhead).
+  - Mỗi buổi chuẩn 45 phút từ Buổi 2 trở đi: **`2` slides `check_previous`** (`1` `check_previous_essay` TRƯỚC + `1` `check_previous_mcq` SAU) + `1` `purpose` + `1` `conclusion_guidance` (`4` slides overhead/buổi). *(Ghi đè 90 phút = 2 tiết: `3–4` Check-Previous + `1` `purpose` + `1–3` `conclusion_guidance`.)*
   - Mỗi section có `>= 1` slide visual cấu trúc (`diagram`/`table`/`flowchart`/`circuit`).
   - Mỗi buổi có `>= 1` checkpoint (`quiz`/`exercise`) trong core content.
 - **STEP F — STAGE 2A SKELETON & COVERAGE:** Xem `references/02-stage2-pedagogy-and-outline.md`. Chốt Skeleton Table và ép `Pending = 0` trước khi viết chi tiết.
@@ -78,58 +79,63 @@ Làm theo đúng thứ tự data dependency, nhưng CHỈ xuất đúng Stage đ
 
 ---
 
-## 4. Session Template & Time Budget (90 Phút)
+## 4. Session Template & Time Budget (45 Phút — 1 Tiết Mặc Định)
 
-Mỗi buổi tiêu chuẩn dạy 1 cặp 2 tiết (90 phút) gồm 4 cụm theo thứ tự:
+Mỗi buổi tiêu chuẩn dạy **1 tiết (45 phút)** (`periodsPerSession = 1`, `periodMinutes = 45`), tổng đúng `45` phút, mục tiêu **`10–15` slides** (Hard Cap **`<= 18` slides/buổi**), gồm 4 cụm theo thứ tự:
 
-1. **CHECK-PREVIOUS** (`3–4` slides liên tiếp): `1–2` `check_previous_essay` **TRƯỚC** → `1–2` `check_previous_mcq` **SAU**.
-2. **PURPOSE / OUTCOMES** (`1` slide/buổi): `3–6` chuẩn đầu ra / mục đích buổi học.
-3. **CORE CONTENT** (phần lớn slides): `concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`, kèm checkpoint `quiz`/`exercise`.
-4. **CONCLUSION_GUIDANCE** (`1–3` slides/buổi): `recap` + hướng dẫn tự học/chuẩn bị bài sau.
+1. **OPENING (Buổi 1) / CHECK-PREVIOUS (Buổi 2+):**
+   - **Buổi 1:** `title` + `outcomes`/`agenda` (`2` slides, `4–5` phút).
+   - **Buổi 2+:** **`2` slides liên tiếp (`6–8` phút)** = `1` `check_previous_essay` **TRƯỚC** (`1` câu tự luận/bài tập ngắn lên bảng, `4–5` phút) → `1` `check_previous_mcq` **SAU** (`2–3` câu MCQ nhanh, `2–3` phút).
+2. **PURPOSE (`purpose`):** `1` slide (`2–3` phút) — `3–4` mục tiêu CĐR ngắn + dàn ý tiết.
+3. **CORE CONTENT (`coreMinutes = 30` phút):** `8–11` slides (`28–32` phút, pacing `~3,0` phút/slide) — `concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`, kèm checkpoint `quiz`/`exercise`.
+4. **CLOSING (`conclusion_guidance`):** `1` slide (`4–5` phút) — recap `3` ý trọng tâm + nhiệm vụ tự học tiết sau.
+
+> **Ghi đè tùy chọn — Buổi kép 90 phút (2 tiết):** Khi người dùng hoặc đề cương yêu cầu rõ `periodsPerSession = 2`, áp dụng dải `20–30` slides/buổi, Hard Cap `<= 35`, Check-Previous `3–4` slides (`11–16` phút), `coreMinutes = 60` phút (`55–65` phút).
 
 ### Nhận diện marker & Phân buổi
 - Dò tiêu đề tương đương: `"KIỂM TRA BÀI CŨ" / "Ôn bài cũ" / "Review"`, `"MỤC ĐÍCH" / "Mục tiêu" / "Learning outcomes" / "CĐR"`, `"NỘI DUNG" / "Topics"`, `"KẾT LUẬN – HƯỚNG DẪN NGHIÊN CỨU" / "Hướng dẫn tự học" / "Next reading"`.
-- Nếu `sessionsCount >= 2`: nhóm Outline theo `BUỔI 1…BUỔI N` (dùng `session_divider` ở đầu Buổi 2+).
-- Nếu `sessionsCount = 1`: vẫn giữ cấu trúc 4 phần, cụm Check-Previous có thể đóng vai trò khởi động/ôn kiến thức nền.
-- **Yêu cầu output:** Trong Content Map và Outline, mỗi Session phải có 1 dòng `Session time plan` và `estimated slide pacing`.
+- Nếu `sessionsCount >= 2`: nhóm Outline theo `BUỔI 1…BUỔI N` (dùng `session_divider` ở đầu Buổi 2+ khi cần phân tách rõ).
+- Nếu `sessionsCount = 1`: vẫn giữ cấu trúc 4 cụm trong `45` phút, cụm Opening thay cho Check-Previous (có thể lồng câu hỏi khởi động ôn kiến thức nền).
+- **Yêu cầu output:** Trong Content Map và Outline, mỗi Session phải có 1 dòng `Session time plan` (tổng = `45` phút) và `estimated slide pacing`.
 
 ### Ngân sách thời gian (Session Time Budget)
 
-| Phần | Buổi chuẩn 90 phút (2 tiết) | Buổi cuối/lẻ 45 phút (1 tiết) | Số slides gợi ý (90p) |
+| Phần | Buổi 45 phút (1 tiết — Mặc định) | Số slides (45p) | Buổi 90 phút (2 tiết — Ghi đè tùy chọn) |
 |---|---|---|---|
-| Check-Previous (Essay→MCQ) | `11–16` phút | `6–8` phút | `3–4` slides (`2` cho 45p) |
-| Purpose / Outcomes | `3–5` phút | `2–3` phút | `1` slide |
-| Core Content | `55–65` phút | `28–32` phút | Phần lớn slides |
-| Conclusion & Guidance | `5–10` phút | `3–5` phút | `1–3` slides |
+| Opening (Buổi 1) / Check-Previous (Buổi 2+) | Buổi 1: `4–5` phút (`title` + `outcomes`/`agenda`)<br>Buổi 2+: `6–8` phút (`4–5`p Essay + `2–3`p MCQ) | `2` slides | `11–16` phút (`3–4` slides: `1–2` Essay + `1–2` MCQ) |
+| Purpose (`purpose`) | `2–3` phút (`3–4` CĐR ngắn + dàn ý tiết) | `1` slide | `3–5` phút (`1` slide) |
+| Core Content | `28–32` phút (`coreMinutes = 30`p, ~`3,0`p/slide) | `8–11` slides | `55–65` phút (`coreMinutes = 60`p, `15–22` slides) |
+| Closing (`conclusion_guidance`) | `4–5` phút (recap `3` ý + tự học tiết sau) | `1` slide | `5–10` phút (`1–3` slides) |
+| **Tổng / buổi** | **Đúng `45` phút** *(vd. `7+3+30+5 = 45`p)* | **`10–15` slides (Hard Cap `<= 18`)** | **`90` phút (`20–30` slides, Hard Cap `<= 35`)** |
 
 ---
 
 ## 5. Check-Previous Policy (Essay TRƯỚC → MCQ SAU)
 
 ### 5.1 Thứ tự & Quy mô bắt buộc
-**Lý do sư phạm:** Tự luận/lên bảng trước để đánh giá năng lực thực mà không bị gợi ý từ phương án trắc nghiệm; trắc nghiệm sau để củng cố nhanh và kiểm tra rộng nhiều concept.
+**Lý do sư phạm:** Tự luận/lên bảng trước để đánh giá năng lực thực mà không bị gợi ý từ phương án trắc nghiệm; trắc nghiệm nhanh sau để củng cố và kiểm tra rộng nhiều concept trong quỹ thời gian gọn của tiết 45 phút.
 
-| Thứ tự | Canonical `type` | Quy mô (90p) | Số slides | Thời gian | Ghi chú |
+| Thứ tự | Canonical `type` | Quy mô (45p — Mặc định) | Số slides | Thời gian | Ghi chú |
 |---|---|---|---|---|---|
-| 1 (**TRƯỚC**) | `check_previous_essay` | `2–3` câu tự luận/bài tập | `1–2` slides | `5–8` phút | Gọi SV lên bảng làm |
-| 2 (**SAU**) | `check_previous_mcq` | `4–6` câu trắc nghiệm | `1–2` slides | `6–8` phút | `2–3` câu/slide |
-| Buổi 45p (1 tiết) | Essay + MCQ | `1–2` Essay + `2–3` MCQ | `2` slides | `6–8` phút | Rút gọn tương ứng |
+| 1 (**TRƯỚC**) | `check_previous_essay` | `1` câu tự luận/bài tập ngắn | `1` slide | `4–5` phút | Gọi SV lên bảng làm |
+| 2 (**SAU**) | `check_previous_mcq` | `2–3` câu trắc nghiệm nhanh | `1` slide | `2–3` phút | Gọn `2–3` câu trên `1` slide |
+| Ghi đè 90p (2 tiết) | Essay → MCQ | `2–3` Essay + `4–6` MCQ | `3–4` slides | `11–16` phút | Chỉ khi user yêu cầu buổi 2 tiết |
 
-- **Quy tắc schema:** Khi dùng 2 slides cùng loại, lặp lại đúng canonical type `check_previous_essay` hoặc `check_previous_mcq` — **KHÔNG** tạo hậu tố `_2`.
-- **Fallback khi thiếu thời gian:** Giữ `1` slide Essay (`2` câu) + `1–2` slides MCQ (`3–4` câu).
-- **Nguồn câu hỏi:** Ưu tiên câu hỏi có sẵn trong tài liệu. Nếu nguồn không có, được phép tạo bám sát KU buổi trước và ghi rõ trong `sources`: `"(Suy từ KU buổi trước theo tài liệu)"` hoặc `"(BỔ SUNG – KIẾN THỨC NỀN)"`.
+- **Quy tắc schema:** Chuẩn buổi 45p dùng đúng **`2` slides** (`1` `check_previous_essay` + `1` `check_previous_mcq`). Khi ghi đè buổi 90p dùng `2` slides cùng loại, lặp lại đúng canonical type — **KHÔNG** tạo hậu tố `_2`.
+- **Fallback khi thiếu thời gian:** Giữ tối thiểu `1` slide `check_previous_essay` (`1` câu cốt lõi, `3–4`p) + `1` slide `check_previous_mcq` (`2` câu nhanh, `2`p) để luôn bảo toàn thứ tự Essay → MCQ.
+- **Nguồn câu hỏi:** Ưu tiên câu hỏi có sẵn trong tài liệu. Nếu nguồn không có, được phép tạo bám sát KU tiết trước và ghi rõ trong `sources`: `"(Suy từ KU buổi trước theo tài liệu)"` hoặc `"(BỔ SUNG – KIẾN THỨC NỀN)"`.
 
-### 5.2 Định dạng slide Check-Previous
-- **`check_previous_essay`:**
+### 5.2 Định dạng slide Check-Previous (Chuẩn 45p)
+- **`check_previous_essay` (`1` slide, `4–5` phút):**
   - Title: `"Kiểm tra bài cũ – Tự luận"` hoặc `"Kiểm tra bài cũ – Bài tập"`.
   - Visual chính: Rubric ngắn (bảng) hoặc Answer scaffold.
-  - Trên slide: `2–3` câu hỏi (hoặc chia 2 slides nếu bài tập dài), mỗi câu `2–3` gợi ý ngắn (KHÔNG lộ full đáp án), ghi thời gian `~5–8 phút`.
-  - Speaker notes (`80–120` từ văn nói): dàn ý đáp án (`3–6` ý/câu), rubric chấm (đúng khái niệm, đúng cơ chế, có ví dụ, logic), hướng dẫn gọi SV lên bảng.
-- **`check_previous_mcq`:**
+  - Trên slide: `1` câu tự luận/bài tập ngắn trọng tâm (ghi đè 90p: `2–3` câu), kèm `2–3` gợi ý ngắn (KHÔNG lộ full đáp án), ghi thời gian `~4–5 phút`.
+  - Speaker notes (`80–120` từ văn nói): dàn ý đáp án (`3–6` ý), rubric chấm (đúng khái niệm, đúng cơ chế, có ví dụ, logic), hướng dẫn gọi SV lên bảng.
+- **`check_previous_mcq` (`1` slide, `2–3` phút):**
   - Title: `"Kiểm tra bài cũ – Trắc nghiệm"`.
   - Visual chính: Bảng câu hỏi (Question grid/table) hoặc layout 2 cột.
-  - Trên slide: `2–3` câu/slide; mỗi câu có Stem `1–2` dòng + 4 lựa chọn `A/B/C/D`; **CHỈ hiển thị câu hỏi + lựa chọn, KHÔNG hiển thị đáp án**.
-  - Speaker notes (`80–120` từ văn nói): đáp án đúng (`A/B/C/D`), giải thích `1–3` câu gắn KU buổi trước, và `1` lỗi sai/bẫy thường gặp.
+  - Trên slide: `2–3` câu trắc nghiệm nhanh; mỗi câu có Stem `1–2` dòng + 4 lựa chọn `A/B/C/D`; **CHỈ hiển thị câu hỏi + lựa chọn, KHÔNG hiển thị đáp án**, ghi thời gian `~2–3 phút`.
+  - Speaker notes (`80–120` từ văn nói): đáp án đúng (`A/B/C/D`), giải thích `1–3` câu gắn KU tiết trước, và `1` lỗi sai/bẫy thường gặp.
 
 ---
 
@@ -139,39 +145,41 @@ KHÔNG đặt cứng số slide cố định cho mọi bài. `FinalN` tính từ
 
 ### 6.1 Time Parsing (từ tài liệu nguồn)
 Trích xuất (nếu có dòng dạng `"THỜI GIAN Tổng số: 08 tiết"` hoặc tương đương):
-- `totalPeriods` (tổng số tiết), `periodMinutes` (mặc định `45`), `periodsPerSession` (mặc định `2` → 1 buổi = 90 phút).
-- Quy đổi: `totalMinutes = totalPeriods × periodMinutes`, `sessionsCount = ceil(totalPeriods / periodsPerSession)`, `sessionMinutes = periodsPerSession × periodMinutes`.
-- Nếu tài liệu ghi khác (ví dụ 50p/tiết, 3 tiết/buổi) → ưu tiên theo tài liệu. Nếu `totalPeriods` lẻ → ghi rõ buổi cuối 1 tiết (45p). Nếu không thấy mục thời gian → ghi `"(không thấy mục THỜI GIAN trong nguồn)"`.
+- `totalPeriods` (tổng số tiết), `periodMinutes` (mặc định `45`), `periodsPerSession` (mặc định **`1`** → **1 buổi = 1 tiết = 45 phút**).
+- Quy đổi: `totalMinutes = totalPeriods × periodMinutes`, `sessionsCount = ceil(totalPeriods / periodsPerSession)` *(mặc định `= totalPeriods`)*, `sessionMinutes = periodsPerSession × periodMinutes` *(mặc định `45` phút)*.
+- Nếu tài liệu hoặc user ghi rõ buổi kép (`periodsPerSession = 2`, 90p/buổi) hay khung khác (`50p/tiết`, `3 tiết/buổi`) → ưu tiên theo tài liệu/yêu cầu user. Nếu không thấy mục thời gian → ghi `"(không thấy mục THỜI GIAN trong nguồn)"`.
 
 ### 6.2 KU-Based & Time-Based Sizing
-- **KU-based:** `BaseSlidesKU = ceil(KU_count / KU_per_slide)`
-  - `DetailLevel = High`: `1–2` (mặc định `1.5` KU/slide)
-  - `DetailLevel = Medium`: `2–3` (mặc định `2.0` KU/slide)
-  - `DetailLevel = Low`: `3–5` (mặc định `3.5` KU/slide)
+- **KU-based:** `BaseSlidesKU = ceil(KU_count × slidesPerKU)` *(tương đương `ceil(KU_count / KU_per_slide)`)*
+  - `DetailLevel = High` (chuẩn đại học tách Concept + Diagram/Example theo EDER): `1.5` slides/KU *(mặc định `1.5`, ≈ `0.67` KU/slide)*
+  - `DetailLevel = Medium`: `1.0–1.5` slides/KU *(mặc định `1.5` với chương dày khái niệm/sơ đồ; `1.0` với chương gọn)*
+  - `DetailLevel = Low`: `0.5–0.7` slides/KU *(tương đương `1.5–2.0` KU/slide cho bài tổng quan)*
 - **Time-based Core (tránh cộng trùng overhead):**
-  - `coreMinutes` = tổng thời lượng Core Content (`60` phút/buổi 90p; `30` phút/buổi 45p).
+  - `coreMinutes` = tổng thời lượng Core Content (**`30` phút/buổi 45p mặc định**; `60` phút/buổi nếu ghi đè 90p).
   - `CoreSlidesTime = round(coreMinutes / minutesPerSlideBase)`
   - `minutesPerSlideBase` theo `SubjectType`: `3.0` phút/slide cho `theory-heavy | case-based | humanities | mixed`; `3.5` phút/slide cho `lab-heavy | math-heavy`.
 - **Slide-Type Pacing Override (tinh chỉnh `pacing.suggestedMinutes`):**
-  - `check_previous_essay`: `3.0–5.0`p | `table`/`comparison`: `3.0–4.5`p | `diagram`/`mechanism`/`example`/`application`: `3.0–4.0`p | `concept`: `2.5–3.5`p | `check_previous_mcq`/`purpose`/`outcomes`/`recap`/`conclusion_guidance`/`quiz`/`exercise`: `2.0–3.0`p.
+  - `check_previous_essay`: `4.0–5.0`p | `conclusion_guidance`: `4.0–5.0`p | `table`/`comparison`: `3.0–4.0`p | `diagram`/`mechanism`/`example`/`application`: `3.0–3.5`p | `concept`: `2.5–3.5`p | `check_previous_mcq`/`purpose`/`outcomes`/`recap`/`quiz`/`exercise`: `2.0–3.0`p.
 
 ### 6.3 Overhead bắt buộc & Session Slide Cap
-- **Overhead bắt buộc:**
-  - Buổi 1: `title` + `hook` + `outcomes` + `agenda` (`4`) + `conclusion_guidance` (`1–2`) = `5–6` slides (tùy chọn thêm `1–2` slide ôn kiến thức nền).
-  - Buổi `2..N` (90p): `check_previous` (`3–4`: `1–2` Essay + `1–2` MCQ) + `purpose` (`1`) + `conclusion_guidance` (`1–2`) = `5–7` slides/buổi.
-  - Toàn bài: `summary` + `references` (`>= 2` slides cuối bài).
+- **Overhead bắt buộc (buổi 45 phút = 1 tiết mặc định):**
+  - **Buổi 1:** `title` + `outcomes`/`agenda` (`2`) + `purpose` (hoặc `hook`, `1`) + `conclusion_guidance` (`1`) = **`4` slides**.
+  - **Buổi `2..N` (45p):** `check_previous` (`2`: `1` Essay + `1` MCQ) + `purpose` (`1`) + `conclusion_guidance` (`1`) = **`4` slides/buổi**.
+  - **Cuối chương / toàn bài:** `summary` + `references` = **`2` slides** (`>= 2`).
+  - *(Ghi đè buổi 90p = 2 tiết: Buổi 1 `5–6` slides; Buổi `2..N` `5–7` slides gồm `3–4` Check-Previous + `1` `purpose` + `1–2` `conclusion_guidance`; cuối chương `>= 2`.)*
   - Checkpoint `quiz`/`exercise` trong core: `>= 8%` tổng slide (tính trong phần core/interactive).
 - **Session Slide Cap (BẮT BUỘC):**
-  - **Mục tiêu chuẩn:** `20–30` slides / buổi 90 phút (`10–15` slides / buổi 45 phút).
-  - **Trần cứng (Hard Cap):** `<= 35` slides / buổi 90 phút (`<= 18` slides / buổi 45 phút).
-  - Chỉ vượt mốc 30 khi mật độ KU bắt buộc để giữ `Pending = 0`; tuyệt đối không kéo giãn slide rỗng.
+  - **Mục tiêu chuẩn (45p — 1 tiết):** **`10–15` slides / buổi**.
+  - **Trần cứng (Hard Cap — 45p):** **`<= 18` slides / buổi**.
+  - *(Ghi đè buổi kép 90p — 2 tiết: mục tiêu `20–30` slides/buổi, Hard Cap `<= 35` slides/buổi.)*
+  - Chỉ vượt mốc `15` (tối đa `18`/buổi 45p) khi mật độ KU bắt buộc để giữ `Pending = 0`; tuyệt đối không kéo giãn slide rỗng.
 
 ### 6.4 Công thức chọn `FinalN`
 Đặt:
 - `NeedKU = BaseSlidesKU + overhead`
 - `NeedTime = CoreSlidesTime + overhead`
-- `SoftCap = sessionsCount × 30`
-- `HardCap = sessionsCount × 35`
+- `SoftCap = sessionsCount × 15` *(ghi đè 90p: `sessionsCount × 30`)*
+- `HardCap = sessionsCount × 18` *(ghi đè 90p: `sessionsCount × 35`)*
 
 1. **Không có `TotalSlides` từ user:**
    ```text
@@ -179,7 +187,7 @@ Trích xuất (nếu có dòng dạng `"THỜI GIAN Tổng số: 08 tiết"` ho�
    FinalN = min(RawN, HardCap)
    ```
    - Nếu `NeedKU > HardCap`: ưu tiên Coverage (`FinalN = NeedKU`), gắn `selfReadingHint: true` cho phần phụ trợ và ghi cảnh báo `pacing/coverage risk` trong Quality Report.
-   - **Anti-bloat rule:** Nếu `NeedTime` cao hơn `NeedKU` nhiều khiến mật độ `< 0.5 KU/core-slide`, thu gọn về cận dưới `20–22` slides/buổi thay vì kéo giãn nội dung.
+   - **Anti-bloat rule:** Nếu `NeedTime` cao hơn `NeedKU` nhiều khiến mật độ `< 0.5 KU/core-slide`, thu gọn về cận dưới `10–12` slides/buổi 45p thay vì kéo giãn nội dung.
    - Nếu không có thông tin thời gian: `FinalN = NeedKU`.
 2. **Có `TotalSlides` từ user:**
    ```text
@@ -187,29 +195,46 @@ Trích xuất (nếu có dòng dạng `"THỜI GIAN Tổng số: 08 tiết"` ho�
    ```
    (Bám sát `±10%`, bảo đảm `FinalN >= NeedKU` để giữ Coverage, cảnh báo nếu vượt `HardCap`.)
 
-### 6.5 Ví dụ tính `FinalN`
-```text
-Tài liệu: 8 tiết × 45 phút = 360 phút → 4 buổi (2 tiết = 90 phút/buổi)
-Thông số: KU_count = 45 | DetailLevel = Medium (2.0 KU/slide) | SubjectType = theory-heavy (3.0 phút/slide)
+### 6.5 Ví dụ tính `FinalN` (Chuẩn 45 Phút — 1 Tiết/Buổi)
 
-Bước 1 (KU):       BaseSlidesKU = ceil(45 / 2.0) = 23 slides
-Bước 2 (Overhead): Buổi 1 (4 opening + 1 conclusion = 5)
-                   + Buổi 2–4 (3 × [3 check_previous + 1 purpose + 1 conclusion] = 15)
-                   + Cuối bài (summary + references = 2) = 22 slides
-                   → NeedKU = 23 + 22 = 45 slides
-Bước 3 (Time):     coreMinutes = 4 × 60 = 240 phút → CoreSlidesTime = round(240 / 3.0) = 80 slides
-                   → NeedTime = 80 + 22 = 102 slides (~25.5 slides/buổi)
-                   SoftCap = 4 × 30 = 120 | HardCap = 4 × 35 = 140
-Bước 4 (FinalN):   RawN = max(45, min(102, 120)) = 102 → FinalN = min(102, 140) = 102 slides ✓
+**Ví dụ 1 — Chương 4 tiết (4 buổi × 45 phút = 180 phút, 24 KU):**
+```text
+Tài liệu: 4 tiết × 45 phút = 180 phút → 4 buổi (1 tiết = 45 phút/buổi)
+Thông số: KU_count = 24 | slidesPerKU = 1.5 | SubjectType = theory-heavy (3.0 phút/slide)
+
+Bước 1 (KU):       BaseSlidesKU = ceil(24 × 1.5) = 36 slides
+Bước 2 (Overhead): Buổi 1 (4) + Buổi 2–4 (3 × 4 = 12) + Cuối chương (summary + references = 2) = 18 slides
+                   → NeedKU = 36 + 18 = 54 slides
+Bước 3 (Time):     coreMinutes = 4 × 30 = 120 phút → CoreSlidesTime = round(120 / 3.0) = 40 slides
+                   → NeedTime = 40 + 18 = 58 slides
+                   SoftCap = 4 × 15 = 60 | HardCap = 4 × 18 = 72
+Bước 4 (FinalN):   RawN = max(54, min(58, 60)) = 58 → FinalN = min(58, 72) = 58 slides ✓
+                   (≈ 14.5 slides/buổi, đạt chuẩn 10–15, ≤ 18)
+Kiểm tra mật độ:   24 KU / 40 core slides = 0.60 KU/core-slide (>= 0.5 ✓, đủ cho EDER)
+```
+
+**Ví dụ 2 — Học phần 8 tiết (8 buổi × 45 phút = 360 phút, 45 KU):**
+```text
+Tài liệu: 8 tiết × 45 phút = 360 phút → 8 buổi (1 tiết = 45 phút/buổi)
+Thông số: KU_count = 45 | slidesPerKU = 1.5 | SubjectType = theory-heavy (3.0 phút/slide)
+
+Bước 1 (KU):       BaseSlidesKU = ceil(45 × 1.5) = 68 slides
+Bước 2 (Overhead): Buổi 1 (4) + Buổi 2–8 (7 × 4 = 28) + Cuối chương (summary + references = 2) = 34 slides
+                   → NeedKU = 68 + 34 = 102 slides
+Bước 3 (Time):     coreMinutes = 8 × 30 = 240 phút → CoreSlidesTime = round(240 / 3.0) = 80 slides
+                   → NeedTime = 80 + 34 = 114 slides
+                   SoftCap = 8 × 15 = 120 | HardCap = 8 × 18 = 144
+Bước 4 (FinalN):   RawN = max(102, min(114, 120)) = 114 → FinalN = min(114, 144) = 114 slides ✓
+                   (≈ 14.25 slides/buổi, đạt chuẩn 10–15, ≤ 18)
 Kiểm tra mật độ:   45 KU / 80 core slides = 0.56 KU/core-slide (>= 0.5 ✓, đủ cho EDER)
 
 Ghi chú thực tế:
-- Nếu lab-heavy/math-heavy (3.5p/slide): CoreSlidesTime = round(240 / 3.5) = 69 → FinalN = 91 (~23/buổi).
-- Nếu 6 tiết lý thuyết (3 buổi) + 2 tiết lab: 3 buổi × ~25 + hướng dẫn lab ≈ 78–85 slides.
+- Nếu lab-heavy/math-heavy (3.5p/slide): CoreSlidesTime = round(240 / 3.5) = 69 → NeedTime = 103 → FinalN = 103 (~12.9/buổi).
+- Nếu user ghi đè buổi kép 90p (2 tiết/buổi): 4 buổi × 20–30 slides (HardCap 35/buổi).
 ```
 
 ### 6.6 Báo cáo bắt buộc trong Quality Report
-Phải ghi rõ: `extractedTimeInfo`, `pacing assumptions`, `KU_count`, `BaseSlidesKU`, `overhead`, `CoreSlidesTime`, `NeedTime`, `FinalN` (so với dải 20–30 và HardCap 35) + lý do chọn.
+Phải ghi rõ: `extractedTimeInfo`, `pacing assumptions`, `KU_count`, `BaseSlidesKU`, `overhead`, `CoreSlidesTime`, `NeedTime`, `FinalN` (so với dải `10–15` slides/buổi 45p và HardCap `18`; hoặc `20–30` / HardCap `35` nếu ghi đè 90p) + lý do chọn.
 
 ---
 
@@ -230,8 +255,8 @@ User có thể truyền các tham số sau để ghi đè mặc định mà khô
 | `TotalSlides` | Số slide mục tiêu (`±10%`, vẫn `>= NeedKU`) | Auto |
 | `DetailLevel` | `High` / `Medium` / `Low` | `Medium` |
 | `SubjectType` | `theory-heavy` / `lab-heavy` / `case-based` / `math-heavy` / `humanities` / `mixed` | `mixed` |
-| `SessionsCount` | Ép số buổi | Auto |
-| `TargetSlidesPerSession` | Số slides/buổi 90p | `20–30` (hard cap `35`) |
+| `SessionsCount` | Ép số buổi (hoặc ghi đè `periodsPerSession=2` cho buổi kép 90p) | Auto (`1` tiết = 45p/buổi) |
+| `TargetSlidesPerSession` | Số slides/buổi 45p (`1` tiết; ghi đè 90p: `20–30`, hard cap `35`) | `10–15` (hard cap `18`) |
 | `LongBulletsOnSlide` | Cho phép bullet `20–26` từ (tối đa `5` bullets, `<= 3` dòng) | `false` |
 | `MustIncludeSlideTypes` | Danh sách canonical types bắt buộc | — |
 | `ForbidSlideTypes` | Danh sách types cấm dùng | — |
@@ -251,11 +276,11 @@ User có thể truyền các tham số sau để ghi đè mặc định mà khô
 RUN STAGE 1.
 
 Dựa trên toàn bộ tài liệu nguồn đã cung cấp, XUẤT ĐẦY ĐỦ 5 PHẦN THEO THỨ TỰ:
-☐ PHẦN 0 — CONTENT MAP: LectureTitle, SourceFiles, Time info (totalPeriods, periodMinutes, periodsPerSession, sessionsCount), Pacing assumptions (~3.0 phút/slide mặc định + overrides), Session Map (nếu >=2 buổi), Sections S1…Sn + topic labels, Coverage plan, Risk flags.
+☐ PHẦN 0 — CONTENT MAP: LectureTitle, SourceFiles, Time info (totalPeriods, periodMinutes=45, periodsPerSession=1, sessionsCount), Pacing assumptions (~3.0 phút/slide mặc định + overrides), Session Map (nếu >=2 buổi; tổng 45 phút/buổi), Sections S1…Sn + topic labels, Coverage plan, Risk flags.
 ☐ PHẦN 1 — KU LIST: KU-01…KU-n (id, title, typeTag, sources: file + mục/trang, importance: Core/Support).
 ☐ PHẦN 1.5 — GLOSSARY DRAFT: 15–40 thuật ngữ cốt lõi (term_vi, term_en, definition_short, sources, firstSlideNumber=null).
 ☐ PHẦN 2 — COVERAGE MATRIX: KU ID | Title | Type | Source | Mapped Slide(s) | Status=Planned.
-☐ SLIDE ALLOCATION (FinalN): KU_count, BaseSlidesKU, overhead (Buổi 1: opening+conclusion; Buổi 2+: 3–4 Check-Previous Essay→MCQ + Purpose + Conclusion; cuối bài: summary+references), CoreSlidesTime & NeedTime (tính trên coreMinutes), đối chiếu Session Cap 20–30 slides/buổi 90p (hard cap <=35), FinalN + lý do.
+☐ SLIDE ALLOCATION (FinalN): KU_count, BaseSlidesKU, overhead (Buổi 1: 4 slides gồm 2 opening + 1 purpose + 1 conclusion; Buổi 2+: 4 slides/buổi gồm 2 Check-Previous Essay→MCQ + 1 purpose + 1 conclusion; cuối chương: 2 slides summary+references), CoreSlidesTime & NeedTime (tính trên coreMinutes=30p/buổi 45p), đối chiếu Session Cap 10–15 slides/buổi 45p (hard cap <=18; ghi đè 90p: 20–30, cap <=35), FinalN + lý do.
 
 CHƯA XUẤT OUTLINE. CHƯA XUẤT JSON.
 ```

@@ -1,21 +1,31 @@
 #!/usr/bin/env node
 /**
- * Automated GEM Output Linter (v4.3.0 Shared Contract)
+ * Automated GEM Output Linter (v5.1.0 — 45-min default)
  *
  * Zero-dependency Node 22 ESM linter for Stage 3 Markdown prompts and
  * Stage 4A Universal JSON (batch wrapper `{ slides: [...] }` or full deck).
  *
  * Usage:
- *   node scripts/lint-gem-output.mjs <file.json|file.md> [--strict] [--json]
+ *   node scripts/lint-gem-output.mjs <file.json|file.md> [--strict] [--json] [--session-minutes <45|90>]
  */
 
 import { readFileSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 
 // ---------------------------------------------------------------------------
-// Canonical v4.3.0 Shared Contract constants
+// Canonical v5.1.0 Shared Contract constants (45-min default)
 // ---------------------------------------------------------------------------
+
+export const LINTER_VERSION = 'v5.1.0 (45-min default)';
+
+export const DEFAULT_SESSION_MINUTES = 45;
+
+export const SESSION_SLIDE_LIMITS = {
+  45: { targetMax: 15, hardCap: 18 },
+  90: { targetMax: 30, hardCap: 35 },
+};
 
 export const CANONICAL_SLIDE_TYPES = new Set([
   'title',
@@ -129,7 +139,7 @@ function stripBulletPrefix(line) {
 // Parsers (JSON + Stage 3 Markdown)
 // ---------------------------------------------------------------------------
 
-function detectFormat(filePath, rawText) {
+export function detectFormat(filePath, rawText) {
   const ext = extname(filePath).toLowerCase();
   const trimmed = rawText.replace(/^\uFEFF/, '').trimStart();
 
@@ -139,7 +149,7 @@ function detectFormat(filePath, rawText) {
   return 'markdown';
 }
 
-function parseJsonDeck(rawText) {
+export function parseJsonDeck(rawText) {
   const cleaned = rawText.replace(/^\uFEFF/, '').trim();
   let parsed;
   try {
@@ -175,7 +185,7 @@ function parseJsonDeck(rawText) {
   };
 }
 
-function parseMarkdownPrompts(rawText) {
+export function parseMarkdownPrompts(rawText) {
   const normalized = rawText.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
 
@@ -395,7 +405,17 @@ function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
 // Linter Engine
 // ---------------------------------------------------------------------------
 
-export function lintDeck(parsedDeck) {
+export function lintDeck(parsedDeck, options = {}) {
+  const rawMinutes = options?.sessionMinutes ?? DEFAULT_SESSION_MINUTES;
+  const sessionMinutes = Number(rawMinutes);
+  const sessionLimits = SESSION_SLIDE_LIMITS[sessionMinutes];
+  if (!Number.isInteger(sessionMinutes) || !sessionLimits) {
+    throw new Error(
+      `Unsupported sessionMinutes "${String(rawMinutes)}" — expected 45 or 90.`
+    );
+  }
+  const { targetMax, hardCap } = sessionLimits;
+
   const slides = parsedDeck.slides || [];
   const errors = [];
   const warnings = [];
@@ -409,7 +429,7 @@ export function lintDeck(parsedDeck) {
 
   if (slides.length === 0) {
     addError(null, 'deck-empty', 'Deck contains 0 slides.');
-    return buildReport(parsedDeck, {}, errors, warnings);
+    return buildReport(parsedDeck, {}, errors, warnings, sessionMinutes);
   }
 
   // Deck-level structural checks
@@ -437,9 +457,15 @@ export function lintDeck(parsedDeck) {
     bulletWords: { label: 'Bullet length (≤20 words)', passed: 0, total: 0, status: 'PASS' },
     speakerNotes: { label: 'Speaker notes (non-empty; ≥60w)', passed: 0, total: 0, status: 'PASS' },
     coveredKUs: { label: 'Covered KUs (core content)', passed: 0, total: 0, status: 'PASS' },
+    sessionSlideCap: {
+      label: `Session slide cap (≤${targetMax}; cap ≤${hardCap})`,
+      passed: 0,
+      total: 0,
+      status: 'N/A',
+    },
   };
 
-  // Group slides by session to verify Essay -> MCQ order per session
+  // Group slides by session to verify Essay -> MCQ order and session slide cap
   const sessionSlides = new Map();
   let academicVisualCount = 0;
 
@@ -681,6 +707,45 @@ export function lintDeck(parsedDeck) {
     }
   }
 
+  // 10. Session slide cap (Metric #12):
+  // Default 45-min session: target <=15 (warn >15 && <=18), hard cap <=18 (error >18).
+  // With --session-minutes 90: target <=30 (warn >30 && <=35), hard cap <=35 (error >35).
+  // For unlabeled decks (single "__default__" bucket), check total count ONLY when > hardCap.
+  for (const [sessionName, items] of sessionSlides.entries()) {
+    const isDefaultBucket = sessionName === '__default__';
+    const count = items.length;
+    if (isDefaultBucket && count <= hardCap) {
+      continue;
+    }
+
+    metrics.sessionSlideCap.total++;
+    const sessionLabel = isDefaultBucket
+      ? 'Unlabeled deck (default session)'
+      : `Session "${sessionName}"`;
+    if (count > hardCap) {
+      addError(
+        null,
+        'session-slide-cap',
+        `${sessionLabel} has ${count} slides — exceeds hard cap of ${hardCap} for a ${sessionMinutes}-min session (target ≤${targetMax}).`
+      );
+      metrics.sessionSlideCap.status = 'FAIL';
+    } else if (count > targetMax) {
+      addWarning(
+        null,
+        'session-slide-cap',
+        `${sessionLabel} has ${count} slides — exceeds target ≤${targetMax} for a ${sessionMinutes}-min session (hard cap ≤${hardCap}).`
+      );
+      if (metrics.sessionSlideCap.status !== 'FAIL') {
+        metrics.sessionSlideCap.status = 'WARN';
+      }
+    } else {
+      metrics.sessionSlideCap.passed++;
+      if (metrics.sessionSlideCap.status === 'N/A') {
+        metrics.sessionSlideCap.status = 'PASS';
+      }
+    }
+  }
+
   // Mark empty applicable metrics as N/A
   for (const key of ['visualKinds', 'altText', 'safeMargin', 'bulletWords', 'coveredKUs', 'sources']) {
     if (metrics[key].total === 0) {
@@ -688,10 +753,10 @@ export function lintDeck(parsedDeck) {
     }
   }
 
-  return buildReport(parsedDeck, metrics, errors, warnings);
+  return buildReport(parsedDeck, metrics, errors, warnings, sessionMinutes);
 }
 
-function buildReport(parsedDeck, metrics, errors, warnings) {
+function buildReport(parsedDeck, metrics, errors, warnings, sessionMinutes = DEFAULT_SESSION_MINUTES) {
   const formattedMetrics = {};
   for (const [key, m] of Object.entries(metrics)) {
     const percent = m.total > 0 ? Number(((m.passed / m.total) * 100).toFixed(1)) : null;
@@ -705,9 +770,11 @@ function buildReport(parsedDeck, metrics, errors, warnings) {
   }
 
   return {
+    version: LINTER_VERSION,
     format: parsedDeck.formatLabel,
     deckName: parsedDeck.deckName,
     slideCount: (parsedDeck.slides || []).length,
+    sessionMinutes,
     errorCount: errors.length,
     warningCount: warnings.length,
     metrics: formattedMetrics,
@@ -720,13 +787,16 @@ function buildReport(parsedDeck, metrics, errors, warnings) {
 // Formatting Output
 // ---------------------------------------------------------------------------
 
-function formatTextReport(filePath, report, strict) {
+export function formatTextReport(filePath, report, strict) {
   const lines = [];
   const passed = report.errorCount === 0 && (!strict || report.warningCount === 0);
+  const sessionMinutes = report.sessionMinutes ?? DEFAULT_SESSION_MINUTES;
 
-  lines.push(`GEM Output Linter (v4.3.0)`);
+  lines.push(`GEM Output Linter ${LINTER_VERSION}`);
   lines.push(`File:   ${filePath}`);
-  lines.push(`Format: ${report.format} | Slides: ${report.slideCount} | Mode: ${strict ? 'strict' : 'default'}`);
+  lines.push(
+    `Format: ${report.format} | Slides: ${report.slideCount} | Session: ${sessionMinutes}m | Mode: ${strict ? 'strict' : 'default'}`
+  );
   lines.push('');
 
   // Compliance summary table
@@ -784,27 +854,57 @@ function formatTextReport(filePath, report, strict) {
 function printUsage() {
   console.log(
     [
-      'Usage: node scripts/lint-gem-output.mjs <file.json|file.md> [--strict] [--json]',
+      'Usage: node scripts/lint-gem-output.mjs <file.json|file.md> [--strict] [--json] [--session-minutes <45|90>]',
       '',
       'Options:',
-      '  --strict   Treat warnings as failures (exit code 1)',
-      '  --json     Output machine-readable JSON report',
-      '  -h, --help Show this help message',
+      '  --strict                   Treat warnings as failures (exit code 1)',
+      '  --json                     Output machine-readable JSON report',
+      '  --session-minutes <45|90>  Session duration for slide cap (default: 45; 45→≤15/cap ≤18, 90→≤30/cap ≤35)',
+      '  -h, --help                 Show this help message',
     ].join('\n')
   );
+}
+
+function parseSessionMinutesArg(rawVal) {
+  const trimmed = typeof rawVal === 'string' ? rawVal.trim() : '';
+  const parsed = Number(trimmed);
+  if (!trimmed || !Number.isInteger(parsed) || !(parsed in SESSION_SLIDE_LIMITS)) {
+    return null;
+  }
+  return parsed;
 }
 
 function main() {
   const args = process.argv.slice(2);
   let strict = false;
   let jsonOutput = false;
+  let sessionMinutes = DEFAULT_SESSION_MINUTES;
   let targetFile = null;
 
-  for (const arg of args) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
     if (arg === '--strict') {
       strict = true;
     } else if (arg === '--json') {
       jsonOutput = true;
+    } else if (arg === '--session-minutes') {
+      const next = args[++i];
+      const parsedMinutes = parseSessionMinutesArg(next);
+      if (parsedMinutes === null) {
+        console.error(`Invalid --session-minutes value "${next ?? ''}" — expected 45 or 90.`);
+        printUsage();
+        process.exit(1);
+      }
+      sessionMinutes = parsedMinutes;
+    } else if (arg.startsWith('--session-minutes=')) {
+      const rawVal = arg.slice('--session-minutes='.length);
+      const parsedMinutes = parseSessionMinutesArg(rawVal);
+      if (parsedMinutes === null) {
+        console.error(`Invalid --session-minutes value "${rawVal}" — expected 45 or 90.`);
+        printUsage();
+        process.exit(1);
+      }
+      sessionMinutes = parsedMinutes;
     } else if (arg === '-h' || arg === '--help') {
       printUsage();
       process.exit(0);
@@ -854,7 +954,7 @@ function main() {
     process.exit(1);
   }
 
-  const report = lintDeck(parsedDeck);
+  const report = lintDeck(parsedDeck, { sessionMinutes });
   const passed = report.errorCount === 0 && (!strict || report.warningCount === 0);
 
   if (jsonOutput) {
@@ -877,4 +977,10 @@ function main() {
   process.exit(passed ? 0 : 1);
 }
 
-main();
+const isDirectRun =
+  typeof process.argv[1] === 'string' &&
+  resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1]);
+
+if (isDirectRun) {
+  main();
+}

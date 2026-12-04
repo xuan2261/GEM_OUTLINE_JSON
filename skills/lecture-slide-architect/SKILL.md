@@ -1,8 +1,8 @@
 ---
 name: lecture-slide-architect
-description: "Thiết kế bài giảng đại học học thuật (Vietnamese/academic lecture slide decks) từ giáo trình, PDF, DOCX, đề cương qua pipeline 4 stage Coverage-First: Content Map, KU List, Coverage Matrix (Pending=0), buổi 90 phút, Outline 18 trường, prompt Google Slides AI EDU_DS_V1_MINI, Stage 4A Universal JSON cho json2slides PPTX, hoặc Stage 4B Banana JSON. Trigger khi soạn outline/slide giảng đường đại học, kiểm tra độ phủ/nhất quán, sửa slide tràn chữ/visual, hoặc xuất JSON/PPTX/Google Slides từ tài liệu môn học. Do NOT trigger for casual/marketing/pitch slides, general graphic design, or raw PPTX editing unrelated to academic lecture authoring."
+description: "Thiết kế bài giảng đại học học thuật (Vietnamese/academic lecture slide decks) từ giáo trình, PDF, DOCX, đề cương qua pipeline 4 stage Coverage-First: Content Map, KU List, Coverage Matrix (Pending=0), buổi 45 phút (1 tiết), Outline 18 trường, prompt Google Slides AI EDU_DS_V1_MINI, Stage 4A Universal JSON cho json2slides PPTX, hoặc Stage 4B Banana JSON. Trigger khi soạn outline/slide giảng đường đại học, kiểm tra độ phủ/nhất quán, sửa slide tràn chữ/visual, hoặc xuất JSON/PPTX/Google Slides từ tài liệu môn học. Do NOT trigger for casual/marketing/pitch slides, general graphic design, or raw PPTX editing unrelated to academic lecture authoring."
 metadata:
-  version: "5.0.0"
+  version: "5.1.0"
 ---
 
 # Lecture Slide Architect
@@ -43,8 +43,8 @@ Choose **EXACTLY ONE** Stage 4 branch — **NEVER mix both schemas in one output
 
 Exact parity with `scripts/lint-gem-output.mjs --strict`:
 1. **Coverage Gate:** `Pending KU = 0` before Stage 4A/4B JSON export.
-2. **Session Sizing:** 90-min session = `20–30` slides (hard cap `35`/session; 45-min = `10–15`, cap `18`).
-3. **Check-Previous Order:** `check_previous_essay` FIRST → `check_previous_mcq` SECOND (`3–4` slides/session from Session 2+; repeat canonical type if 2 slides, NEVER `_2` suffix).
+2. **Session Sizing:** 45-min session (1 tiết) = `10–15` slides, hard cap `<= 18`/session (optional 90-min override = `20–30`, cap `35`).
+3. **Check-Previous Order:** `2` slides/45-min session from Session 2+: `1` `check_previous_essay` FIRST → `1` `check_previous_mcq` SECOND (90-min override: `3–4` slides; repeat canonical type, NEVER `_2` suffix).
 4. **Bullets:** `4–6` bullets (max `6`) on 60/40 content slides; `0–3` on Level 1 (`title`, `hook`, `section`, `session_divider`, `check_previous_mcq`, `quiz`, `exercise`); `10–16` words/bullet (`<= 20` max, `<= 2` lines); Two-tier `notesElaboration` `20–35` words/bullet.
 5. **Speaker Notes:** `80–120` words natural oral Vietnamese script with transition (never empty, `>= 60` words min).
 6. **Sources:** Required non-empty `sources[]` on all slides except `title` and `session_divider`.
@@ -88,7 +88,7 @@ Exact parity with `scripts/lint-gem-output.mjs --strict`:
 
 | File | Scope |
 |---|---|
-| `references/01-stage1-analysis-and-sizing.md` | Stage 1/1.1: Coverage-First, Self-Reading, Pipeline A–H, 90m Session Template, Essay→MCQ, Auto-Sizing `FinalN`, Glossary, Controls |
+| `references/01-stage1-analysis-and-sizing.md` | Stage 1/1.1: Coverage-First, Self-Reading, Pipeline A–H, 45m Session Template, Essay→MCQ, Auto-Sizing `FinalN`, Glossary, Controls |
 | `references/02-stage2-pedagogy-and-outline.md` | Stage 2A/2B & FIX: 25 Types, Two-Tier Bullets & 80–120w Notes, Visual Lock, EDER + Guiding Questions, Fit Check, 18-field Outline, Recovery |
 | `references/03-stage3-design-and-visual-prompts.md` | Stage 3/3.5: Design System (Education/Dark/Okabe-Ito, 60-30-10, pt, 30px Safe Zone, WCAG, Subject→Style), Markdown Spec & `EDU_DS_V1_MINI` |
 | `references/04a-stage4a-json-pptx.md` | Branch A (PPTX): Stage 4A `{ "slides": [...] }`, §16.1–§16.2 Schema, Metadata, Quality Report, `json2slides` & strict lint |

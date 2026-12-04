@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 /**
- * Portable Agent Skill Validator & Deterministic Packager (v5.0.0 — Skills-Only)
+ * Portable Agent Skill Validator & Deterministic Packager (v5.x — Skills-Only)
  *
  * Zero-dependency Node 22 ESM script for validating and packaging
- * `skills/lecture-slide-architect/` plus the three v5.0.0 plugin manifests:
+ * `skills/lecture-slide-architect/` plus the three v5.x plugin manifests:
  *   - plugin.json (Portable Agent Plugins 1.0)
  *   - .agents/plugins/marketplace.json (Codex CLI / ChatGPT Desktop)
  *   - .claude-plugin/plugin.json (Claude Code)
+ *
+ * Target version is read dynamically from `plugin.json` and cross-checked against
+ * `.claude-plugin/plugin.json` and `SKILL.md` `metadata.version` (if present).
  *
  * Usage:
  *   node scripts/pack-skill.mjs [--check-only] [--out <zipPath>]
@@ -37,11 +40,11 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 // ---------------------------------------------------------------------------
-// Constants (v5.0.0 Portable Skills-Only Contract)
+// Constants (v5.x Portable Skills-Only Contract)
 // ---------------------------------------------------------------------------
 
 export const EXPECTED_PLUGIN_NAME = 'lecture-slide-architect';
-export const EXPECTED_PLUGIN_VERSION = '5.0.0';
+export const SEMVER_REGEX = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 export const SKILL_NAME_REGEX = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 export const MAX_NAME_LENGTH = 64;
@@ -87,7 +90,41 @@ export const BANNED_FILENAMES_LOWER = new Set(['.ds_store', 'thumbs.db']);
 
 export const DEFAULT_SKILL_REL_DIR = 'skills/lecture-slide-architect';
 export const DEFAULT_SCHEMA_REL_PATH = 'src/schemas/slide-schema.json';
-export const DEFAULT_OUT_REL_ZIP = `dist/releases/${EXPECTED_PLUGIN_NAME}-v${EXPECTED_PLUGIN_VERSION}.zip`;
+
+/**
+ * Read the target plugin version dynamically from `<repoRoot>/plugin.json`.
+ * Returns `null` if `plugin.json` is missing, unreadable, or lacks a non-empty string version.
+ *
+ * @param {string} repoRoot
+ * @returns {string | null}
+ */
+export function readPluginVersion(repoRoot) {
+  const pluginPath = join(resolve(repoRoot), 'plugin.json');
+  if (!existsSync(pluginPath)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(pluginPath, 'utf-8'));
+    if (parsed && typeof parsed.version === 'string' && parsed.version.trim() !== '') {
+      return parsed.version.trim();
+    }
+  } catch {
+    // Let validateManifests report JSON parse errors
+  }
+  return null;
+}
+
+/**
+ * Build the default relative release ZIP path for a given plugin version.
+ *
+ * @param {string} version
+ * @returns {string}
+ */
+export function getDefaultOutRelZip(version) {
+  return `dist/releases/${EXPECTED_PLUGIN_NAME}-v${version}.zip`;
+}
+
+const DEFAULT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '5.1.0';
+export const DEFAULT_OUT_REL_ZIP = getDefaultOutRelZip(EXPECTED_PLUGIN_VERSION);
 
 // ---------------------------------------------------------------------------
 // Utilities
@@ -387,7 +424,7 @@ function scanSkillTree(skillDir) {
 // ---------------------------------------------------------------------------
 
 /**
- * Validate a portable Agent Skill directory against v5.0.0 and Gemini/ChatGPT/Claude rules.
+ * Validate a portable Agent Skill directory against v5.x and Gemini/ChatGPT/Claude rules.
  *
  * @param {string} skillDir
  * @param {string} [schemaSourcePath]
@@ -583,7 +620,7 @@ function scanManifestNode(node, manifestLabel, jsonPath, errors) {
     }
     if (/mcp\.json/i.test(node)) {
       errors.push(
-        `${manifestLabel} (${jsonPath}): Skills-only v5.0.0 must not reference mcp.json ("${node}")`
+        `${manifestLabel} (${jsonPath}): Skills-only v5.x must not reference mcp.json ("${node}")`
       );
     }
     return;
@@ -600,7 +637,7 @@ function scanManifestNode(node, manifestLabel, jsonPath, errors) {
       const lowerKey = key.toLowerCase();
       if (lowerKey === 'mcp' || lowerKey === 'mcpservers' || lowerKey === 'mcpconfig') {
         errors.push(
-          `${manifestLabel} (${nextPath}): Skills-only v5.0.0 manifest must not define "${key}"`
+          `${manifestLabel} (${nextPath}): Skills-only v5.x manifest must not define "${key}"`
         );
       }
       scanManifestNode(val, manifestLabel, nextPath, errors);
@@ -678,8 +715,8 @@ function readJsonManifest(absPath, label, errors) {
 }
 
 /**
- * Validate all 3 v5.0.0 Skills-only plugin manifests inside `repoRoot`:
- *   - `plugin.json`
+ * Validate all 3 v5.x Skills-only plugin manifests inside `repoRoot`:
+ *   - `plugin.json` (source of truth for target SemVer)
  *   - `.agents/plugins/marketplace.json`
  *   - `.claude-plugin/plugin.json`
  *
@@ -704,6 +741,11 @@ export function validateManifests(repoRoot) {
     errors
   );
 
+  /** @type {string | null} */
+  let targetVersion = null;
+  /** @type {string | null} */
+  let claudeVersion = null;
+
   // Validate plugin.json (Portable Agent Plugins 1.0)
   if (rootPlugin) {
     scanManifestNode(rootPlugin, 'plugin.json', '$', errors);
@@ -713,9 +755,11 @@ export function validateManifests(repoRoot) {
         `plugin.json: expected name "${EXPECTED_PLUGIN_NAME}", got "${String(rootPlugin.name ?? '')}"`
       );
     }
-    if (rootPlugin.version !== EXPECTED_PLUGIN_VERSION) {
+    if (typeof rootPlugin.version === 'string' && SEMVER_REGEX.test(rootPlugin.version)) {
+      targetVersion = rootPlugin.version;
+    } else {
       errors.push(
-        `plugin.json: expected version "${EXPECTED_PLUGIN_VERSION}", got "${String(rootPlugin.version ?? '')}"`
+        `plugin.json: "version" must be a valid SemVer string (e.g. "5.1.0"), got "${String(rootPlugin.version ?? '')}"`
       );
     }
     if (typeof rootPlugin.description !== 'string' || rootPlugin.description.trim() === '') {
@@ -758,10 +802,16 @@ export function validateManifests(repoRoot) {
           errors.push(`.agents/plugins/marketplace.json plugins[${idx}]: must be an object`);
           return;
         }
-        if (entry.version !== undefined && entry.version !== EXPECTED_PLUGIN_VERSION) {
-          errors.push(
-            `.agents/plugins/marketplace.json plugins[${idx}]: expected version "${EXPECTED_PLUGIN_VERSION}", got "${String(entry.version)}"`
-          );
+        if (entry.version !== undefined) {
+          if (typeof entry.version !== 'string' || !SEMVER_REGEX.test(entry.version)) {
+            errors.push(
+              `.agents/plugins/marketplace.json plugins[${idx}]: "version" must be a valid SemVer string, got "${String(entry.version)}"`
+            );
+          } else if (targetVersion && entry.version !== targetVersion) {
+            errors.push(
+              `.agents/plugins/marketplace.json plugins[${idx}]: expected version "${targetVersion}" (matching plugin.json), got "${String(entry.version)}"`
+            );
+          }
         }
         const source = entry.source;
         if (!source || typeof source !== 'object' || source.source !== 'local') {
@@ -794,9 +844,11 @@ export function validateManifests(repoRoot) {
         `.claude-plugin/plugin.json: expected name "${EXPECTED_PLUGIN_NAME}", got "${String(claudePlugin.name ?? '')}"`
       );
     }
-    if (claudePlugin.version !== EXPECTED_PLUGIN_VERSION) {
+    if (typeof claudePlugin.version === 'string' && SEMVER_REGEX.test(claudePlugin.version)) {
+      claudeVersion = claudePlugin.version;
+    } else {
       errors.push(
-        `.claude-plugin/plugin.json: expected version "${EXPECTED_PLUGIN_VERSION}", got "${String(claudePlugin.version ?? '')}"`
+        `.claude-plugin/plugin.json: "version" must be a valid SemVer string (e.g. "5.1.0"), got "${String(claudePlugin.version ?? '')}"`
       );
     }
     if (typeof claudePlugin.description !== 'string' || claudePlugin.description.trim() === '') {
@@ -841,15 +893,16 @@ export function validateManifests(repoRoot) {
         `Manifest name mismatch: plugin.json ("${rootPlugin.name}") vs .claude-plugin/plugin.json ("${claudePlugin.name}")`
       );
     }
-    if (rootPlugin.version !== claudePlugin.version) {
+    if (targetVersion && claudeVersion && targetVersion !== claudeVersion) {
       errors.push(
-        `Manifest version mismatch: plugin.json ("${rootPlugin.version}") vs .claude-plugin/plugin.json ("${claudePlugin.version}")`
+        `Manifest version mismatch: plugin.json ("${targetVersion}") vs .claude-plugin/plugin.json ("${claudeVersion}")`
       );
     }
   }
 
   return {
     valid: errors.length === 0,
+    version: targetVersion,
     errors,
     warnings,
     manifests: {
@@ -976,8 +1029,9 @@ export function packSkillZip(skillDir, outZipPath) {
  *   1. Sync `src/schemas/slide-schema.json` -> `skills/lecture-slide-architect/assets/slide-schema.json`
  *      (unless `checkOnly`, in which case SHA-256 equality is strictly verified).
  *   2. Validate skill directory (`SKILL.md`, `references/`, banned files, size).
- *   3. Validate all 3 v5.0.0 manifests (`plugin.json`, `.agents/plugins/marketplace.json`, `.claude-plugin/plugin.json`).
- *   4. Pack deterministic ZIP (unless `checkOnly`).
+ *   3. Validate all 3 v5.x manifests (`plugin.json`, `.agents/plugins/marketplace.json`, `.claude-plugin/plugin.json`)
+ *      and verify version parity across `plugin.json`, `.claude-plugin/plugin.json`, and `SKILL.md` `metadata.version` (if present).
+ *   4. Pack deterministic ZIP to `dist/releases/lecture-slide-architect-v<version>.zip` (unless `checkOnly`).
  *
  * @param {string} repoRoot
  * @param {{
@@ -993,9 +1047,6 @@ export function runPack(repoRoot, options = {}) {
   const checkOnly = Boolean(options.checkOnly);
   const skillDir = resolve(options.skillDir ?? join(root, DEFAULT_SKILL_REL_DIR));
   const schemaSourcePath = resolve(options.schemaSourcePath ?? join(root, DEFAULT_SCHEMA_REL_PATH));
-  const outZipPath = resolve(
-    options.outZipPath ?? options.out ?? join(root, DEFAULT_OUT_REL_ZIP)
-  );
 
   /** @type {string[]} */
   const preErrors = [];
@@ -1021,15 +1072,42 @@ export function runPack(repoRoot, options = {}) {
   // Step 2-4: Validate skill directory
   const skill = validateSkillDir(skillDir, schemaSourcePath);
 
-  // Step 5: Validate all 3 plugin manifests
+  // Step 5: Validate all 3 plugin manifests (reads target version dynamically from plugin.json)
   const manifests = validateManifests(root);
+  const resolvedVersion = manifests.version ?? readPluginVersion(root) ?? EXPECTED_PLUGIN_VERSION;
 
-  const errors = [...preErrors, ...skill.errors, ...manifests.errors];
+  // Step 5b: Verify SKILL.md metadata.version (if present) matches plugin.json version
+  /** @type {string[]} */
+  const parityErrors = [];
+  const skillMetadata =
+    skill.frontmatter &&
+    typeof skill.frontmatter.metadata === 'object' &&
+    skill.frontmatter.metadata !== null &&
+    !Array.isArray(skill.frontmatter.metadata)
+      ? /** @type {Record<string, unknown>} */ (skill.frontmatter.metadata)
+      : null;
+  const skillMetaVersion =
+    skillMetadata && typeof skillMetadata.version === 'string' && skillMetadata.version.trim() !== ''
+      ? skillMetadata.version.trim()
+      : null;
+
+  if (manifests.version && skillMetaVersion && skillMetaVersion !== manifests.version) {
+    parityErrors.push(
+      `Version mismatch: plugin.json ("${manifests.version}") vs SKILL.md metadata.version ("${skillMetaVersion}")`
+    );
+  }
+
+  const outZipPath = resolve(
+    options.outZipPath ?? options.out ?? join(root, getDefaultOutRelZip(resolvedVersion))
+  );
+
+  const errors = [...preErrors, ...skill.errors, ...manifests.errors, ...parityErrors];
   const warnings = [...skill.warnings, ...manifests.warnings];
 
   if (errors.length > 0) {
     return {
       ok: false,
+      version: resolvedVersion,
       checkOnly,
       schemaSynced,
       skill,
@@ -1050,6 +1128,7 @@ export function runPack(repoRoot, options = {}) {
       errors.push(msg);
       return {
         ok: false,
+        version: resolvedVersion,
         checkOnly,
         schemaSynced,
         skill,
@@ -1063,6 +1142,7 @@ export function runPack(repoRoot, options = {}) {
 
   return {
     ok: true,
+    version: resolvedVersion,
     checkOnly,
     schemaSynced,
     skill,
@@ -1099,8 +1179,9 @@ export function formatSummary(result, repoRoot) {
   const mode = result.checkOnly ? 'check-only' : 'pack';
   const fm = result.skill.frontmatter || {};
   const descLen = typeof fm.description === 'string' ? fm.description.length : 0;
+  const displayVersion = result.version ?? readPluginVersion(repoRoot) ?? EXPECTED_PLUGIN_VERSION;
 
-  lines.push(`=== pack-skill v${EXPECTED_PLUGIN_VERSION} [${mode}] : ${status} ===`);
+  lines.push(`=== pack-skill v${displayVersion} [${mode}] : ${status} ===`);
   lines.push(
     `Skill      : ${String(fm.name ?? '(unknown)')} | desc ${descLen}/${MAX_DESCRIPTION_LENGTH} chars | body ~${result.skill.stats.estimatedTokens}/${MAX_BODY_TOKENS} tokens (${result.skill.stats.bodyChars} chars)`
   );
@@ -1139,20 +1220,23 @@ export function formatSummary(result, repoRoot) {
   return lines.join('\n');
 }
 
-function printUsage() {
+function printUsage(repoRoot = DEFAULT_REPO_ROOT) {
+  const version = readPluginVersion(repoRoot) ?? EXPECTED_PLUGIN_VERSION;
+  const defaultOutZip = getDefaultOutRelZip(version);
   console.log(
     [
       'Usage: node scripts/pack-skill.mjs [--check-only] [--out <zipPath>]',
       '',
       'Options:',
       '  --check-only      Verify schema SHA-256 sync, SKILL.md, references, and manifests without writing files',
-      `  --out <zipPath>   Override output ZIP path (default: ${DEFAULT_OUT_REL_ZIP})`,
+      `  --out <zipPath>   Override output ZIP path (default: ${defaultOutZip})`,
       '  -h, --help        Show this help message',
     ].join('\n')
   );
 }
 
 function main() {
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const args = process.argv.slice(2);
   let checkOnly = false;
   /** @type {string | undefined} */
@@ -1166,7 +1250,7 @@ function main() {
       const next = args[++i];
       if (!next) {
         console.error('Error: --out requires a file path argument');
-        printUsage();
+        printUsage(repoRoot);
         process.exit(1);
       }
       outZipPath = next;
@@ -1174,20 +1258,19 @@ function main() {
       outZipPath = arg.slice('--out='.length);
       if (!outZipPath) {
         console.error('Error: --out= requires a non-empty file path');
-        printUsage();
+        printUsage(repoRoot);
         process.exit(1);
       }
     } else if (arg === '-h' || arg === '--help') {
-      printUsage();
+      printUsage(repoRoot);
       process.exit(0);
     } else {
       console.error(`Error: unexpected argument "${arg}"`);
-      printUsage();
+      printUsage(repoRoot);
       process.exit(1);
     }
   }
 
-  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const result = runPack(repoRoot, { checkOnly, outZipPath });
   console.log(formatSummary(result, repoRoot));
   process.exit(result.ok ? 0 : 1);

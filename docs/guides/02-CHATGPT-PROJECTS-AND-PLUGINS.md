@@ -1,4 +1,4 @@
-# Hướng dẫn 02: Cài đặt trên ChatGPT Projects & Plugins (v5.0.0)
+# Hướng dẫn 02: Cài đặt trên ChatGPT Projects & Plugins (v5.1.0)
 
 > Dành cho giảng viên dùng **ChatGPT Web (Free / Plus / Pro)** và **ChatGPT Edu / Business** — thiết lập **0-code trong chưa tới 2 phút**.
 
@@ -12,7 +12,7 @@
 
 ### Bước 1: Chuẩn bị đúng 4 file tham chiếu theo mục tiêu xuất slide
 
-Từ thư mục [`skills/lecture-slide-architect/references/`](../../skills/lecture-slide-architect/references/) (hoặc giải nén `lecture-slide-architect-v5.0.0.zip` tải từ Drive `GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`), chọn **đúng 1 trong 2 bộ 4 file** sau:
+Từ thư mục [`skills/lecture-slide-architect/references/`](../../skills/lecture-slide-architect/references/) (hoặc giải nén `lecture-slide-architect-v5.1.0.zip` tải từ Drive `GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`), chọn **đúng 1 trong 2 bộ 4 file** sau:
 
 | Mục tiêu xuất slide | 4 file cần upload vào Project Files |
 |---------------------|-------------------------------------|
@@ -23,7 +23,7 @@ Từ thư mục [`skills/lecture-slide-architect/references/`](../../skills/lect
 
 ### Bước 2: Tạo Project & nạp Skill
 
-1. Mở [chatgpt.com](https://chatgpt.com) → thanh bên trái chọn **Projects → New Project** (đặt tên ví dụ: `Lecture Slide Architect v5`).
+1. Mở [chatgpt.com](https://chatgpt.com) → thanh bên trái chọn **Projects → New Project** (đặt tên ví dụ: `Lecture Slide Architect v5.1`).
 2. Vào **Project Instructions**: mở file [`skills/lecture-slide-architect/SKILL.md`](../../skills/lecture-slide-architect/SKILL.md), copy toàn bộ nội dung dán vào ô Instructions → **Save**.
 3. Vào **Project Files → Add files**: upload **4 file `references/`** đã chọn ở Bước 1.
 
@@ -35,12 +35,12 @@ Mở cuộc trò chuyện mới bên trong Project, đính kèm file giáo trìn
 
 ```text
 RUN STAGE 1.
-Môn học: Kỹ thuật xung (1 buổi × 90 phút, 45 phút/tiết).
+Môn học: Kỹ thuật xung (2 buổi × 45 phút, 1 tiết/buổi).
 Phân tích tài liệu đính kèm và xuất đủ 5 phần: Content Map, KU List, Glossary Draft, Coverage Matrix và FinalN.
 ```
 
 **Chạy tiếp pipeline:**
-1. `RUN STAGE 2A` — Chốt khung slide & kiểm tra cổng **`Pending KU = 0`** (Essay trước → MCQ sau).
+1. `RUN STAGE 2A` — Chốt khung slide (`10–15` slides/buổi 45p, hard cap `18`; Buổi 2+ có 2 slides Essay trước → MCQ sau) & kiểm tra cổng **`Pending KU = 0`**.
 2. `RUN STAGE 2B` — Xuất nội dung chi tiết 18 trường & speaker notes 80–120 từ/slide.
 3. Xuất đầu ra theo bộ 4 file bạn đã chọn:
    - Nhánh `.pptx` (`04a`): `RUN STAGE 4A` (mỗi lô 3–5 slides, gõ `CONTINUE` sau mỗi lô).
@@ -50,7 +50,7 @@ Phân tích tài liệu đính kèm và xuất đủ 5 phần: Content Map, KU L
 
 ## Lộ trình phụ: ChatGPT Edu / Business & Desktop
 
-- **ChatGPT Edu / Business (Web):** Dùng **`@Plugin Creator`** hoặc vào **`My GPTs → Migrate to plugin`** để chuyển Custom GPT cũ sang plugin (hoặc nhờ Workspace Admin tải lên `lecture-slide-architect-v5.0.0.zip`).
+- **ChatGPT Edu / Business (Web):** Dùng **`@Plugin Creator`** hoặc vào **`My GPTs → Migrate to plugin`** để chuyển Custom GPT cũ sang plugin (hoặc nhờ Workspace Admin tải lên `lecture-slide-architect-v5.1.0.zip`).
 - **ChatGPT Desktop / Codex:** Dùng trực tiếp marketplace manifest [`.agents/plugins/marketplace.json`](../../.agents/plugins/marketplace.json) — xem [Hướng dẫn 03](03-GEMINI-EDU-AND-POWER-USERS.md).
 
 ---
@@ -68,7 +68,7 @@ Phân tích tài liệu đính kèm và xuất đủ 5 phần: Content Map, KU L
 
 ## Liên kết nhanh
 
-- **Skill chuẩn v5.0.0:** [`skills/lecture-slide-architect/SKILL.md`](../../skills/lecture-slide-architect/SKILL.md)
+- **Skill chuẩn v5.1.0:** [`skills/lecture-slide-architect/SKILL.md`](../../skills/lecture-slide-architect/SKILL.md)
 - **Dùng Gemini `@gmail.com`?** Xem [Hướng dẫn 01: Gemini App Skills](01-GEMINI-APP-SKILLS.md)
 - **Dùng `.edu.vn` hoặc Coding Agents?** Xem [Hướng dẫn 03: Gemini Education & Power Users](03-GEMINI-EDU-AND-POWER-USERS.md)
 - **Tổng quan & CLI `json2slides`:** [`README.md`](../../README.md)

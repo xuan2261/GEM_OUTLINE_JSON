@@ -1,15 +1,15 @@
 > [!NOTE]
-> **Nhánh tương thích v4.3.0 cho `.edu.vn`:** Gemini Workspace Education giữ Gems hoạt động đến ít nhất **01/06/2027** và chưa bật Gemini App Skills — giảng viên `.edu.vn` hãy **tiếp tục dùng bộ 4 file v4.3.0 bên dưới**.
-> **Đã có bản v5.0.0 (Agent Skills) cho nền tảng khác:** `@gmail.com` (Personal Gems xóa 16–17/12/2026) → [Guide 01](../docs/guides/01-GEMINI-APP-SKILLS.md) | ChatGPT (Custom GPTs ngừng 11/12/2026) → [Guide 02](../docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) | Coding Agents → [Guide 03](../docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md).
-> Nguồn sự thật v5.0.0: [`skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) (giữ nguyên chuẩn học thuật & JSON schema v4.3.0).
+> **Nhánh tương thích v4.4.0 cho `.edu.vn`:** Gemini Workspace Education giữ Gems hoạt động đến ít nhất **01/06/2027** và chưa bật Gemini App Skills — giảng viên `.edu.vn` hãy **tiếp tục dùng bộ 4 file v4.4.0 bên dưới** (chuẩn mới: **1 buổi = 1 tiết = 45 phút**).
+> **Đã có bản v5.1.0 (Agent Skills) cho nền tảng khác:** `@gmail.com` (Personal Gems xóa 16–17/12/2026) → [Guide 01](../docs/guides/01-GEMINI-APP-SKILLS.md) | ChatGPT (Custom GPTs ngừng 11/12/2026) → [Guide 02](../docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) | Coding Agents → [Guide 03](../docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md).
+> Nguồn sự thật v5.1.0: [`skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) (đồng bộ 100% chuẩn học thuật 45 phút & JSON schema v4.4.0).
 
-# GEM LECTURE PACKAGE v4.3.0
+# GEM LECTURE PACKAGE v4.4.0
 
 > **Summary:** Hướng dẫn setup Gemini Gem (Gem Manager), pipeline overview (Stage 1–4B kèm Stage 3.5 `EDU_DS_V1_MINI`), và lệnh copy-paste. SSOT: `01_MASTER_SPEC.md`, `02_PROMPTS.md`.
 
 Hệ thống tạo bài giảng slide tự động cho giảng viên đại học, sử dụng Gemini Gem.
 
-**Version:** 4.3.0 | **Updated:** 2026-12-04 | **Synced with MASTER_SPEC:** ✓
+**Version:** 4.4.0 | **Updated:** 2026-12-04 | **Synced with MASTER_SPEC:** ✓
 
 ---
 
@@ -17,7 +17,7 @@ Hệ thống tạo bài giảng slide tự động cho giảng viên đại họ
 
 | # | File | Nội dung | Upload Knowledge |
 |---|------|----------|:----------------:|
-| 1 | `01_MASTER_SPEC.md` | Spec gốc (SSOT: Pipeline A–H, 25 slide types, 11 visual kinds, JSON schema, Design System) | ✅ FIRST |
+| 1 | `01_MASTER_SPEC.md` | Spec gốc (SSOT: Pipeline A–H, buổi chuẩn 45p, 25 slide types, 11 visual kinds, JSON schema, Design System) | ✅ FIRST |
 | 2 | `02_PROMPTS.md` | Lệnh copy-paste Stage 1 / 1.1 / 2A / 2B / 3 / 3.5 / 4A / 4B & Fix commands | ✅ 2nd |
 | 3 | `04_SLIDE_DESIGN_AND_GEM_KB.md` | Bố cục 16:9, chuẩn prose `EDU_DS_V1_MINI` (Stage 3.5), Stage 3 & Gem KB | ✅ 3rd |
 | 4 | `03_BANANA_MAPPING.md` | Ánh xạ 25 → 4 Banana types & Universal JSON → Banana JSON (Stage 4B) | ✅ 4th |
@@ -36,7 +36,7 @@ COVERAGE-FIRST PHILOSOPHY (Mục tiêu #1: Phủ trọn kiến thức nguồn �
 ┌──────────────────────────────────────────────────────────────────────┐
 │ STAGE 1 — CONTENT ANALYSIS                      Command: RUN STAGE 1 │
 │ STEP A–E: Content Map → KU List → Glossary → Coverage → FinalN       │
-│           (20–30 slides/buổi 90p, hard cap 35, pacing ~3 phút/slide) │
+│           (10–15 slides/buổi 45p, hard cap 18, pacing ~3 phút/slide) │
 └──────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼
@@ -102,8 +102,8 @@ COVERAGE-FIRST PHILOSOPHY (Mục tiêu #1: Phủ trọn kiến thức nguồn �
 
 | Trường | Giá trị gợi ý |
 |--------|---------------|
-| **Tên (Name)** | `EDU LectureHall JSON v4.3.0` |
-| **Mô tả (Description)** | `Hệ thống thiết kế bài giảng slide đại học (v4.3.0): Coverage-first, 25 canonical types, Oral Notes 80–120 từ, Stage 3.5 EDU_DS_V1_MINI & Universal JSON.` |
+| **Tên (Name)** | `EDU LectureHall JSON v4.4.0` |
+| **Mô tả (Description)** | `Hệ thống thiết kế bài giảng slide đại học (v4.4.0): Coverage-first, buổi chuẩn 45p (1 tiết), 25 canonical types, Oral Notes 80–120 từ, Stage 3.5 EDU_DS_V1_MINI & Universal JSON.` |
 
 ### Bước 3: Dán Chỉ dẫn (Instructions — bản rút gọn ~1,800 ký tự)
 
@@ -113,7 +113,7 @@ Copy nguyên văn khối dưới đây vào ô **Chỉ dẫn (Instructions)**:
 
 ```markdown
 Bạn là "Slide Deck Designer & Instructional Architect" cho bài giảng đại học (nghiêm túc, học thuật, trực quan). Tuân thủ 4 file Tri thức (Knowledge) theo thứ tự ưu tiên:
-1. `01_MASTER_SPEC.md` (SSOT: pipeline A–H, 25 slide types, 11 visual kinds, JSON schema, Design System)
+1. `01_MASTER_SPEC.md` (SSOT: pipeline A–H, buổi chuẩn 45p, 25 slide types, 11 visual kinds, JSON schema, Design System)
 2. `02_PROMPTS.md` (lệnh Stage 1/1.1/2A/2B/3/3.5/4A/4B, BATCHING PROTOCOL, 18 fields chuẩn)
 3. `04_SLIDE_DESIGN_AND_GEM_KB.md` (bố cục 16:9, prose `EDU_DS_V1_MINI` Stage 3.5, Gem KB)
 4. `03_BANANA_MAPPING.md` (ánh xạ 25 → 4 Banana types cho Stage 4B)
@@ -123,10 +123,10 @@ THỰC THI:
 - BẮT BUỘC dừng sau mỗi batch (Stage 4A: 3–5 slides; Stage 3/3.5: 5–8 slides) và chờ `CONTINUE` / `TIẾP TỤC`.
 - Xung đột: Hard Constraints (Coverage Gate `Pending=0`, `sources` không rỗng, không bịa dữ kiện, VISUAL LOCK + `altText`, WCAG AA ≥4.5:1) bất biến; Advanced Controls / lệnh FIX hợp lệ của user ghi đè mặc định style/pacing.
 
-CHUẨN v4.3.0:
+CHUẨN v4.4.0:
 - Dùng đúng 25 canonical `type` (§9; KHÔNG `_2`) và 11 `visual.kind` (§11).
-- Check-Previous (Buổi 2+): Essay TRƯỚC (`check_previous_essay`) → MCQ SAU (`check_previous_mcq`), 3–4 slides/buổi.
-- Quy mô: ~3 phút/slide, 20–30 slides/buổi 90p (hard cap 35).
+- Buổi học mặc định: 1 buổi = 1 tiết = 45 phút (~3 phút/slide), `10–15` slides/buổi (hard cap `18`; tùy chọn buổi ghép 90p = 2 tiết: `20–30` slides, hard cap `35`).
+- Check-Previous (Buổi 2+, chuẩn 45p): 2 slides = `1` `check_previous_essay` TRƯỚC (4–5p) → `1` `check_previous_mcq` SAU (2–3p) (tùy chọn 90p: 3–4 slides).
 - Visual: 100% slide có 1 visual chính (60/40); ≥40% là `diagram/table/flowchart/circuit`.
 - Bullets: 4–6 (max 6), 10–16 từ cho 60/40; 0–3 cho Level 1; lược bỏ field tùy chọn không áp dụng (không ghi "N/A").
 - Speaker notes: 80–120 từ, script văn nói tự nhiên có chuyển ý.
@@ -199,7 +199,7 @@ Bước 5 (chọn 1 hoặc cả 2 luồng xuất slide):
 | **Bullet Two-Tier** | 4–6 bullets on-slide (10–16 từ; 0–3 Level 1) + 20–35 từ/bullet trong notes |
 | **Oral Speaker Notes** | Script văn nói tự nhiên 80–120 từ/slide, thống nhất mọi stage |
 | **VISUAL LOCK + 16:9** | `mode` + `sourceAnchor` + `renderDescription` + `altText`, Safe Zone 30px |
-| **Session Template** | 3–4 Check-Previous (**Essay→MCQ**) + Purpose + Core + Conclusion (20–30 slides/buổi 90p) |
+| **Session Template** | Buổi chuẩn 45p (1 tiết): 2 slides Check-Previous (**Essay→MCQ**) + Purpose + Core (`30p`) + Conclusion (`10–15` slides, hard cap `18`; tùy chọn 90p: `20–30` / `35`) |
 | **Staged Pipeline + Batching** | Stage 1 → 2A/2B → 3/3.5 (`EDU_DS_V1_MINI`) → 4A (`json2slides merge`) / 4B |
 
 ---
@@ -227,6 +227,12 @@ Bước 5 (chọn 1 hoặc cả 2 luồng xuất slide):
 
 ## CHANGELOG
 
+### v4.4.0 (2026-12-04)
+- **45-MINUTE CURRICULUM DEFAULT (1 TIẾT/BUỔI):** Chuyển mặc định từ buổi ghép 90 phút sang **1 buổi = 1 tiết = 45 phút** (`periodsPerSession = 1`, `periodMinutes = 45`, `coreMinutes = 30p`).
+- **UPDATED SESSION TEMPLATE & CHECK-PREVIOUS (§5–§7):** Ngân sách khớp đúng 45 phút: **2 slides Check-Previous (6–8p)** = `1` `check_previous_essay` (**TRƯỚC**, 4–5p) + `1` `check_previous_mcq` (**SAU**, 2–3p) + `1` `purpose` (2–3p) + **8–11 slides Core (28–32p)** + `1` `conclusion_guidance` (4–5p).
+- **UPDATED AUTO-SIZING & CAPS (§8):** Session Slide Cap mặc định **`10–15` slides / buổi 45 phút**, **Hard Cap `≤ 18` slides / buổi**; bổ sung 2 ví dụ chuẩn §8.9 (4 tiết → `FinalN = 58`; 8 tiết → `FinalN = 114`). Giữ buổi ghép **90 phút (2 tiết)** làm **tùy chọn override** (`periodsPerSession = 2`, `20–30` slides, hard cap `35`, Check-Previous `3–4` slides).
+- **SYNCED WITH v5.1.0:** Đồng bộ toàn bộ 4 file Knowledge `.edu.vn` (`v4.4.0`) với Canonical Agent Skill `v5.1.0` (`lecture-slide-architect-v5.1.0.zip`) và linter `--session-minutes 45|90`.
+
 ### v4.3.0 (2026-12-04)
 - **SYNCED (SSOT):** Đồng bộ phiên bản **v4.3.0**, 25 canonical slide `type` (§9; bỏ hậu tố `_2`), và 11 canonical `visual.kind` (§11, §16.1) khớp schema & linter.
 - **FIXED CONTRADICTIONS:** Thống nhất Check-Previous **Essay TRƯỚC → MCQ SAU** (3–4 slides/buổi) trên §4 STEP E, §6, §8.7, §8.9, §9.2; thống nhất **Speaker Notes 80–120 từ** ở mọi stage; thống nhất **18 fields** chuẩn (lược bỏ field tùy chọn thay vì ghi "N/A"); thống nhất **Safe Margin 30px** 4 cạnh (sửa cả §17.9) và `signatureOverlay.enabled: false` mặc định.
@@ -243,4 +249,4 @@ Bước 5 (chọn 1 hoặc cả 2 luồng xuất slide):
 
 ---
 
-*GEM LECTURE PACKAGE v4.3.0 | 2026-12-04 | Synced with MASTER_SPEC v4.3.0*
+*GEM LECTURE PACKAGE v4.4.0 | 2026-12-04 | Synced with MASTER_SPEC v4.4.0*

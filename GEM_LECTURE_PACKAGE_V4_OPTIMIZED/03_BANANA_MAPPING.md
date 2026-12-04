@@ -1,8 +1,8 @@
-# UNIVERSAL JSON → BANANA-READY JSON (Mapping Guide) v4.3.0
+# UNIVERSAL JSON → BANANA-READY JSON (Mapping Guide) v4.4.0
 
 > **Summary:** Universal JSON (25 canonical types, 11 visual kinds) → Banana JSON (4 types) mapping rules.
 
-**Version:** 4.3.0 | **Updated:** 2026-12-04 | **Synced with MASTER_SPEC:** ✓
+**Version:** 4.4.0 | **Updated:** 2026-12-04 | **Synced with MASTER_SPEC:** ✓
 
 Mục tiêu: chuyển Universal JSON (Stage 4A) sang **Banana-ready JSON** (Stage 4B) cho Nano Banana JSON mode. *(Nếu dán prompt văn liền mạch vào Google Slides AI / Nano Banana prose mode → chạy **Stage 3.5** trong `02_PROMPTS.md`.)*
 
@@ -130,4 +130,4 @@ Mục tiêu: chuyển Universal JSON (Stage 4A) sang **Banana-ready JSON** (Stag
 
 ---
 
-*UNIVERSAL JSON → BANANA-READY JSON v4.3.0 | 2026-12-04 | Synced with MASTER_SPEC v4.3.0*
+*UNIVERSAL JSON → BANANA-READY JSON v4.4.0 | 2026-12-04 | Synced with MASTER_SPEC v4.4.0*

@@ -1,34 +1,34 @@
-# GEM_OUTLINE_JSON (v5.0.0)
+# GEM_OUTLINE_JSON (v5.1.0)
 
-Hệ thống tạo bài giảng trình chiếu đại học theo chuẩn học thuật (**Coverage-first**, **Visual-first**, **Session-based**), đóng gói chuẩn **Agent Skills** ([`skills/lecture-slide-architect/`](skills/lecture-slide-architect/SKILL.md)) + **Portable Skills-Only Plugin** cho đa nền tảng, đi kèm công cụ **TypeScript CLI `json2slides`** xuất PowerPoint (`.pptx`).
+Hệ thống tạo bài giảng trình chiếu đại học theo chuẩn học thuật (**Coverage-first**, **Visual-first**, **Session-based — chuẩn 1 buổi = 1 tiết = 45 phút**), đóng gói chuẩn **Agent Skills** ([`skills/lecture-slide-architect/`](skills/lecture-slide-architect/SKILL.md)) + **Portable Skills-Only Plugin** cho đa nền tảng, đi kèm công cụ **TypeScript CLI `json2slides`** xuất PowerPoint (`.pptx`).
 
 ## Chọn nhanh theo tài khoản của bạn
 
 | Tài khoản / Công cụ | Mốc nền tảng (12/2026) | Lộ trình khuyến nghị | Hướng dẫn (< 2 phút) |
 |---------------------|------------------------|----------------------|----------------------|
-| **Gemini cá nhân (`@gmail.com`, 18+)** | Personal Gems chỉ đọc từ **17/11/2026**, xóa **16–17/12/2026** | Upload `lecture-slide-architect-v5.0.0.zip` vào **Gemini App Skills** (`Customize → Skills`) | [01-GEMINI-APP-SKILLS.md](docs/guides/01-GEMINI-APP-SKILLS.md) |
+| **Gemini cá nhân (`@gmail.com`, 18+)** | Personal Gems chỉ đọc từ **17/11/2026**, xóa **16–17/12/2026** | Upload `lecture-slide-architect-v5.1.0.zip` vào **Gemini App Skills** (`Customize → Skills`) | [01-GEMINI-APP-SKILLS.md](docs/guides/01-GEMINI-APP-SKILLS.md) |
 | **ChatGPT Web (Free / Plus / Pro)** | Custom GPTs ngừng **11/12/2026** | **ChatGPT Projects**: dán `SKILL.md` + upload 4 file `references/` (gọn trong giới hạn 5 file bản Free) | [02-CHATGPT-PROJECTS-AND-PLUGINS.md](docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) |
 | **ChatGPT Edu / Business** | Custom GPTs ngừng **11/12/2026** | `@Plugin Creator` / `My GPTs → Migrate to plugin` hoặc **ChatGPT Projects** | [02-CHATGPT-PROJECTS-AND-PLUGINS.md](docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) |
-| **Gemini Workspace Education (`.edu.vn`)** | Gems hoạt động đến **≥ 01/06/2027** (chưa bật App Skills) | Giữ nguyên nhánh tương thích **v4.3.0** (`GEM_LECTURE_PACKAGE_V4_OPTIMIZED/`, 4 file Knowledge) | [03-GEMINI-EDU-AND-POWER-USERS.md](docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md) |
+| **Gemini Workspace Education (`.edu.vn`)** | Gems hoạt động đến **≥ 01/06/2027** (chưa bật App Skills) | Giữ nguyên nhánh tương thích **v4.4.0** (`GEM_LECTURE_PACKAGE_V4_OPTIMIZED/`, 4 file Knowledge) | [03-GEMINI-EDU-AND-POWER-USERS.md](docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md) |
 | **Coding Agents** (Claude Code, Codex CLI/Desktop, Antigravity, Gemini CLI, Cursor) | Sẵn sàng ngay | Cài **Portable Skills-Only Plugin** từ `xuan2261/GEM_OUTLINE_JSON` + chạy linter/CLI tự động end-to-end | [03-GEMINI-EDU-AND-POWER-USERS.md](docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md) |
 
-> **Gói ZIP cho giảng viên (0-code):** `lecture-slide-architect-v5.0.0.zip` được phát hành trên [GitHub Releases](https://github.com/xuan2261/GEM_OUTLINE_JSON/releases) và thư mục Google Drive `GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`.
+> **Gói ZIP cho giảng viên (0-code):** `lecture-slide-architect-v5.1.0.zip` được phát hành trên [GitHub Releases](https://github.com/xuan2261/GEM_OUTLINE_JSON/releases) và thư mục Google Drive `GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`.
 
 ## Single Source of Truth (SSOT)
 
 | Thành phần | Đường dẫn chuẩn | Trạng thái |
 |------------|-----------------|------------|
-| **Canonical Agent Skill (v5.0.0)** | [`skills/lecture-slide-architect/SKILL.md`](skills/lecture-slide-architect/SKILL.md) (`references/01..04b` + `assets/slide-schema.json`) | Canonical (Progressive Disclosure) |
+| **Canonical Agent Skill (v5.1.0)** | [`skills/lecture-slide-architect/SKILL.md`](skills/lecture-slide-architect/SKILL.md) (`references/01..04b` + `assets/slide-schema.json`) | Canonical (Progressive Disclosure) |
 | **Portable Skills-Only Plugin** | [`plugin.json`](plugin.json) (`agent-plugins.org` 1.0), [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json), [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) | Canonical (MCP hoãn sang 2027) |
 | **Hướng dẫn Giảng viên (VI)** | [`docs/guides/01-GEMINI-APP-SKILLS.md`](docs/guides/01-GEMINI-APP-SKILLS.md), [`02`](docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md), [`03`](docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md) | 3 hướng dẫn 1 trang (< 2 phút) |
-| **Gem Package (v4.3.0)** | [`GEM_LECTURE_PACKAGE_V4_OPTIMIZED/`](GEM_LECTURE_PACKAGE_V4_OPTIMIZED/README.md) | Compatibility track cho `.edu.vn` đến 06/2027 |
+| **Gem Package (v4.4.0)** | [`GEM_LECTURE_PACKAGE_V4_OPTIMIZED/`](GEM_LECTURE_PACKAGE_V4_OPTIMIZED/README.md) | Compatibility track cho `.edu.vn` đến 06/2027 |
 | **`json2slides` Runtime (TS)** | [`src/cli.ts`](src/cli.ts), [`src/index.ts`](src/index.ts) | Canonical runtime (Node ≥ 22.12) |
-| **GEM Output Linter** | [`scripts/lint-gem-output.mjs`](scripts/lint-gem-output.mjs) | Automated QA (Node 22 ESM, zero-dep) |
+| **GEM Output Linter** | [`scripts/lint-gem-output.mjs`](scripts/lint-gem-output.mjs) | Automated QA (Node 22 ESM, zero-dep, `--session-minutes 45\|90`) |
 | **Golden Eval Set** | [`evals/README.md`](evals/README.md) (`evals/golden/`) | 3 valid + 1 negative fixture |
 | **Docs Index** | [`docs/README.md`](docs/README.md) | Guides, architecture & legacy routing |
 | **Python Implementation** | [`pyproject.toml`](pyproject.toml), `src/*.py` | Maintenance / frozen |
 
-## Pipeline & Quy chuẩn học thuật (v5.0.0)
+## Pipeline & Quy chuẩn học thuật (v5.1.0)
 
 ```text
 Tài liệu nguồn (PDF/DOCX/MD)
@@ -42,12 +42,12 @@ Tài liệu nguồn (PDF/DOCX/MD)
 ```
 
 - **Coverage Gate:** `Pending KU = 0` bắt buộc trước khi xuất nội dung chi tiết hoặc JSON.
-- **Session Order:** Mỗi buổi học đặt `check_previous_essay` **trước** `check_previous_mcq`.
+- **Session Standard (Mặc định 45 phút):** **1 buổi = 1 tiết = 45 phút** (`10–15` slides/buổi, hard cap `<= 18`); Buổi 2+ có **2 slides** Check-Previous theo đúng thứ tự `1` `check_previous_essay` **trước** (4–5p) → `1` `check_previous_mcq` **sau** (2–3p), `1` `purpose` (2–3p), `8–11` Core (`30p`), `1` `conclusion_guidance` (4–5p). *(Tùy chọn buổi ghép 90 phút = 2 tiết: `20–30` slides, hard cap `35`, Check-Previous `3–4` slides.)*
 - **Slide Types (25 chuẩn):** `title`, `hook`, `outcomes`, `agenda`, `session_divider`, `check_previous_essay`, `check_previous_mcq`, `purpose`, `section`, `concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`, `exercise`, `quiz`, `recap`, `conclusion_guidance`, `summary`, `references`, `appendix`.
 - **Visual-First:** 11 `visual.kind` chuẩn (`diagram`, `table`, `flowchart`, `timeline`, `process`, `image`, `circuit`, `comparison`, `tree`, `list`, `text`); tối thiểu **≥40%** visual học thuật cho deck ≥5 slides; mọi `visual` bắt buộc có `altText`.
 - **Density & Safe Zone:** 4–6 bullets/slide (10–16 từ/bullet; ≤3 cho Level 1), `speakerNotes` 80–120 từ, `marginPx: 30`, `sources` không rỗng (trừ `title` và `session_divider`).
 
-Chi tiết phân tách theo giai đoạn nằm trong [`skills/lecture-slide-architect/SKILL.md`](skills/lecture-slide-architect/SKILL.md) và 5 file [`references/`](skills/lecture-slide-architect/references/) (đồng bộ 100% schema với v4.3.0).
+Chi tiết phân tách theo giai đoạn nằm trong [`skills/lecture-slide-architect/SKILL.md`](skills/lecture-slide-architect/SKILL.md) và 5 file [`references/`](skills/lecture-slide-architect/references/) (đồng bộ 100% chuẩn 45 phút & schema với v4.4.0).
 
 ## Quick Start cho Developer & Automation
 
@@ -55,19 +55,19 @@ Chi tiết phân tách theo giai đoạn nằm trong [`skills/lecture-slide-arch
 
 ```bash
 npm run pack:skill
-# Xuất ra: dist/releases/lecture-slide-architect-v5.0.0.zip
+# Xuất ra: dist/releases/lecture-slide-architect-v5.1.0.zip
 ```
 
 ### 2. Kiểm tra output bằng Automated GEM Linter
 
-Zero-dependency Node 22 ESM, hỗ trợ Stage 4A JSON (batch hoặc full deck) và Stage 3 Markdown prompts:
+Zero-dependency Node 22 ESM, hỗ trợ Stage 4A JSON (batch hoặc full deck) và Stage 3 Markdown prompts, với tùy chọn `--session-minutes 45|90` (mặc định `45`):
 
 ```bash
-# Kiểm tra nghiêm ngặt (exit 0 = PASS, exit 1 = FAIL)
+# Kiểm tra nghiêm ngặt theo chuẩn buổi 45 phút (exit 0 = PASS, exit 1 = FAIL)
 node scripts/lint-gem-output.mjs evals/golden/ky_thuat_xung_mini.stage4a.json --strict
 
-# Báo cáo máy đọc (JSON) cho CI / Coding Agents
-node scripts/lint-gem-output.mjs evals/golden/ky_thuat_xung_mini.stage4a.json --strict --json
+# Chỉ định rõ chế độ buổi học (45 hoặc 90 phút) + báo cáo máy đọc (JSON) cho CI / Coding Agents
+node scripts/lint-gem-output.mjs evals/golden/ky_thuat_xung_mini.stage4a.json --session-minutes 45 --strict --json
 ```
 
 Xem bộ kiểm thử đầy đủ tại [`evals/README.md`](evals/README.md).
@@ -147,18 +147,18 @@ await pipeline.run('input.json', 'output.pptx');
 
 ```text
 GEM_OUTLINE_JSON/
-├── skills/lecture-slide-architect/   # Canonical v5.0.0 Agent Skill (SKILL.md + 5 references/ + assets/slide-schema.json)
+├── skills/lecture-slide-architect/   # Canonical v5.1.0 Agent Skill (SKILL.md + 5 references/ + assets/slide-schema.json)
 ├── plugin.json                       # Portable Skills-Only Plugin manifest (agent-plugins.org 1.0)
 ├── .agents/plugins/marketplace.json  # Codex CLI / ChatGPT Desktop plugin marketplace manifest
 ├── .claude-plugin/plugin.json        # Claude Code plugin manifest
 ├── docs/
 │   ├── README.md                     # Mục lục tài liệu (SSOT, Guides, Architecture, Legacy)
 │   └── guides/                       # 3 hướng dẫn tiếng Việt 1 trang cho giảng viên & Power Users
-├── GEM_LECTURE_PACKAGE_V4_OPTIMIZED/ # Compatibility track v4.3.0 cho Gemini Workspace Education (.edu.vn) đến 06/2027
+├── GEM_LECTURE_PACKAGE_V4_OPTIMIZED/ # Compatibility track v4.4.0 cho Gemini Workspace Education (.edu.vn) đến 06/2027
 ├── src/                              # TypeScript json2slides CLI & library (Python *.py frozen)
 ├── tests/                            # Vitest & pytest suites
 ├── scripts/
-│   ├── lint-gem-output.mjs           # Automated GEM Output Linter (Stage 3 MD & Stage 4A JSON)
+│   ├── lint-gem-output.mjs           # Automated GEM Output Linter (Stage 3 MD & Stage 4A JSON, --session-minutes 45|90)
 │   └── html_to_png.js                # Helper script
 ├── evals/
 │   ├── README.md                     # Hướng dẫn chạy eval (lint, merge, validate, convert)
@@ -170,6 +170,6 @@ GEM_OUTLINE_JSON/
 
 - [`docs/guides/01-GEMINI-APP-SKILLS.md`](docs/guides/01-GEMINI-APP-SKILLS.md) — Cài đặt Gemini App Skills (`@gmail.com`)
 - [`docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md`](docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) — Cài đặt ChatGPT Projects & Plugins
-- [`docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md`](docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md) — Lộ trình `.edu.vn` (v4.3.0) & Coding Agents
+- [`docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md`](docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md) — Lộ trình `.edu.vn` (v4.4.0) & Coding Agents
 - [`docs/README.md`](docs/README.md) — Mục lục tài liệu đầy đủ (SSOT, kiến trúc & tài liệu legacy)
 - [`evals/README.md`](evals/README.md) — Bộ kiểm thử chuẩn Golden Eval Set

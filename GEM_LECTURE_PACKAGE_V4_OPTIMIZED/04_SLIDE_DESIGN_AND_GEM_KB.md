@@ -1,8 +1,8 @@
-# SLIDE DESIGN & GEM INTEGRATION KB v4.3.0
+# SLIDE DESIGN & GEM INTEGRATION KB v4.4.0
 
-> **Summary:** MASTER-aligned 16:9 visual design patterns, `EDU_DS_V1_MINI` (Stage 3.5) prose guidelines, Stage 3 workflow & Gem KB. SSOT: `01_MASTER_SPEC.md` v4.3.0.
+> **Summary:** MASTER-aligned 16:9 visual design patterns, `EDU_DS_V1_MINI` (Stage 3.5) prose guidelines, Stage 3 workflow & Gem KB. SSOT: `01_MASTER_SPEC.md` v4.4.0.
 
-**Version:** 4.3.0 | **Updated:** 2026-12-04 | **Synced with MASTER_SPEC:** ✓
+**Version:** 4.4.0 | **Updated:** 2026-12-04 | **Synced with MASTER_SPEC:** ✓
 
 > **SSOT:** Toàn bộ quy chuẩn cứng về màu, typography, safe zone, coverage, 25 slide types và 11 `visual.kind` nằm tại `01_MASTER_SPEC.md`. File này chỉ bổ sung hướng dẫn bố cục trực quan, sinh prompt Stage 3 / 3.5 và tích hợp Gem (KHÔNG lặp lại hay mâu thuẫn với MASTER_SPEC).
 
@@ -60,7 +60,7 @@
 
 ---
 
-## §17. Gem Ecosystem Integration (Lecture Hall EDU v4.3.0)
+## §17. Gem Ecosystem Integration (Lecture Hall EDU v4.4.0)
 
 ### 17.1 Concept Mapping
 - `SubjectType` → Style/Mood theo `01_MASTER_SPEC.md` §15.8.
@@ -68,11 +68,13 @@
 - `visual.mode` → độ tự do AI: `reproduce` (chặt nhất) | `reconstruct` (đúng cấu trúc & nhãn) | `conceptual` (linh hoạt theo mô tả).
 - `densityLevel` → Level 1 (`0–3` bullets + 1 visual gọn) | Level 2 (`4–6` bullets + 1 visual + 1–2 boxes) | Level 3 (`4–6` bullets + bảng tổng hợp + boxes).
 
-### 17.2 Session Template (Buổi chuẩn 90 phút — 20–30 slides, hard cap 35)
-1. **CHECK-PREVIOUS (11–16p, 3–4 slides):** 1–2 `check_previous_essay` **TRƯỚC** → 1–2 `check_previous_mcq` **SAU**
-2. **PURPOSE (3–5p, 1 slide):** `purpose` / `outcomes`
-3. **CORE CONTENT (55–65p):** `concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`, `quiz`, `exercise`
-4. **CONCLUSION_GUIDANCE (5–10p, 1–3 slides):** `recap` + `conclusion_guidance`
+### 17.2 Session Template (Buổi chuẩn 45 phút = 1 tiết — 10–15 slides, hard cap 18)
+1. **CHECK-PREVIOUS (6–8p, 2 slides):** `1` `check_previous_essay` **TRƯỚC** (4–5p) → `1` `check_previous_mcq` **SAU** (2–3p) *(Buổi 2+)*
+2. **PURPOSE (2–3p, 1 slide):** `purpose` / `outcomes`
+3. **CORE CONTENT (28–32p, 8–11 slides, `coreMinutes = 30p`):** `concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`, `quiz`, `exercise`
+4. **CONCLUSION_GUIDANCE (4–5p, 1 slide):** `conclusion_guidance` (recap + hướng dẫn tự học)
+
+*(Tùy chọn buổi ghép 90 phút = 2 tiết: `20–30` slides, hard cap `35`, Check-Previous `3–4` slides [11–16p], Core `55–65p`, Conclusion `1–3` slides [5–10p].)*
 
 ### 17.9 Design System Enforcement (SSOT: `01_MASTER_SPEC.md` §15)
 - **RATIO & SAFE ZONE:** **16:9** (`1920×1080`) | **Safe Margin 30px uniform all 4 sides** | `signatureOverlay.enabled: false` mặc định (opt-in).
@@ -88,4 +90,4 @@
 
 ---
 
-*SLIDE DESIGN & GEM INTEGRATION KB v4.3.0 | 2026-12-04 | Synced with MASTER_SPEC v4.3.0*
+*SLIDE DESIGN & GEM INTEGRATION KB v4.4.0 | 2026-12-04 | Synced with MASTER_SPEC v4.4.0*

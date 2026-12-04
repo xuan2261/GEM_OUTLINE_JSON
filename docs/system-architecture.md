@@ -1,6 +1,6 @@
 # GEM_OUTLINE_JSON - System Architecture
 
-> **SSOT:** Spec chuẩn v4.3.0 tại [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md); runtime chuẩn tại [`../src/cli.ts`](../src/cli.ts) (TypeScript — bản Python maintenance/frozen). Xem [`README.md`](README.md).
+> **SSOT:** Canonical Agent Skill **v5.1.0** tại [`../skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) (ZIP phát hành `lecture-slide-architect-v5.1.0.zip`); nhánh tương thích `.edu.vn` **v4.4.0** tại [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md); runtime chuẩn tại [`../src/cli.ts`](../src/cli.ts) (TypeScript — bản Python maintenance/frozen). Xem [`README.md`](README.md).
 
 ## 1. Tong Quan Kien Truc
 
@@ -11,26 +11,30 @@
 │                         INPUT LAYER                                  │
 ├─────────────────────────────────────────────────────────────────────┤
 │  [PDF/DOCX/MD/TXT]  →  Tai lieu nguon (giao trinh, bai giang)       │
-│  [User Config]      →  TotalSlides, DetailLevel, SubjectType        │
+│  [User Config]      →  TotalSlides, DetailLevel, SubjectType,       │
+│                        PeriodsPerSession (1 = 45p mac dinh; 2 = 90p)│
 └─────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│                      PROCESSING LAYER (Gemini Gem)                   │
+│           PROCESSING LAYER (Agent Skill v5.1.0 / Gem v4.4.0)         │
 ├─────────────────────────────────────────────────────────────────────┤
 │  STAGE 1 → STAGE 2A (Coverage Gate) → STAGE 2B → STAGE 3/3.5 → 4A/4B│
 │                                                                      │
-│  Knowledge Base (v4.3.0): GEM_LECTURE_PACKAGE_V4_OPTIMIZED/          │
-│  (01_MASTER_SPEC, 02_PROMPTS, 04_SLIDE_DESIGN_AND_GEM_KB, 03_BANANA) │
+│  Canonical Skill (v5.1.0): skills/lecture-slide-architect/           │
+│    (SKILL.md + references/01..04b + assets/slide-schema.json)        │
+│  Compat Track .edu.vn (v4.4.0): GEM_LECTURE_PACKAGE_V4_OPTIMIZED/    │
+│    (01_MASTER_SPEC, 02_PROMPTS, 04_SLIDE_DESIGN_AND_GEM_KB, 03_BANANA)│
 └─────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼
 ┌─────────────────────────────────────────────────────────────────────┐
 │                 VALIDATION & OUTPUT LAYER                            │
 ├─────────────────────────────────────────────────────────────────────┤
-│  [Automated Linter] →  scripts/lint-gem-output.mjs (MD & JSON)      │
-│  [Universal JSON]   →  json2slides (TS CLI: merge/validate/convert) │
-│  [Banana-ready]     →  Simplified cho Nano Banana / Google Slides   │
+│  [Automated Linter] →  scripts/lint-gem-output.mjs                   │
+│                        (--session-minutes 45|90, MD & JSON)          │
+│  [Universal JSON]   →  json2slides (TS CLI: merge/validate/convert)  │
+│  [Banana-ready]     →  Simplified cho Nano Banana / Google Slides    │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -68,10 +72,11 @@ INPUT: Tai lieu nguon
            │
            ▼
     ┌──────────────┐
-    │ SLIDE SIZING │ ← Tinh FinalN dua tren:
+    │ SLIDE SIZING │ ← Tinh FinalN (mac dinh 1 buoi = 1 tiet = 45p):
     │              │   - KU-based sizing
-    │              │   - Time-based sizing (neu co)
-    │              │   - Overhead (check_previous, purpose, conclusion)
+    │              │   - Time-based sizing (coreMinutes = 30p/buoi 45p)
+    │              │   - Overhead (2 check_previous, 1 purpose, 1 conclusion)
+    │              │   - Session Cap: 10-15 slides/buoi (Hard Cap <= 18)
     └──────────────┘
 
 OUTPUT: Content Map, KU List, Glossary Draft, Coverage Draft, FinalN
@@ -85,19 +90,19 @@ INPUT: Stage 1 outputs
            ▼
     ┌──────────────┐
     │ SLIDE        │ ← Phan bo KU vao slides
-    │ ALLOCATION   │ ← Theo Session Template (neu nhieu buoi)
+    │ ALLOCATION   │ ← Theo Session Template 45p (hoac override 90p)
     │              │ ← Dam bao overhead per session
     └──────┬───────┘
            │
            ▼
     ┌──────────────┐
-    │ OUTLINE      │ ← Slide 01..FinalN
+    │ OUTLINE      │ ← Slide 01..FinalN (18 fields chuan)
     │ GENERATION   │ ← Moi slide:
     │              │   - coveredKUs, objective
-    │              │   - bulletsOnSlide (10-16 tu)
-    │              │   - notesElaboration (20-35 tu)
-    │              │   - visual (VISUAL LOCK)
-    │              │   - sources
+    │              │   - bulletsOnSlide (4-6 bullets, 10-16 tu)
+    │              │   - notesElaboration (20-35 tu/bullet)
+    │              │   - speakerNotes (80-120 tu van noi)
+    │              │   - visual (VISUAL LOCK) & sources
     └──────┬───────┘
            │
            ▼
@@ -110,68 +115,63 @@ INPUT: Stage 1 outputs
 OUTPUT: Full Outline (Markdown), Coverage Matrix (Pending=0)
 ```
 
-### 2.3 Stage 3: Slide Generation Prompts (v5.1)
+### 2.3 Stage 3 / 3.5 & Stage 4A / 4B: Visual Prompts & JSON Output
 
 ```
-INPUT: Stage 2 Outline (Coverage Gate PASSED)
+INPUT: Stage 2B Outline (Coverage Gate PASSED)
            │
            ▼
     ┌──────────────────────────────────────────────────┐
-    │ PHASE 3.1: DATA EXTRACTION & VALIDATION          │
-    │ - Extract 29 fields from Stage 2 outline         │
-    │ - Validate completeness before prompt gen        │
+    │ PHASE 3.1: EXTRACTION & VALIDATION               │
+    │ - Extract 18 canonical fields from Stage 2B      │
+    │ - Validate 25 slide types & 11 visual kinds      │
     └──────┬───────────────────────────────────────────┘
            │
            ▼
     ┌──────────────────────────────────────────────────┐
     │ PHASE 3.2: DESIGN SYSTEM INJECTION               │
-    │ - Color palette (inline hex values)              │
-    │ - Typography (pt sizes per element)              │
-    │ - Layout (positions, margins)                    │
-    │ - Pacing (time allocation)                       │
-    │ - Accessibility (contrast, alt-text)             │
+    │ - Color palette (Education/Learning + Okabe-Ito) │
+    │ - Typography (H1 40-46pt ... Bullets >=22-24pt)  │
+    │ - Layout (16:9, Safe Margin 30px all 4 sides)    │
+    │ - Accessibility (WCAG AA >=4.5:1, altText)       │
     └──────┬───────────────────────────────────────────┘
            │
-           ▼
-    ┌──────────────────────────────────────────────────┐
-    │ PHASE 3.3: PROMPT GENERATION                     │
-    │ - Generate slide generation prompts              │
-    │ - Self-contained (no external refs needed)       │
-    └──────┬───────────────────────────────────────────┘
-           │
-           ├─────────────────────────────────┐
-           ▼                                 ▼
-    ┌──────────────┐                  ┌──────────────┐
-    │ STAGE 3A     │                  │ STAGE 3B     │
-    │ Universal    │                  │ Banana-ready │
-    │ JSON (batch) │                  │ JSON (per)   │
-    │              │                  │              │
-    │ 3-5 slides   │                  │ 1 slide/lan  │
-    │ Full schema  │                  │ Simplified   │
-    └──────┬───────┘                  └──────┬───────┘
-           │                                 │
-           ▼                                 ▼
-    ┌──────────────┐                  ┌──────────────┐
-    │ PptxGenJS    │                  │ Nano Banana  │
-    │ Integration  │                  │ Google Slides│
-    └──────────────┘                  └──────────────┘
+           ├─────────────────────────────┬──────────────────────────┐
+           ▼                             ▼                          ▼
+    ┌──────────────┐             ┌───────────────┐          ┌──────────────┐
+    │ STAGE 3/3.5  │             │ STAGE 4A      │          │ STAGE 4B     │
+    │ Prompts      │             │ Universal JSON│          │ Banana-ready │
+    │ (5-8/batch)  │             │ (3-5/batch)   │          │ (1 slide)    │
+    │ MD / Prose   │             │ Full schema   │          │ 25 -> 4 types│
+    └──────┬───────┘             └───────┬───────┘          └──────┬───────┘
+           │                             │                         │
+           ▼                             ▼                         ▼
+    ┌──────────────┐             ┌───────────────┐          ┌──────────────┐
+    │ Google Slides│             │ lint + CLI    │          │ Nano Banana  │
+    │ AI / Review  │             │ json2slides   │          │ Google Slides│
+    │              │             │ -> .pptx      │          └──────────────┘
+    └──────────────┘             └───────────────┘
 ```
 
 ## 3. Component Relationships
 
-### 3.1 Spec Dependencies (`GEM_LECTURE_PACKAGE_V4_OPTIMIZED/` v4.3.0)
+### 3.1 Spec Dependencies (Canonical Skill v5.1.0 & `.edu.vn` Compat v4.4.0)
 
 ```
-01_MASTER_SPEC.md (SSOT — upload FIRST)
-           │
-           ├── 02_PROMPTS.md
-           │         └── Stage 1 / 1.1 / 2A / 2B / 3 / 3.5 / 4A / 4B prompts
-           │
-           ├── 04_SLIDE_DESIGN_AND_GEM_KB.md
-           │         └── Visual guidelines, EDU_DS_V1_MINI (Stage 3.5), Gem KB
-           │
-           └── 03_BANANA_MAPPING.md
-                     └── Universal JSON → Banana-ready JSON mapping rules
+Canonical Skill v5.1.0 (skills/lecture-slide-architect/):
+  SKILL.md (Router + Hard Constraints)
+    ├── references/01-stage1-analysis-and-sizing.md
+    ├── references/02-stage2-pedagogy-and-outline.md
+    ├── references/03-stage3-design-and-visual-prompts.md
+    ├── references/04a-stage4a-json-pptx.md
+    ├── references/04b-stage4b-banana-google-slides.md
+    └── assets/slide-schema.json
+
+Compat Track .edu.vn v4.4.0 (GEM_LECTURE_PACKAGE_V4_OPTIMIZED/):
+  01_MASTER_SPEC.md (SSOT — upload FIRST)
+    ├── 02_PROMPTS.md                    (Stage 1 / 1.1 / 2A / 2B / 3 / 3.5 / 4A / 4B)
+    ├── 04_SLIDE_DESIGN_AND_GEM_KB.md    (16:9 layout, EDU_DS_V1_MINI Stage 3.5, Gem KB)
+    └── 03_BANANA_MAPPING.md             (Universal JSON → Banana-ready JSON)
 ```
 
 ### 3.2 Output Adapters Architecture (Phase 02)
@@ -429,45 +429,47 @@ Universal JSON
 
 ## 5. Session Template Architecture
 
-### 5.1 Session Structure (90 phut)
+### 5.1 Session Structure (45 phut = 1 tiet/buoi — Mac dinh)
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                         BUOI #N (90 phut)                        │
+│         BUOI #N (45 phut = 1 tiet | 10-15 slides, Cap <= 18)    │
 ├─────────────────────────────────────────────────────────────────┤
 │                                                                  │
-│  ┌─────────────────────┐  10-15 phut                            │
-│  │ CHECK PREVIOUS      │                                        │
-│  │ - Essay (1-2 cau)   │  ← 1 slide (TRUOC MCQ)                 │
-│  │ - MCQ (3-5 cau)     │  ← 1 slide (SAU Essay)                 │
-│  └─────────────────────┘                                        │
+│  ┌─────────────────────┐  6-8 phut (~7p)                         │
+│  │ CHECK PREVIOUS      │                                         │
+│  │ - Essay (1-2 cau)   │  ← 1 slide (4-5p, TRUOC MCQ)            │
+│  │ - MCQ (2-3 cau)     │  ← 1 slide (2-3p, SAU Essay)            │
+│  └─────────────────────┘                                         │
 │            │                                                     │
 │            ▼                                                     │
-│  ┌─────────────────────┐  3-5 phut                              │
-│  │ PURPOSE/OUTCOMES    │                                        │
-│  │ - 3-6 outcomes      │  ← 1 slide                            │
-│  └─────────────────────┘                                        │
+│  ┌─────────────────────┐  2-3 phut (~3p)                         │
+│  │ PURPOSE/OUTCOMES    │                                         │
+│  │ - 3-6 outcomes      │  ← 1 slide                              │
+│  └─────────────────────┘                                         │
 │            │                                                     │
 │            ▼                                                     │
-│  ┌─────────────────────┐  60-70 phut                            │
-│  │ CORE CONTENT        │                                        │
-│  │ - concept           │  ← N slides                           │
-│  │ - diagram/table     │                                        │
-│  │ - mechanism         │                                        │
-│  │ - example           │                                        │
-│  │ - quiz/checkpoint   │  ← >= 1 slide                         │
-│  └─────────────────────┘                                        │
+│  ┌─────────────────────┐  28-32 phut (coreMinutes = 30p)         │
+│  │ CORE CONTENT        │                                         │
+│  │ - concept           │  ← 8-11 slides (~3.0 phut/slide)        │
+│  │ - diagram/table     │                                         │
+│  │ - mechanism         │                                         │
+│  │ - example           │                                         │
+│  │ - quiz/checkpoint   │  ← >= 1 slide                           │
+│  └─────────────────────┘                                         │
 │            │                                                     │
 │            ▼                                                     │
-│  ┌─────────────────────┐  5-10 phut                             │
-│  │ CONCLUSION GUIDANCE │                                        │
-│  │ - Recap             │  ← 1-3 slides                         │
-│  │ - Huong dan tu hoc  │                                        │
-│  │ - Chuan bi bai sau  │                                        │
-│  └─────────────────────┘                                        │
+│  ┌─────────────────────┐  4-5 phut (~5p)                         │
+│  │ CONCLUSION GUIDANCE │                                         │
+│  │ - Recap             │  ← 1 slide                              │
+│  │ - Huong dan tu hoc  │                                         │
+│  │ - Chuan bi bai sau  │                                         │
+│  └─────────────────────┘                                         │
 │                                                                  │
 └─────────────────────────────────────────────────────────────────┘
 ```
+
+> **Tuy chon buoi ghep 90 phut (2 tiet — Optional Override `periodsPerSession = 2`):** Target `20–30` slides/buoi (Hard Cap `<= 35`), Check-Previous `3–4` slides (`11–16` phut: `1–2` Essay → `1–2` MCQ), Purpose `1` slide (`3–5` phut), Core `55–65` phut (`coreMinutes = 60p`), Conclusion `1–3` slides (`5–10` phut).
 
 ### 5.2 Multi-Session Flow
 
@@ -475,15 +477,14 @@ Universal JSON
 BUOI 1                    BUOI 2                    BUOI N
 ┌──────────┐             ┌──────────┐             ┌──────────┐
 │ Title    │             │ Check    │             │ Check    │
-│ Hook     │             │ Previous │◄────────────│ Previous │
-│ Outcomes │             │ (Buoi 1) │             │ (Buoi N-1)│
-├──────────┤             ├──────────┤             ├──────────┤
-│ Purpose  │             │ Purpose  │             │ Purpose  │
-├──────────┤             ├──────────┤             ├──────────┤
-│          │             │          │             │          │
-│ Core     │             │ Core     │             │ Core     │
-│ Content  │             │ Content  │             │ Content  │
-│          │             │          │             │          │
+│ Outcomes │             │ Previous │◄────────────│ Previous │
+│ Agenda   │             │ (2 slides│             │ (2 slides│
+├──────────┤             │ Essay→MCQ│             │ Essay→MCQ│
+│          │             ├──────────┤             ├──────────┤
+│ Core     │             │ Purpose  │             │ Purpose  │
+│ Content  │             ├──────────┤             ├──────────┤
+│ (30p)    │             │ Core     │             │ Core     │
+│          │             │ (30p)    │             │ (30p)    │
 ├──────────┤             ├──────────┤             ├──────────┤
 │Conclusion│────────────▶│Conclusion│────────────▶│ Final    │
 │ Guidance │             │ Guidance │             │ Summary  │
@@ -522,22 +523,22 @@ BUOI 1                    BUOI 2                    BUOI N
 ### 6.2 Quality Checklist Flow
 
 ```
-┌─────────────────────────────────────────┐
-│           VALIDATION PIPELINE            │
-├─────────────────────────────────────────┤
-│                                          │
-│  1. Coverage Gate ─────────────────────▶ Pending = 0?        │
-│  2. Slide Structure ───────────────────▶ 1 idea/slide?       │
-│  3. Visual Ratio ──────────────────────▶ >= 40% diagram?     │
-│  4. Bullet Count ──────────────────────▶ <= 10/slide?        │
-│  5. Bullet Length ─────────────────────▶ 10-16 tu on-slide?  │
-│  6. Font Size ─────────────────────────▶ Body >= 26pt?       │
-│  7. Contrast ──────────────────────────▶ WCAG AA >= 4.5:1?   │
-│  8. Alt Text ──────────────────────────▶ All visuals?        │
-│  9. Sources ───────────────────────────▶ All slides?         │
-│ 10. Glossary ──────────────────────────▶ Terms consistent?   │
-│                                          │
-└─────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────┐
+│                      VALIDATION PIPELINE                         │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│  1. Coverage Gate ──────────────▶ Pending = 0?                   │
+│  2. Session Sizing (45p/90p) ───▶ 10-15 (Cap <=18) / 20-30 (<=35)│
+│  3. Check-Previous Order ───────▶ Essay TRUOC -> MCQ SAU?        │
+│  4. Visual Ratio ───────────────▶ >= 40% academic visuals?       │
+│  5. Bullet Count & Length ──────▶ 4-6 (<=6), 10-16 tu on-slide?  │
+│  6. Oral Speaker Notes ─────────▶ 80-120 tu van noi?             │
+│  7. Font Size & Contrast ───────▶ Body >= 26pt, WCAG AA >= 4.5:1?│
+│  8. Safe Margin ────────────────▶ marginPx: 30 bon canh?         │
+│  9. Alt Text & Sources ─────────▶ Khong rong tren moi slide?     │
+│ 10. Glossary Lock ──────────────▶ Thuat ngu nhat quan?           │
+│                                                                  │
+└─────────────────────────────────────────────────────────────────┘
          │
          ▼ All PASS?
 ┌─────────────────┐
@@ -545,43 +546,37 @@ BUOI 1                    BUOI 2                    BUOI N
 └─────────────────┘
 ```
 
-### 6.3 JSON Validation Tool (v4.0)
+### 6.3 Automated GEM Linter & CLI Validation (v5.1.0 / v4.4.0)
 
 ```
-┌─────────────────────────────────────────┐
-│         SUPPORT/validation/              │
-├─────────────────────────────────────────┤
-│                                          │
-│  slide-schema-v4.json  ← JSON Schema    │
-│         │                                │
-│         ▼                                │
-│  validate.js (AJV)                       │
-│         │                                │
-│         ├─── Schema Validation           │
-│         │    └── Required fields         │
-│         │    └── Enum values             │
-│         │    └── Pattern matching        │
-│         │                                │
-│         └─── Semantic Validation         │
-│              └── Coverage Gate           │
-│              └── Slide count match       │
-│              └── Sequential numbers      │
-│              └── Session structure       │
-│              └── Visual ratio            │
-│                                          │
-└─────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────┐
+│  scripts/lint-gem-output.mjs (Node 22 ESM, zero-dependency)      │
+│  + skills/lecture-slide-architect/assets/slide-schema.json       │
+├─────────────────────────────────────────────────────────────────┤
+│  ├── Schema & Canonical Enums                                    │
+│  │    └── 25 canonical slide types & 11 visual.kind              │
+│  │    └── Required fields (altText, sources, marginPx: 30)       │
+│  └── Pedagogical & Session Rules (--session-minutes 45|90)       │
+│       └── 45p default: target 10-15, hard cap <= 18, 2 Check-Prev│
+│       └── 90p opt-in:  target 20-30, hard cap <= 35, 3-4 Check-P │
+│       └── Essay-before-MCQ ordering, academic visual >= 40%      │
+└─────────────────────────────────────────────────────────────────┘
          │
          ▼
-┌─────────────────────────────────────────┐
-│  Exit 0: PASS | Exit 1: FAIL | Exit 2: ERROR │
-└─────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────┐
+│  Exit 0: PASS | Exit 1: FAIL (strict errors)                     │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
 Usage:
 ```bash
-cd SUPPORT && npm install
-node validation/validate.js output.json --verbose
-node validation/validate.js output.json --strict --json
+# Lint Stage 4A JSON hoac Stage 3 Markdown (mac dinh --session-minutes 45)
+node scripts/lint-gem-output.mjs output.json --strict
+node scripts/lint-gem-output.mjs output.json --session-minutes 45 --strict --json
+node scripts/lint-gem-output.mjs output_90m.json --session-minutes 90 --strict --json
+
+# Schema + quality gate qua TypeScript CLI json2slides
+node dist/cli.js validate output.json --strict -v
 ```
 
 ## 7. Error Handling
@@ -590,10 +585,11 @@ node validation/validate.js output.json --strict --json
 
 | Issue | Detection | Resolution |
 |-------|-----------|------------|
-| Output cut | JSON khong day du | Chia Stage, batch 3-5 slides |
-| Pending > 0 | Coverage Matrix | Them/gop slides |
-| Visual sai | Khong giong giao trinh | EXPAND VISUAL SPEC |
-| Tran chu | > 10 bullets | Bullet Two-tier hoac split |
+| Output cut | JSON khong day du | Chia Stage, batch 3-5 slides (`CONTINUE`) |
+| Pending > 0 | Coverage Matrix | `FIX COVERAGE GAP` (them/gop slides) |
+| Vuot Hard Cap | >18 slides/45p (hoac >35/90p) | Rut gon/chia buoi hoac dung `--session-minutes 90` neu la buoi ghep |
+| Visual sai | Khong giong giao trinh | `EXPAND VISUAL SPEC for Slide X` |
+| Tran chu | > 6 bullets (layout 60/40) | `REGENERATE SLIDE X` (Bullet Two-tier hoac split) |
 | Font nho | < 22pt bullets | Rut gon text, khong giam font |
 
 ### 7.2 Recovery Flow
@@ -618,16 +614,19 @@ node validation/validate.js output.json --strict --json
 
 ## 8. Deployment Considerations
 
-### 8.1 Gemini Gem Setup (`GEM_LECTURE_PACKAGE_V4_OPTIMIZED/` v4.3.0)
+### 8.1 Distribution Channels (v5.1.0 & `.edu.vn` v4.4.0)
 
 ```text
-1. Tạo Gem mới trong Gemini / Google AI Studio
-2. Upload 4 Knowledge files theo đúng thứ tự:
-   - 01_MASTER_SPEC.md (bắt buộc — load FIRST)
-   - 02_PROMPTS.md (bắt buộc)
-   - 04_SLIDE_DESIGN_AND_GEM_KB.md (bắt buộc)
-   - 03_BANANA_MAPPING.md (bắt buộc)
-3. Chạy kiểm thử output bằng scripts/lint-gem-output.mjs và evals/golden/
+1. Gemini App Skills (@gmail.com, v5.1.0):
+   - Upload dist/releases/lecture-slide-architect-v5.1.0.zip tai Customize -> Skills
+2. ChatGPT Projects / Plugins (v5.1.0):
+   - Dan skills/lecture-slide-architect/SKILL.md + upload 4 file references/ (01, 02, 03 + 04a hoac 04b)
+3. Gemini Workspace Education (.edu.vn — Compat v4.4.0 den >= 01/06/2027):
+   - Upload 4 Knowledge files tu GEM_LECTURE_PACKAGE_V4_OPTIMIZED/ theo dung thu tu:
+     01_MASTER_SPEC.md -> 02_PROMPTS.md -> 04_SLIDE_DESIGN_AND_GEM_KB.md -> 03_BANANA_MAPPING.md
+4. Coding Agents & QA Automation:
+   - Cai Portable Skills-Only Plugin (plugin.json / .agents / .claude-plugin)
+   - Kiem thu bang scripts/lint-gem-output.mjs --session-minutes 45|90 va evals/golden/
 ```
 
 ### 8.2 Output Channels
@@ -636,8 +635,8 @@ node validation/validate.js output.json --strict --json
 |---------|--------|------|
 | PowerPoint | `.pptx` | `json2slides` TypeScript CLI (`src/cli.ts`, PptxGenJS) |
 | Google Slides | Banana JSON / Stage 3.5 | Nano Banana / Google Slides AI |
-| QA / CI | JSON / Markdown report | `scripts/lint-gem-output.mjs` |
+| QA / CI | JSON / Markdown report | `scripts/lint-gem-output.mjs --session-minutes 45\|90` |
 
 ---
 
-*Document generated: 2026-01-10*
+*Document updated: 2026-12-04 | Synced with Canonical Skill v5.1.0 & `.edu.vn` Compat Package v4.4.0*

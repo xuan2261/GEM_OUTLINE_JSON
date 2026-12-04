@@ -1,38 +1,38 @@
 # Documentation Index (`docs/`)
 
-Điều hướng nhanh giữa **hướng dẫn triển khai v5.0.0**, **nguồn sự thật chuẩn (SSOT)**, nhánh tương thích **v4.3.0 cho `.edu.vn`**, và tài liệu lịch sử.
+Điều hướng nhanh giữa **hướng dẫn triển khai v5.1.0** (chuẩn **1 buổi = 1 tiết = 45 phút**), **nguồn sự thật chuẩn (SSOT)**, nhánh tương thích **v4.4.0 cho `.edu.vn`**, và tài liệu lịch sử.
 
-## 1. Hướng dẫn Giảng viên & Power Users (v5.0.0 — Bắt đầu tại đây)
+## 1. Hướng dẫn Giảng viên & Power Users (v5.1.0 — Bắt đầu tại đây)
 
 | Hướng dẫn | Đối tượng áp dụng | Ghi chú chính |
 |-----------|-------------------|---------------|
-| [`guides/01-GEMINI-APP-SKILLS.md`](guides/01-GEMINI-APP-SKILLS.md) | Giảng viên dùng **Gemini cá nhân (`@gmail.com`, 18+)** | Upload `lecture-slide-architect-v5.0.0.zip` thay Personal Gems (xóa 16–17/12/2026) |
+| [`guides/01-GEMINI-APP-SKILLS.md`](guides/01-GEMINI-APP-SKILLS.md) | Giảng viên dùng **Gemini cá nhân (`@gmail.com`, 18+)** | Upload `lecture-slide-architect-v5.1.0.zip` thay Personal Gems (xóa 16–17/12/2026) |
 | [`guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md`](guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) | Giảng viên dùng **ChatGPT Web (Free/Plus/Pro)** & **Edu/Business** | ChatGPT Projects (`SKILL.md` + 4 file `references/`) thay Custom GPTs (ngừng 11/12/2026) |
-| [`guides/03-GEMINI-EDU-AND-POWER-USERS.md`](guides/03-GEMINI-EDU-AND-POWER-USERS.md) | Tài khoản trường **`.edu.vn`** & **Coding Agents** | `.edu.vn` giữ v4.3.0 đến ≥ 01/06/2027; Coding Agents cài plugin & chạy CLI end-to-end |
+| [`guides/03-GEMINI-EDU-AND-POWER-USERS.md`](guides/03-GEMINI-EDU-AND-POWER-USERS.md) | Tài khoản trường **`.edu.vn`** & **Coding Agents** | `.edu.vn` giữ v4.4.0 đến ≥ 01/06/2027; Coding Agents cài plugin & chạy CLI (`--session-minutes 45\|90`) |
 
-## 2. Single Source of Truth (v5.0.0 Canonical Skill, Plugin & CLI)
+## 2. Single Source of Truth (v5.1.0 Canonical Skill, Plugin & CLI)
 
 | Mục đích | Đường dẫn |
 |----------|-----------|
 | Tổng quan dự án, bảng chọn nhanh & CLI `json2slides` | [`../README.md`](../README.md) |
-| **Skill chính (v5.0.0)** — điều phối toàn bộ Pipeline Stage 1–4B | [`../skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) |
-| Tham chiếu Stage 1 — Phân tích nội dung, KU & Sizing (`FinalN`) | [`../skills/lecture-slide-architect/references/01-stage1-analysis-and-sizing.md`](../skills/lecture-slide-architect/references/01-stage1-analysis-and-sizing.md) |
+| **Skill chính (v5.1.0)** — điều phối toàn bộ Pipeline Stage 1–4B (chuẩn 1 buổi = 1 tiết = 45p) | [`../skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) |
+| Tham chiếu Stage 1 — Phân tích nội dung, KU, buổi chuẩn 45p (`10–15` slides, hard cap `18`) & Sizing (`FinalN`) | [`../skills/lecture-slide-architect/references/01-stage1-analysis-and-sizing.md`](../skills/lecture-slide-architect/references/01-stage1-analysis-and-sizing.md) |
 | Tham chiếu Stage 2A/2B — Sư phạm, 25 loại slide, 18 trường & Oral Notes | [`../skills/lecture-slide-architect/references/02-stage2-pedagogy-and-outline.md`](../skills/lecture-slide-architect/references/02-stage2-pedagogy-and-outline.md) |
 | Tham chiếu Stage 3 / 3.5 — Thiết kế 16:9, Visual Prompts & `EDU_DS_V1_MINI` | [`../skills/lecture-slide-architect/references/03-stage3-design-and-visual-prompts.md`](../skills/lecture-slide-architect/references/03-stage3-design-and-visual-prompts.md) |
 | Tham chiếu Stage 4A — Universal JSON Schema & xuất `.pptx` (`json2slides`) | [`../skills/lecture-slide-architect/references/04a-stage4a-json-pptx.md`](../skills/lecture-slide-architect/references/04a-stage4a-json-pptx.md) |
 | Tham chiếu Stage 4B — Ánh xạ 25 → 4 Banana types / Google Slides | [`../skills/lecture-slide-architect/references/04b-stage4b-banana-google-slides.md`](../skills/lecture-slide-architect/references/04b-stage4b-banana-google-slides.md) |
 | JSON Schema máy kiểm chứng | [`../skills/lecture-slide-architect/assets/slide-schema.json`](../skills/lecture-slide-architect/assets/slide-schema.json) |
 | Portable Skills-Only Plugin manifests (MCP hoãn sang 2027) | [`../plugin.json`](../plugin.json), [`../.agents/plugins/marketplace.json`](../.agents/plugins/marketplace.json), [`../.claude-plugin/plugin.json`](../.claude-plugin/plugin.json) |
-| Bộ kiểm thử Golden Eval Set & lệnh chạy Linter / CLI | [`../evals/README.md`](../evals/README.md) |
+| Bộ kiểm thử Golden Eval Set & lệnh chạy Linter (`--session-minutes 45\|90`) / CLI | [`../evals/README.md`](../evals/README.md) |
 
-## 3. Nhánh tương thích `.edu.vn` (v4.3.0 — hoạt động đến ≥ 01/06/2027)
+## 3. Nhánh tương thích `.edu.vn` (v4.4.0 — hoạt động đến ≥ 01/06/2027)
 
 Dành riêng cho tài khoản **Google Workspace for Education (`.edu.vn`)** chưa bật Gemini App Skills:
 
 | File | Nội dung |
 |------|----------|
 | [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/README.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/README.md) | Hướng dẫn setup Gemini Gem 4 file |
-| [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md) | Spec tổng hợp v4.3.0 (25 slide types, 11 visual kinds, Safe Zone 30px) |
+| [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md) | Spec tổng hợp v4.4.0 (buổi chuẩn 45p = 1 tiết, `10–15` slides / hard cap `18`, 2 slides Essay→MCQ, 25 slide types, Safe Zone 30px) |
 | [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/02_PROMPTS.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/02_PROMPTS.md) | Prompt templates từng stage (Stage 1 → 4B) |
 | [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/04_SLIDE_DESIGN_AND_GEM_KB.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/04_SLIDE_DESIGN_AND_GEM_KB.md) | Bố cục 16:9, Stage 3 / 3.5 (`EDU_DS_V1_MINI`) & Gem KB |
 | [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/03_BANANA_MAPPING.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/03_BANANA_MAPPING.md) | Ánh xạ Universal JSON → Banana-ready JSON |
@@ -48,7 +48,7 @@ Dành riêng cho tài khoản **Google Workspace for Education (`.edu.vn`)** ch�
 
 ## 5. Tài liệu Legacy (v3.0–v4.0 — chỉ tham khảo lịch sử)
 
-Các file sau được viết cho cấu trúc cũ (`CURRENT_v4_0/`, `GEM_PRESENTATION_PACKAGE_UNIFIED/`) và **đã được thay thế** bởi [`skills/lecture-slide-architect/`](../skills/lecture-slide-architect/SKILL.md) (v5.0.0) và [`GEM_LECTURE_PACKAGE_V4_OPTIMIZED/`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/README.md) (v4.3.0):
+Các file sau được viết cho cấu trúc cũ (`CURRENT_v4_0/`, `GEM_PRESENTATION_PACKAGE_UNIFIED/`) và **đã được thay thế** bởi [`skills/lecture-slide-architect/`](../skills/lecture-slide-architect/SKILL.md) (v5.1.0) và [`GEM_LECTURE_PACKAGE_V4_OPTIMIZED/`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/README.md) (v4.4.0):
 
 - [`HUONG_DAN_SU_DUNG_CHI_TIET.md`](HUONG_DAN_SU_DUNG_CHI_TIET.md)
 - [`QUICK_START_VISUAL.md`](QUICK_START_VISUAL.md)

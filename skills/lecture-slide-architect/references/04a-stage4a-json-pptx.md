@@ -123,9 +123,9 @@ Xuất sau lô cuối cùng của **Stage 4A** (hoặc ở cuối **Stage 2B** n
   "timePlan": {
     "totalPeriods": 8,
     "periodMinutes": 45,
-    "periodsPerSession": 2,
-    "sessionsCount": 4,
-    "sessionMinutes": 90,
+    "periodsPerSession": 1,
+    "sessionsCount": 8,
+    "sessionMinutes": 45,
     "totalMinutes": 360,
     "minutesPerSlideBase": 3.0,
     "typePacingOverridesEnabled": true,
@@ -135,13 +135,13 @@ Xuất sau lô cuối cùng của **Stage 4A** (hoặc ở cuối **Stage 2B** n
     "enabled": true,
     "requiredPartsPerSession": ["check_previous_essay", "check_previous_mcq", "purpose", "core_content", "conclusion_guidance"],
     "checkPreviousOrder": "essay_first",
-    "checkPreviousSlidesPerSession": "3–4",
-    "sessionTimeBudget": { "checkPrevious": "11–16m", "purpose": "3–5m", "core": "55–65m", "conclusion": "5–10m" }
+    "checkPreviousSlidesPerSession": 2,
+    "sessionTimeBudget": { "checkPrevious": "6–8m", "purpose": "2–3m", "core": "28–32m", "conclusion": "4–5m" }
   },
   "assessmentFormat": {
     "checkPrevious": {
-      "essayPerSession": "2–3",
-      "mcqPerSession": "4–6",
+      "essayPerSession": "1",
+      "mcqPerSession": "2–3",
       "order": "essay_before_mcq"
     }
   },
@@ -154,12 +154,12 @@ Xuất sau lô cuối cùng của **Stage 4A** (hoặc ở cuối **Stage 2B** n
   "slideSizing": {
     "userTargetSlides": null,
     "kuCount": 45,
-    "baseSlidesKU": 23,
-    "overheadSlides": 22,
+    "baseSlidesKU": 68,
+    "overheadSlides": 34,
     "coreSlidesTime": 80,
-    "sessionSlideCap": { "target": "20–30/buổi 90p", "hardCap": 35 },
-    "finalSlides": 102,
-    "rationale": "..."
+    "sessionSlideCap": { "target": "10–15/buổi 45p", "hardCap": 18 },
+    "finalSlides": 114,
+    "rationale": "8 tiết = 8 buổi × 45p (coreMinutes=30p/buổi); NeedKU=102, NeedTime=114, SoftCap=120, HardCap=144 → FinalN=114 (~14.25 slides/buổi, đạt chuẩn 10–15, <=18)"
   },
   "designSystem": {
     "palette": { "name": "Education/Learning", "primary": "#2E5266", "secondary": "#6E8898", "accent": "#9FB1BC", "text": "#2C3E50", "background": "#FFFFFF" },
@@ -185,12 +185,12 @@ Xuất sau lô cuối cùng của **Stage 4A** (hoặc ở cuối **Stage 2B** n
 
 ### 3.2 Quality Report Checklist (Markdown)
 ```markdown
-- [ ] Time extraction: có/không? (nêu totalPeriods, sessionsCount nếu có)
-- [ ] Pacing assumptions present (~3 phút/slide mặc định + overrides): OK?
-- [ ] Session slide cap: 20–30 slides/buổi 90 phút (hard cap <= 35/buổi): OK?
-- [ ] Session template: mỗi buổi (từ Buổi 2) có 3–4 slides Check-Previous (Essay→MCQ) + purpose + conclusion_guidance?
+- [ ] Time extraction: có/không? (nêu totalPeriods, periodMinutes=45, periodsPerSession=1, sessionsCount nếu có)
+- [ ] Pacing assumptions present (~3.0 phút/slide mặc định + overrides): OK?
+- [ ] Session slide cap: 10–15 slides/buổi 45 phút (1 tiết, hard cap <= 18/buổi; ghi đè 90p: 20–30, cap <= 35): OK?
+- [ ] Session template: mỗi buổi 45p (từ Buổi 2) có 2 slides Check-Previous (1 Essay TRƯỚC 4–5p → 1 MCQ SAU 2–3p) + 1 purpose (2–3p) + 8–11 Core (28–32p) + 1 conclusion_guidance (4–5p)?
 - [ ] Canonical types: 100% slide dùng đúng 25 types (§9) và 11 visual.kind?
-- [ ] Session time budget shown per session: OK?
+- [ ] Session time budget shown per session (tổng 45 phút/buổi): OK?
 - [ ] Slide sizing: UserTarget vs NeedKU vs NeedTime vs FinalN
 - [ ] Coverage Gate: Pending KU = 0?
 - [ ] 1 idea/slide: OK?
