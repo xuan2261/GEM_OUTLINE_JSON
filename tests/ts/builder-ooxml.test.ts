@@ -5,8 +5,9 @@ import { join, resolve } from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { Pipeline } from '../../src/pipeline.js';
-import { SlideBuilder, isDarkColor, getContrastingTextColor } from '../../src/slides/builder.js';
-import { getTheme, createTheme } from '../../src/slides/themes.js';
+import { SlideBuilder, isDarkColor, getContrastingTextColor, hasNativePptxVisual } from '../../src/slides/builder.js';
+import { getTheme, createTheme, getSemanticTokens } from '../../src/slides/themes.js';
+import { resolveEffectiveLayout, resolveLayoutArchetype } from '../../src/slides/layouts.js';
 import { mergeStyle, normalizeDeck } from '../../src/normalizer.js';
 import { mergeDecks } from '../../src/merger.js';
 import { validateAll, type SlideData } from '../../src/schema-validator.js';
@@ -43,11 +44,16 @@ interface SlideOoxmlReport {
   slideEntries: string[];
   notesEntries: string[];
   mediaSvgs: Record<string, string>;
+  mediaPngs: Record<
+    string,
+    { validMagic: boolean; pilOk: boolean; width: number; height: number; headAscii: string }
+  >;
   slides: Record<
     string,
     {
       picCount: number;
       picDescrs: string[];
+      allDescrs: string[];
       tblCount: number;
       tblRows: number;
       tblTexts: string[];
@@ -62,6 +68,7 @@ interface SlideOoxmlReport {
       allTexts: string[];
       calloutFills: string[];
       footerColors: string[];
+      footerSizes: number[];
       slideNumRightIn: number | null;
       slideNumBottomIn: number | null;
     }
@@ -71,14 +78,16 @@ interface SlideOoxmlReport {
 
 async function inspectPptxOoxml(pptxPath: string): Promise<SlideOoxmlReport> {
   const pyScript = `
-import json, re, sys, zipfile
+import io, json, re, sys, zipfile
 import xml.etree.ElementTree as ET
+from PIL import Image
 
 NS = {
     'p': 'http://schemas.openxmlformats.org/presentationml/2006/main',
     'a': 'http://schemas.openxmlformats.org/drawingml/2006/main',
 }
 EMU_PER_INCH = 914400.0
+PNG_MAGIC = b'\\x89PNG\\r\\n\\x1a\\n'
 
 pptx_path = sys.argv[1]
 with zipfile.ZipFile(pptx_path, 'r') as zf:
@@ -92,9 +101,30 @@ with zipfile.ZipFile(pptx_path, 'r') as zf:
         key=lambda s: int(re.search(r'(\\d+)', s).group(1)),
     )
     media_svgs = {}
+    media_pngs = {}
     for n in sorted(names):
         if n.startswith('ppt/media/') and n.lower().endswith('.svg'):
             media_svgs[n] = zf.read(n).decode('utf-8', errors='replace')
+        elif n.startswith('ppt/media/') and n.lower().endswith('.png'):
+            raw = zf.read(n)
+            valid_magic = raw[:8] == PNG_MAGIC
+            pil_ok = False
+            w = 0
+            h = 0
+            try:
+                im = Image.open(io.BytesIO(raw))
+                im.load()
+                w, h = im.size
+                pil_ok = True
+            except Exception:
+                pil_ok = False
+            media_pngs[n] = {
+                'validMagic': valid_magic,
+                'pilOk': pil_ok,
+                'width': w,
+                'height': h,
+                'headAscii': raw[:32].decode('ascii', errors='replace'),
+            }
 
     slides_info = {}
     for entry in slide_entries:
@@ -104,6 +134,12 @@ with zipfile.ZipFile(pptx_path, 'r') as zf:
         for pic in pics:
             cnvpr = pic.find('.//p:nvPicPr/p:cNvPr', NS)
             descrs.append(cnvpr.attrib.get('descr', '') if cnvpr is not None else '')
+
+        all_descrs = [
+            el.attrib.get('descr', '').strip()
+            for el in root.findall('.//p:cNvPr', NS)
+            if el.attrib.get('descr', '').strip()
+        ]
 
         tbls = root.findall('.//a:tbl', NS)
         tbl_rows = sum(len(t.findall('./a:tr', NS)) for t in tbls)
@@ -165,9 +201,13 @@ with zipfile.ZipFile(pptx_path, 'r') as zf:
         all_texts = [t for t in all_texts if t.strip()]
 
         footer_colors = []
+        footer_sizes = []
         for p in root.findall('.//a:p', NS):
             ptxt = ''.join(t.text or '' for t in p.findall('.//a:t', NS))
             if ptxt.startswith('Nguồn:') or ptxt.startswith('Sources:'):
+                for rpr in p.findall('.//a:rPr', NS):
+                    if 'sz' in rpr.attrib:
+                        footer_sizes.append(int(rpr.attrib['sz']))
                 for clr in p.findall('.//a:rPr/a:solidFill/a:srgbClr', NS):
                     if 'val' in clr.attrib:
                         footer_colors.append(clr.attrib['val'].upper())
@@ -194,6 +234,7 @@ with zipfile.ZipFile(pptx_path, 'r') as zf:
         slides_info[entry] = {
             'picCount': len(pics),
             'picDescrs': descrs,
+            'allDescrs': all_descrs,
             'tblCount': len(tbls),
             'tblRows': tbl_rows,
             'tblTexts': tbl_texts,
@@ -208,6 +249,7 @@ with zipfile.ZipFile(pptx_path, 'r') as zf:
             'allTexts': all_texts,
             'calloutFills': callout_fills,
             'footerColors': footer_colors,
+            'footerSizes': footer_sizes,
             'slideNumRightIn': slide_num_right,
             'slideNumBottomIn': slide_num_bottom,
         }
@@ -222,6 +264,7 @@ with zipfile.ZipFile(pptx_path, 'r') as zf:
         'slideEntries': slide_entries,
         'notesEntries': notes_entries,
         'mediaSvgs': media_svgs,
+        'mediaPngs': media_pngs,
         'slides': slides_info,
         'notes': notes_info,
     }, ensure_ascii=False))
@@ -1257,20 +1300,24 @@ print("OK")
     expect(res.success).toBe(true);
     expect(res.slides).toBe(10);
     // 10 slides total: 4 structured table/comparison slides (2, 6, 7, 9) rendered natively as <a:tbl>,
-    // 6 external visuals (1=list, 3=timeline, 4=diagram, 5=flowchart, 8=process, 10=list)
-    expect(res.visuals).toBe(6);
+    // 2 structured list slides (1, 10) rendered natively as editable PowerPoint cards,
+    // 4 external vector visuals (3=timeline, 4=diagram, 5=flowchart, 8=process) rasterized to genuine PNGs.
+    expect(res.visuals).toBe(4);
 
     const ooxml = await inspectPptxOoxml(outPptx);
     expect(ooxml.slideEntries).toHaveLength(10);
     expect(ooxml.notesEntries).toHaveLength(10);
 
-    // Every slide's slideNumber box is strictly inside 13.333" x 7.5" canvas
+    // Every slide's slideNumber box is strictly inside 13.333" x 7.5" canvas and footer >= 11pt
     for (const entry of ooxml.slideEntries) {
       const info = ooxml.slides[entry];
       expect(info.slideNumRightIn).not.toBeNull();
       expect(info.slideNumRightIn!).toBeLessThanOrEqual(13.031);
       expect(info.slideNumBottomIn!).toBeLessThan(7.5);
       expect(info.footerColors).toContain('4A6572');
+      for (const fsz of info.footerSizes) {
+        expect(fsz).toBeGreaterThanOrEqual(1100);
+      }
       for (const sz of info.bulletSizes) {
         expect(sz).toBeGreaterThanOrEqual(2000);
       }
@@ -1279,27 +1326,310 @@ print("OK")
       }
     }
 
-    // Native editable tables on slides 2, 6, 7, 9 with zero duplicate <p:pic>
+    // Native editable tables on slides 2, 6, 7, 9 with zero duplicate <p:pic> and accessible descr altText
     for (const tblSlide of [2, 6, 7, 9]) {
       const info = ooxml.slides[`ppt/slides/slide${tblSlide}.xml`];
       expect(info.tblCount).toBe(1);
       expect(info.picCount).toBe(0);
+      expect(info.allDescrs.some((d) => d.length > 10)).toBe(true);
     }
 
-    // Visual embeds on slides 1, 3, 4, 5, 8, 10 with real altText
-    for (const picSlide of [1, 3, 4, 5, 8, 10]) {
+    // Native editable list cards on slides 1 and 10 with zero <p:pic> and accessible descr altText
+    for (const listSlide of [1, 10]) {
+      const info = ooxml.slides[`ppt/slides/slide${listSlide}.xml`];
+      expect(info.picCount).toBe(0);
+      expect(info.allDescrs.some((d) => d.length > 10)).toBe(true);
+    }
+    expect(ooxml.slides['ppt/slides/slide1.xml'].allTexts.join(' ')).toContain(
+      'Tiêu chí đánh giá tự luận'
+    );
+
+    // Visual embeds on slides 3, 4, 5, 8 with real altText
+    for (const picSlide of [3, 4, 5, 8]) {
       const info = ooxml.slides[`ppt/slides/slide${picSlide}.xml`];
       expect(info.picCount).toBeGreaterThanOrEqual(1);
       expect(info.picDescrs.some((d) => d.length > 10)).toBe(true);
     }
 
-    // Zero placeholder error strings across ALL embedded SVGs; real Vietnamese diagram/flowchart/timeline/process labels present
-    const allSvgContent = Object.values(ooxml.mediaSvgs).join('\n');
+    // ZERO raw SVG XML hidden inside ppt/media/*.png — every .png has genuine PNG magic bytes & PIL validity
+    expect(Object.keys(ooxml.mediaSvgs)).toHaveLength(0);
+    const pngEntries = Object.entries(ooxml.mediaPngs);
+    expect(pngEntries.length).toBe(4);
+    for (const [, png] of pngEntries) {
+      expect(png.validMagic).toBe(true);
+      expect(png.pilOk).toBe(true);
+      expect(png.width).toBeGreaterThanOrEqual(800);
+      expect(png.height).toBeGreaterThanOrEqual(450);
+    }
+
+    // Generated source SVGs in visuals/ contain real Vietnamese labels and zero fallback errors
+    const { readdir } = await import('fs/promises');
+    const visualDir = join(outDir, 'visuals');
+    const svgFiles = (await readdir(visualDir)).filter((f) => f.endsWith('.svg'));
+    expect(svgFiles.length).toBe(4);
+    const allSvgContent = (
+      await Promise.all(svgFiles.map((f) => readFile(join(visualDir, f), 'utf-8')))
+    ).join('\n');
     expect(allSvgContent).not.toContain('Mermaid CLI not available');
     expect(allSvgContent).not.toContain('Puppeteer not available');
     expect(allSvgContent).toContain('00–07 phút');
     expect(allSvgContent).toContain('X &gt;= 0 ?');
     expect(allSvgContent).toContain('Bit b7 (MSB)');
     expect(allSvgContent).toContain('Cổng XOR');
+  }, 60000);
+
+  it('v6.1.0 genuine PNG rasterization (Chromium + skipBrowser fallback), native lists, altText, >= 11pt footers & 5+ distinct archetypes', async () => {
+    const workDir = await makeTempDir('j2s-v61-overhaul-');
+    const svgPath = join(workDir, 'feedback_lr.svg');
+    const fallbackSvgPath = join(workDir, 'fallback_uncached.svg');
+    const mermaid = new MermaidGenerator();
+    const svgResult = await mermaid.generate(
+      {
+        kind: 'diagram',
+        description: 'Sơ đồ hệ tuần tự',
+        altText: 'Sơ đồ khối hệ tuần tự có nhánh hồi tiếp',
+        visualSpec: {
+          diagram: {
+            layoutHint: 'LR',
+            nodes: [
+              { id: 'in', label: 'Đầu vào X' },
+              { id: 'comb', label: 'Mạch tổ hợp' },
+              { id: 'mem', label: 'Phần tử nhớ' },
+            ],
+            edges: [
+              { from: 'in', to: 'comb', label: 'X' },
+              { from: 'comb', to: 'mem', label: 'Y' },
+              { from: 'mem', to: 'comb', label: 'Hồi tiếp' },
+            ],
+          },
+        },
+      },
+      svgPath
+    );
+    const fallbackSvgResult = await mermaid.generate(
+      {
+        kind: 'diagram',
+        description: 'Sơ đồ kiểm thử fallback không dùng Chromium',
+        altText: 'Sơ đồ kiểm thử pure-Node PNG fallback',
+        visualSpec: {
+          diagram: {
+            layoutHint: 'LR',
+            nodes: [
+              { id: 'a', label: 'Ngõ vào' },
+              { id: 'b', label: 'Ngõ ra' },
+            ],
+            edges: [{ from: 'a', to: 'b', label: 'Tín hiệu' }],
+          },
+        },
+      },
+      fallbackSvgPath
+    );
+
+    // Distinct archetype resolution & geometry assertions
+    expect(resolveLayoutArchetype('title', true)).toBe('hero-cover');
+    expect(resolveLayoutArchetype('agenda', true)).toBe('cards-grid');
+    expect(resolveLayoutArchetype('diagram', true)).toBe('visual-dominant');
+    expect(resolveLayoutArchetype('comparison', true)).toBe('comparison-split');
+    expect(resolveLayoutArchetype('quiz', false)).toBe('quiz-card');
+
+    const visualDomLayout = resolveEffectiveLayout('diagram', true, { visualPercent: 62 });
+    const contentSplitLayout = resolveEffectiveLayout('concept', true);
+    const quizLayout = resolveEffectiveLayout('quiz', true);
+    expect(visualDomLayout.archetype).toBe('visual-dominant');
+    expect(visualDomLayout.visual.w).toBeGreaterThan(contentSplitLayout.visual.w);
+    expect(visualDomLayout.body.w).toBeLessThan(contentSplitLayout.body.w);
+    expect(quizLayout.archetype).toBe('quiz-card');
+    expect(quizLayout.body.w).toBeGreaterThan(visualDomLayout.body.w);
+
+    // Projector-safe semantic tokens exist across themes (PptxGenJS 6-hex format)
+    const eduPalette = getTheme('education');
+    const sem = getSemanticTokens(eduPalette);
+    expect(sem.accentAmber).toBe('D97706');
+    expect(sem.accentTeal).toBe('0F766E');
+    expect(sem.accentCrimson).toBe('DC2626');
+    expect(sem.heroBg).toBe('1B3646');
+
+    const deck: SlideData = {
+      deckName: 'Bài 4: Mạch tuần tự & Flip-flop',
+      totalSlides: 5,
+      theme: 'education',
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'BÀI 4: MẠCH TUẦN TỰ VÀ FLIP-FLOP',
+          type: 'title',
+          section: 'Chương 4',
+          session: 'Buổi 1',
+          bulletsOnSlide: ['Tổng quan hệ tuần tự có nhớ trạng thái', 'Phân loại Flip-flop'],
+          visual: {
+            kind: 'diagram',
+            altText: 'Sơ đồ khối hệ tuần tự trên trang bìa',
+            caption: 'Hình 4.0: Kiến trúc hệ tuần tự',
+          },
+          speakerNotes: 'Giới thiệu bài học',
+          sources: ['Giáo trình Điện tử số'],
+        },
+        {
+          slideNumber: 2,
+          title: 'NỘI DUNG & MỤC TIÊU BÀI HỌC',
+          type: 'agenda',
+          bulletsOnSlide: [
+            'Phân biệt mạch tổ hợp và mạch tuần tự',
+            'Phân tích cấu tạo Flip-flop RS',
+            'Phân loại Flip-flop theo xung nhịp',
+          ],
+          rememberBox: {
+            label: 'GHI NHỚ',
+            items: ['Luôn kiểm tra trạng thái cấm của mạch chốt trước khi thiết kế.'],
+          },
+          visual: {
+            kind: 'list',
+            altText: 'Lộ trình 3 phần chính của buổi học',
+            visualSpec: {
+              list: {
+                title: 'Lộ trình 45 phút',
+                ordered: true,
+                items: ['Mạch tuần tự (15p)', 'RS-FF không đồng bộ (20p)', 'Tổng kết & Quiz (10p)'],
+              },
+            },
+          },
+          speakerNotes: 'Lộ trình buổi học',
+          sources: ['Giáo trình Điện tử số'],
+        },
+        {
+          slideNumber: 3,
+          title: 'MÔ HÌNH KHỐI HỆ TUẦN TỰ',
+          type: 'diagram',
+          bulletsOnSlide: [
+            'Trạng thái ra phụ thuộc đầu vào hiện tại và trạng thái cũ',
+            'Nhánh hồi tiếp đưa trạng thái nhớ quay lại mạch tổ hợp',
+          ],
+          definitionBox: {
+            label: 'ĐỊNH NGHĨA',
+            text: 'Mạch tuần tự là mạch logic có phần tử nhớ và đường hồi tiếp.',
+          },
+          visual: {
+            kind: 'diagram',
+            altText: 'Sơ đồ khối hệ tuần tự có đường hồi tiếp màu xanh teal',
+            layoutIntent: { twoColumn: true, visualPercent: 62 },
+          },
+          speakerNotes: 'Giải thích mô hình hệ tuần tự',
+          sources: ['Giáo trình Điện tử số'],
+        },
+        {
+          slideNumber: 4,
+          title: 'SO SÁNH MẠCH TỔ HỢP VÀ MẠCH TUẦN TỰ',
+          type: 'comparison',
+          bulletsOnSlide: ['Khác biệt cốt lõi nằm ở phần tử nhớ và đường hồi tiếp'],
+          visual: {
+            kind: 'comparison',
+            altText: 'Bảng so sánh mạch tổ hợp và mạch tuần tự theo 2 tiêu chí',
+            visualSpec: {
+              comparison: {
+                items: [
+                  { name: 'Mạch tổ hợp', 'Phần tử nhớ': 'Không có', 'Hồi tiếp': 'Không có' },
+                  { name: 'Mạch tuần tự', 'Phần tử nhớ': 'Có (FF)', 'Hồi tiếp': 'Có' },
+                ],
+              },
+            },
+          },
+          speakerNotes: 'So sánh trực tiếp hai loại mạch',
+          sources: ['Giáo trình Điện tử số'],
+        },
+        {
+          slideNumber: 5,
+          title: 'CÂU HỎI CỦNG CỐ NHANH',
+          type: 'quiz',
+          bulletsOnSlide: [
+            '1. Đặc điểm bắt buộc của mạch tuần tự là gì?',
+            '2. Khi S = 1, R = 1 ở RS-FF cổng NOR xảy ra điều gì?',
+          ],
+          speakerNotes: 'Đáp án: 1. Có phần tử nhớ và hồi tiếp; 2. Trạng thái cấm.',
+          sources: ['Giáo trình Điện tử số'],
+        },
+      ],
+    };
+
+    expect(hasNativePptxVisual(deck.slides[1])).toBe(true);
+    expect(hasNativePptxVisual(deck.slides[3])).toBe(true);
+
+    const visualMap = new Map([
+      [1, svgResult],
+      [3, svgResult],
+    ]);
+
+    // 1. Build with default Chromium rasterizer
+    const outChromium = join(workDir, 'v61_chromium.pptx');
+    const builderChromium = new SlideBuilder({ theme: 'education' });
+    await builderChromium.build(deck, visualMap);
+    await builderChromium.save(outChromium);
+    const ooxmlChromium = await inspectPptxOoxml(outChromium);
+
+    // Zero raw SVG XML inside PPTX media; every .png has valid PNG magic bytes & opens in PIL
+    expect(Object.keys(ooxmlChromium.mediaSvgs)).toHaveLength(0);
+    const chromiumPngs = Object.values(ooxmlChromium.mediaPngs);
+    expect(chromiumPngs.length).toBeGreaterThanOrEqual(1);
+    for (const png of chromiumPngs) {
+      expect(png.validMagic).toBe(true);
+      expect(png.pilOk).toBe(true);
+      expect(png.width).toBeGreaterThanOrEqual(800);
+    }
+
+    // Slide 1: dark hero-cover canvas (#1B3646) + framed right preview visual
+    const s1 = ooxmlChromium.slides['ppt/slides/slide1.xml'];
+    expect(s1.bgColor).toBe('1B3646');
+    expect(s1.picCount).toBe(1);
+    expect(s1.picDescrs.some((d) => d.includes('trang bìa'))).toBe(true);
+
+    // Slide 2: cards-grid + native PowerPoint list card (picCount === 0) + rememberBox + descr altText
+    const s2 = ooxmlChromium.slides['ppt/slides/slide2.xml'];
+    expect(s2.picCount).toBe(0);
+    expect(s2.allDescrs.some((d) => d.includes('Lộ trình 3 phần'))).toBe(true);
+    expect(s2.allTexts.join(' ')).toContain('Lộ trình 45 phút');
+    expect(s2.allTexts.join(' ')).toContain('RS-FF không đồng bộ (20p)');
+    expect(s2.allTexts.join(' ')).toContain('trạng thái cấm');
+
+    // Slide 3: visual-dominant + definitionBox + genuine rasterized PNG
+    const s3 = ooxmlChromium.slides['ppt/slides/slide3.xml'];
+    expect(s3.picCount).toBe(1);
+    expect(s3.allTexts.join(' ')).toContain('phần tử nhớ và đường hồi tiếp');
+
+    // Slide 4: comparison-split native table + accessible descr altText
+    const s4 = ooxmlChromium.slides['ppt/slides/slide4.xml'];
+    expect(s4.tblCount).toBe(1);
+    expect(s4.picCount).toBe(0);
+    expect(s4.allDescrs.some((d) => d.includes('Bảng so sánh'))).toBe(true);
+
+    // Slide 5: quiz-card numbered questions + footer >= 11pt on all content slides
+    const s5 = ooxmlChromium.slides['ppt/slides/slide5.xml'];
+    expect(s5.allTexts.join(' ')).toContain('Đặc điểm bắt buộc');
+    for (const slideNum of [2, 3, 4, 5]) {
+      const info = ooxmlChromium.slides[`ppt/slides/slide${slideNum}.xml`];
+      expect(info.footerSizes.length).toBeGreaterThan(0);
+      for (const fsz of info.footerSizes) {
+        expect(fsz).toBeGreaterThanOrEqual(1100);
+      }
+    }
+
+    // 2. Build with skipBrowser: true on an uncached SVG — pure-Node PNG fallback MUST produce genuine valid PNGs!
+    const outFallback = join(workDir, 'v61_fallback.pptx');
+    const fallbackVisualMap = new Map([
+      [1, fallbackSvgResult],
+      [3, fallbackSvgResult],
+    ]);
+    const builderFallback = new SlideBuilder({ theme: 'education', skipBrowser: true });
+    await builderFallback.build(deck, fallbackVisualMap);
+    await builderFallback.save(outFallback);
+    const ooxmlFallback = await inspectPptxOoxml(outFallback);
+
+    expect(Object.keys(ooxmlFallback.mediaSvgs)).toHaveLength(0);
+    const fallbackPngs = Object.values(ooxmlFallback.mediaPngs);
+    expect(fallbackPngs.length).toBeGreaterThanOrEqual(1);
+    for (const png of fallbackPngs) {
+      expect(png.validMagic).toBe(true);
+      expect(png.pilOk).toBe(true);
+      expect(png.width).toBe(800);
+      expect(png.height).toBe(450);
+    }
   }, 60000);
 });

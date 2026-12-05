@@ -46,15 +46,16 @@ Một số slide được thiết kế để sinh viên tự đọc tại nhà, 
 - Nếu là kiến thức nền → `sources: ["Kiến thức nền phổ quát"]`.
 - Nếu có nhiều file: ưu tiên file bài giảng chính; file phụ chỉ dùng bổ trợ và nêu rõ tên file.
 
-### 2.3 Ngôn ngữ học thuật
+### 2.3 Ngôn ngữ học thuật & Cấm Meta-Talk trên mặt slide
 - Tiếng Việt là chính (thuần Unicode).
 - Thuật ngữ: lần đầu xuất hiện ghi kèm tiếng Anh trong ngoặc, ví dụ `"bus dữ liệu (data bus)"`.
-- Viết tắt: mở rộng lần đầu (`CPU – Central Processing Unit`).
+- Viết tắt: mở rộng lần đầu (`CPU – Central Processing Unit`) ngay trên slide.
 - Giọng văn học thuật, chính xác, tránh cảm thán/emoji trang trí.
+- **CẤM tuyệt đối AI Meta-Talk trên slide sinh viên:** Không in các cụm thanh minh như `"theo giáo án"`, `"dẫn theo giáo án"`, `"nêu trong giáo án"`, `"trình bày trong giáo án"`, `"tái dựng theo hình nguồn"`, `"không phải giới hạn chung"` vào `title`, `subtitle`, `bullets` hay `visual.caption`. Mọi ghi chú phạm vi/miễn trừ chỉ đặt trong `speakerNotes`.
 
 ### 2.4 Nguyên tắc thiết kế cốt lõi
 - **1 slide = 1 ý chính:** Nếu một slide chứa 2 objectives → tách slide.
-- **Visual-first (100% slide):** Mọi slide đều có đúng **1 visual chính**; tỉ lệ Visual/Text ưu tiên **60/40** (hoặc 50/50 khi dày thông tin).
+- **Visual-first (100% slide):** Mọi slide đều có đúng **1 visual chính**; xoay vòng **≥ 4 kiểu bố cục** (`hero-cover`, `visual-dominant-65`, `split-40-60`, `comparison-split`, `cards-grid`, `quiz-card`; tối đa 2 slide liên tiếp cùng bố cục; **cấm** lặp tiêu đề phụ chung chung như `"KIẾN THỨC TRỌNG TÂM"`).
 - **Academic Visual Minimum (≥ 40%):** Tối thiểu **≥ 40% tổng số slide** (mục tiêu 45–60% cho nhóm cấu trúc `diagram`/`table`/`flowchart`/`circuit`; các loại học thuật hợp lệ gồm `diagram`, `table`, `flowchart`, `timeline`, `process`, `circuit`, `comparison`, `tree`). Hạn chế ảnh chung chung; `image`/`list`/`text` dùng cho mở đầu, ví dụ thực tế hoặc agenda.
 - **Learning Flow mặc định:** Hook/Outcomes → Core Concepts → Mechanism/Architecture → Comparison → Examples/Applications → Tools/Workflow (nếu có) → Review/Recap.
 
@@ -77,11 +78,13 @@ Làm theo đúng thứ tự data dependency, nhưng CHỈ xuất đúng Stage đ
 - **STEP G — STAGE 2B CONTENT DETAIL:** Xem `references/02-stage2-pedagogy-and-outline.md`. Viết đủ 18 trường chuẩn/slide và điền `firstSlideNumber` cho Glossary *(Fast Track 45m với 1 buổi `<= 15` slides có thể nhảy thẳng từ Stage 2A sang xuất 1 lần hoàn chỉnh ở Bước 2)*.
 - **STEP H — COVERAGE FINAL CHECK:** Xác minh lại `Pending = 0` trước khi xuất Stage 3 / 3.5 / 4A / 4B hoặc bản giao Web/HTML.
 
-### 3.1 Fast Track 45m vs Multi-Session Batching (v6.0)
-- **Fast Track 45m (Mặc định cho 1 buổi học `<= 15` slides):**
+### 3.1 Full Staged Pipeline, Hard `full stage` Stop & Fast Track 45m (v6.1.0)
+- **HARD `full stage` STOP RULE (BẮT BUỘC):** Bất cứ khi nào người dùng yêu cầu `full stage` / `từng stage` / `từng bước` (kể cả khi phối hợp với một plugin thiết kế slide ngoài như `$slide-design-pro`!), **BẮT BUỘC xuất đủ 100% đầu ra của Stage HIỆN TẠI và DỪNG gọn chờ xác nhận** (`Stage 1 → DỪNG → Stage 2A → DỪNG → Stage 2B → DỪNG → Stage 3/4 Handoff`). **TUYỆT ĐỐI KHÔNG** tóm tắt Stage 1 thành 2 đoạn văn rồi bỏ lửng giữa chừng!
+- **Full Staged Pipeline (Khuyên dùng để đạt chiều sâu sư phạm tối đa):** `Stage 1` (5 phần + tính đủ `BaseSlidesKU`, `NeedKU`, `CoreSlidesTime`, `NeedTime`, `Session time plan` đủ 45 phút) → `Stage 2A` (`Pending KU = 0` + Skeleton xoay vòng bố cục) → `Stage 2B` (18 fields + Callout boxes + Technical Visual Blueprints + Oral Notes) → `Stage 3/4A` hoặc **Design-Ready Deck Brief** (`references/04b-stage4b-banana-google-slides.md`).
+- **Fast Track 45m (Tùy chọn cho 1 buổi học `<= 15` slides):**
   - **Bước 1 (`RUN STAGE 1` / `RUN STAGE 2A`):** Khóa Content Map, KU List, Coverage Gate (`Pending KU = 0`) và Skeleton Table gọn.
-  - **Bước 2 (Xuất 1 lần hoàn chỉnh — Single-shot):** Xuất trọn 1 buổi (`10–15` slides) trong 1 lượt duy nhất bằng root `defaultStyle` + `theme` (lược bỏ `style` lặp trên từng slide và lược bỏ `notesElaboration` tùy chọn để tiết kiệm ~28% token). Nếu giao diện web người dùng bị cắt giữa chừng, phục hồi liền mạch bằng lệnh `RESUME FROM SLIDE X`.
-- **Multi-Session / 90m (`> 15` slides):** Tự động chia lô (`10–15` slides/buổi hoặc fallback `3–5` slides/lô ở Stage 4A), dừng chờ `CONTINUE` / `TIẾP TỤC` sau mỗi lô. Toàn bộ các lệnh tách từng stage (`RUN STAGE 1 / 2A / 2B / 3 / 3.5 / 4A / 4B`) vẫn được hỗ trợ 100%.
+  - **Bước 2 (Xuất 1 lần hoàn chỉnh — Single-shot):** Xuất trọn 1 buổi (`10–15` slides) bằng root `defaultStyle` + `theme`. **Lưu ý chống rỗng ruột (v6.1.0):** Root `defaultStyle` là cơ chế tiết kiệm token schema — **KHÔNG BAO GIỜ** cắt bỏ `definitionBox`/`rememberBox` (bắt buộc `>= 25%` Core/Closing, tối thiểu 2 slide), `visual.caption` (`>= 50%` visual slides), hay copy-paste `renderDescription === description` để tiết kiệm token! Nếu giao diện web bị cắt giữa chừng, dùng `RESUME FROM SLIDE X`.
+- **Multi-Session / 90m (`> 15` slides):** Tự động chia lô (`10–15` slides/buổi hoặc fallback `3–5` slides/lô ở Stage 4A), dừng chờ `CONTINUE` / `TIẾP TỤC` sau mỗi lô. Toàn bộ lệnh tách từng stage (`RUN STAGE 1 / 2A / 2B / 3 / 3.5 / 4A / 4B`) đều được hỗ trợ 100%.
 
 ---
 
@@ -281,14 +284,14 @@ User có thể truyền các tham số sau để ghi đè mặc định mà khô
 ```text
 RUN STAGE 1.
 
-Dựa trên toàn bộ tài liệu nguồn đã cung cấp, XUẤT ĐẦY ĐỦ 5 PHẦN THEO THỨ TỰ:
-☐ PHẦN 0 — CONTENT MAP: LectureTitle, SourceFiles, Time info (totalPeriods, periodMinutes=45, periodsPerSession=1, sessionsCount), Pacing assumptions (~3.0 phút/slide mặc định + overrides), Session Map (nếu >=2 buổi; tổng 45 phút/buổi), Sections S1…Sn + topic labels, Coverage plan, Risk flags.
+Dựa trên toàn bộ tài liệu nguồn đã cung cấp, XUẤT ĐẦY ĐỦ 5 PHẦN THEO THỨ TỰ (TUYỆT ĐỐI KHÔNG tóm tắt thành 2 đoạn văn rồi bỏ lửng):
+☐ PHẦN 0 — CONTENT MAP: LectureTitle, SourceFiles, Time info (totalPeriods, periodMinutes=45, periodsPerSession=1, sessionsCount), Pacing assumptions (~3.0 phút/slide mặc định + overrides), Session Map kèm bảng Session time plan ĐẦY ĐỦ (không để trống dòng; tổng đúng 45 phút/buổi), Sections S1…Sn + topic labels, Coverage plan, Risk flags.
 ☐ PHẦN 1 — KU LIST: KU-01…KU-n (id, title, typeTag, sources: file + mục/trang, importance: Core/Support).
 ☐ PHẦN 1.5 — GLOSSARY DRAFT: 15–40 thuật ngữ cốt lõi (term_vi, term_en, definition_short, sources, firstSlideNumber=null).
 ☐ PHẦN 2 — COVERAGE MATRIX: KU ID | Title | Type | Source | Mapped Slide(s) | Status=Planned.
-☐ SLIDE ALLOCATION (FinalN): KU_count, BaseSlidesKU, overhead (Buổi 1: 4 slides gồm 2 opening + 1 purpose + 1 conclusion; Buổi 2+: 4 slides/buổi gồm 2 Check-Previous Essay→MCQ + 1 purpose + 1 conclusion; cuối chương: 2 slides summary+references), CoreSlidesTime & NeedTime (tính trên coreMinutes=30p/buổi 45p), đối chiếu Session Cap 10–15 slides/buổi 45p (hard cap <=18; ghi đè 90p: 20–30, cap <=35), FinalN + lý do.
+☐ SLIDE ALLOCATION (FinalN): Viết tường minh công thức & con số KU_count, BaseSlidesKU = ceil(KU_count × 1.5), overhead (Buổi 1: 4 slides gồm 2 opening + 1 purpose + 1 conclusion; Buổi 2+: 4 slides/buổi gồm 2 Check-Previous Essay→MCQ + 1 purpose + 1 conclusion; cuối chương: 2 slides summary+references), NeedKU, CoreSlidesTime & NeedTime (tính trên coreMinutes=30p/buổi 45p), đối chiếu Session Cap 10–15 slides/buổi 45p (hard cap <=18; ghi đè 90p: 20–30, cap <=35), FinalN + lý do.
 
-CHƯA XUẤT OUTLINE. CHƯA XUẤT JSON.
+⛔ DỪNG TẠI ĐÂY (HARD STOP): CHƯA XUẤT OUTLINE (Stage 2A). CHƯA XUẤT JSON/SLIDE. Chờ giảng viên duyệt Stage 1 trước khi sang Stage 2A.
 ```
 
 ### Stage 1.1 — Visual Inventory (Tùy chọn)

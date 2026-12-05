@@ -146,7 +146,7 @@ export function getDefaultChatGptPluginRelZip(version) {
 }
 
 const DEFAULT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '6.0.1';
+export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '6.1.0';
 export const DEFAULT_OUT_REL_ZIP = getDefaultOutRelZip(EXPECTED_PLUGIN_VERSION);
 export const DEFAULT_CHATGPT_PLUGIN_REL_ZIP = getDefaultChatGptPluginRelZip(EXPECTED_PLUGIN_VERSION);
 

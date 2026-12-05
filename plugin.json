@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "lecture-slide-architect",
-  "version": "6.0.1",
-  "description": "Coverage-first university lecture slide architect (Vietnamese & English, 45-min Fast Track default): Universal JSON (root defaultStyle), zero-internet PPTX & offline HTML (json2slides + build_pptx_mini.py), ppt-master export, and Gemini Canvas / Claude Web workflows.",
+  "version": "6.1.0",
+  "description": "Coverage-first university lecture slide architect (Vietnamese & English, 45-min standard): Full Stage or Fast Track, 5 Anti-Slop craft rules, External Slide Designer Handoff ($slide-design-pro, ppt-master, Gemini Canvas, Claude), Universal JSON & json2slides / uploaded build_pptx_mini.py.",
   "author": {
     "name": "Xuan2261",
     "url": "https://github.com/xuan2261"
@@ -24,7 +24,7 @@
       "interface": {
         "displayName": "Lecture Slide Architect",
         "shortDescription": "Soạn slide 45p: PPTX & HTML",
-        "longDescription": "Chuyển giáo trình PDF/DOCX/MD thành bài giảng đại học phủ 100% kiến thức (Coverage-First, Fast Track 45p ≤15 slide xuất 1 lần với root defaultStyle), xuất PPTX gốc & HTML ngoại tuyến (build_pptx_mini.py / json2slides), export ppt-master, hoặc dàn ý cho Google Slides / Gemini Canvas.",
+        "longDescription": "Chuyển giáo trình PDF/DOCX/MD thành bài giảng đại học phủ 100% kiến thức (Coverage-First, 5 luật Anti-Slop, 45p = 10–15 slide). Hỗ trợ Full Stage từng bước hoặc Fast Track, bàn giao Design-Ready Deck Brief cho plugin thiết kế slide ngoài ($slide-design-pro, ppt-master, Gemini Canvas), hoặc xuất Universal JSON cho json2slides / build_pptx_mini.py (khi tải script lên Project/chat).",
         "developerName": "Xuan2261",
         "category": "Education & Research",
         "capabilities": [
@@ -32,9 +32,9 @@
         ],
         "websiteURL": "https://github.com/xuan2261/GEM_OUTLINE_JSON",
         "defaultPrompt": [
-          "Soạn bài giảng 1 buổi 45 phút (Fast Track ≤15 slide) từ giáo trình đính kèm — chạy Stage 1 / 2A trước.",
-          "Xuất Stage 4A Universal JSON (root defaultStyle) rồi chạy build_pptx_mini.py tạo deck.pptx và slides.html.",
-          "Chuyển dàn ý đã kiểm định sang Canvas-ready Markdown (Gemini Canvas) hoặc zero-CDN offline HTML 16:9."
+          "Soạn bài giảng 1 buổi 45 phút (10–15 slide, Full Stage) từ giáo trình đính kèm — chạy Stage 1 / 2A trước và dừng chờ duyệt (có thể kết hợp plugin thiết kế slide ngoài hoặc xuất Universal JSON / PPTX / HTML).",
+          "Chạy Stage 2B chi tiết học thuật (đủ Callout boxes, Visual Blueprint & Speaker Notes) rồi xuất Design-Ready Deck Brief bàn giao cho plugin thiết kế slide ngoài (hoặc Stage 4A Universal JSON).",
+          "Xuất Stage 4A Universal JSON v6.1.0 (root defaultStyle) để chạy cục bộ với json2slides (PPTX + HTML offline), hoặc chạy build_pptx_mini.py nếu tôi đã tải script lên Project/chat."
         ],
         "brandColor": "#2E5266",
         "composerIcon": "./assets/icon.png",

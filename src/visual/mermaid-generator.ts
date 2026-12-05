@@ -57,6 +57,51 @@ function execCommand(command: string, args: string[], timeoutMs: number = 25000)
 
 const SVG_FONT_FAMILY = 'DejaVu Sans, Arial, sans-serif';
 
+const PALETTE = {
+  primary: '#2E5266',
+  primaryDark: '#1B3646',
+  border: '#3D5A6C',
+  borderMuted: '#527082',
+  surface: '#F1F6F9',
+  surfaceStrong: '#EDF3F7',
+  text: '#1E293B',
+  muted: '#4A6572',
+  amber: '#D97706',
+  amberBg: '#FFFBEB',
+  teal: '#0F766E',
+  tealBg: '#F0FDFA',
+  crimson: '#DC2626',
+  crimsonBg: '#FEF2F2',
+};
+
+type FlowDirection = 'LR' | 'RL' | 'TD' | 'BT';
+
+/**
+ * Resolve flow direction honoring schema's `layoutHint` first, then `direction`, then fallback.
+ */
+function resolveDiagramDirection(
+  layoutHint: unknown,
+  direction: unknown,
+  fallback: FlowDirection = 'TD'
+): FlowDirection {
+  const parseToken = (raw: unknown): FlowDirection | null => {
+    if (typeof raw !== 'string') return null;
+    const t = raw.trim().toLowerCase();
+    if (!t) return null;
+    if (t === 'lr' || t === 'left-to-right' || t === 'horizontal' || /\blr\b/.test(t)) return 'LR';
+    if (t === 'rl' || t === 'right-to-left' || /\brl\b/.test(t)) return 'RL';
+    if (t === 'bt' || t === 'bottom-to-top' || /\bbt\b/.test(t)) return 'BT';
+    if (t === 'td' || t === 'tb' || t === 'top-to-bottom' || t === 'vertical' || /\b(?:td|tb)\b/.test(t)) {
+      return 'TD';
+    }
+    return null;
+  };
+  return parseToken(layoutHint) ?? parseToken(direction) ?? fallback;
+}
+
+/**
+ * Vietnamese word-boundary smart wrapper (ZERO mid-word truncation).
+ */
 function wrapSvgPlainText(text: string, maxChars: number, maxLines: number): string[] {
   const cleaned = text.replace(/\s+/g, ' ').trim();
   if (!cleaned || maxChars <= 0 || maxLines <= 0) return [];
@@ -75,14 +120,18 @@ function wrapSvgPlainText(text: string, maxChars: number, maxLines: number): str
     return false;
   };
 
-  for (const token of tokens) {
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
     if (lines.length >= maxLines) {
       truncated = true;
       break;
     }
     if (token.length > maxChars) {
       if (current) {
-        if (!pushLine(current)) break;
+        if (!pushLine(current)) {
+          current = '';
+          break;
+        }
         current = '';
       }
       let offset = 0;
@@ -120,10 +169,60 @@ function wrapSvgPlainText(text: string, maxChars: number, maxLines: number): str
 
   if (truncated && lines.length > 0) {
     const lastIdx = lines.length - 1;
-    lines[lastIdx] = `${truncateText(lines[lastIdx], Math.max(1, maxChars - 1))}…`;
+    let last = lines[lastIdx].trim();
+    // Trim cleanly at word boundary before appending ellipsis (never cut mid-word!)
+    while (last.length >= maxChars && last.includes(' ')) {
+      last = last.slice(0, last.lastIndexOf(' ')).trim();
+    }
+    last = last.replace(/[,;:\-–]+$/, '').trim();
+    if (!last) {
+      last = truncateText(lines[lastIdx], Math.max(1, maxChars - 1));
+    }
+    lines[lastIdx] = `${last}…`;
   }
 
   return lines;
+}
+
+interface NodeStyleAccent {
+  fill: string;
+  stroke: string;
+  bar: string;
+}
+
+function classifyNodeAccent(label: string, isRoot: boolean): NodeStyleAccent {
+  const lower = label.toLowerCase();
+  // Alert Crimson: active-low / clear / falling edge / overflow / error / warning
+  if (
+    /\b(?:cl|clear|reset|sườn âm|mức thấp|tràn|overflow|lỗi|cảnh báo|warning|error)\b/i.test(lower) ||
+    lower.includes('sườn âm') ||
+    lower.includes('mức thấp') ||
+    lower.includes('tràn số')
+  ) {
+    return { fill: PALETTE.crimsonBg, stroke: PALETTE.crimson, bar: PALETTE.crimson };
+  }
+  // Signal Amber: clock / rising edge / preset / start / trigger highlight
+  if (
+    /\b(?:ck|clk|clock|pr|preset|start|bắt đầu|xung)\b/i.test(lower) ||
+    lower.includes('sườn dương') ||
+    lower.includes('đồng hồ')
+  ) {
+    return { fill: PALETTE.amberBg, stroke: PALETTE.amber, bar: PALETTE.amber };
+  }
+  // Feedback Teal: feedback / memory / state / sequential / synchronous
+  if (
+    /\b(?:feedback|memory|state|ff|flip-flop)\b/i.test(lower) ||
+    lower.includes('hồi tiếp') ||
+    lower.includes('có nhớ') ||
+    lower.includes('trạng thái') ||
+    lower.includes('đồng bộ')
+  ) {
+    return { fill: PALETTE.tealBg, stroke: PALETTE.teal, bar: PALETTE.teal };
+  }
+  if (isRoot) {
+    return { fill: PALETTE.surfaceStrong, stroke: PALETTE.primary, bar: PALETTE.amber };
+  }
+  return { fill: PALETTE.surface, stroke: PALETTE.border, bar: PALETTE.primary };
 }
 
 type DiagramType = 'flowchart' | 'timeline' | 'mindmap' | 'graph';
@@ -143,6 +242,7 @@ interface ProcessSpec {
     title?: unknown;
     steps?: StepItem[];
     direction?: 'LR' | 'TD' | 'RL' | 'BT';
+    layoutHint?: string;
   };
 }
 
@@ -162,6 +262,7 @@ interface FlowchartSpec {
     nodes?: Array<{ id?: string; label: unknown; shape?: string }>;
     edges?: Array<{ from: string; to: string; label?: unknown }>;
     steps?: StepItem[];
+    layoutHint?: string;
     direction?: 'LR' | 'TD' | 'RL' | 'BT';
   };
   mermaidExport?: {
@@ -313,7 +414,7 @@ export class MermaidGenerator extends BaseGenerator {
       Array.isArray(process.steps) && process.steps.length > 0
         ? process.steps
         : ['Step 1', 'Step 2', 'Step 3'];
-    const direction = process.direction || 'LR';
+    const direction = resolveDiagramDirection(process.layoutHint, process.direction, 'LR');
 
     const nodes = steps
       .map((step, i) => {
@@ -328,12 +429,13 @@ export class MermaidGenerator extends BaseGenerator {
   private flowchartToMermaid(spec: FlowchartSpec & DiagramSpec & ProcessSpec): string {
     const fc = spec.flowchart;
     if (fc) {
+      const dir = resolveDiagramDirection(fc.layoutHint, fc.direction, 'TD');
       if (Array.isArray(fc.nodes) && fc.nodes.length > 0) {
-        return this.renderNodesAndEdges(fc.nodes, fc.edges || [], fc.direction || 'TD');
+        return this.renderNodesAndEdges(fc.nodes, fc.edges || [], dir);
       }
       if (Array.isArray(fc.steps) && fc.steps.length > 0) {
         return this.processToMermaid({
-          process: { steps: fc.steps, direction: fc.direction || 'TD' },
+          process: { steps: fc.steps, direction: dir },
         });
       }
     }
@@ -358,7 +460,8 @@ export class MermaidGenerator extends BaseGenerator {
       return this.defaultFlowchart((spec as VisualSpec).description || 'Diagram');
     }
 
-    return this.renderNodesAndEdges(nodes, edges, diagram.direction || 'TD');
+    const dir = resolveDiagramDirection(diagram.layoutHint, diagram.direction, 'TD');
+    return this.renderNodesAndEdges(nodes, edges, dir);
   }
 
   private renderNodesAndEdges(
@@ -475,7 +578,8 @@ export class MermaidGenerator extends BaseGenerator {
         const title =
           this.extractStepText(fullSpec.process?.title, '').trim() ||
           (typeof spec.description === 'string' ? spec.description.trim() : '');
-        return this.renderProcessVectorSvg(steps, fullSpec.process?.direction || 'LR', title);
+        const dir = resolveDiagramDirection(fullSpec.process?.layoutHint, fullSpec.process?.direction, 'LR');
+        return this.renderProcessVectorSvg(steps, dir, title);
       }
       return null;
     }
@@ -497,11 +601,11 @@ export class MermaidGenerator extends BaseGenerator {
           'layoutHint' in graphObj && typeof graphObj.layoutHint === 'string'
             ? graphObj.layoutHint
             : '';
-        const direction = graphObj.direction || (resolvedKind === 'flowchart' ? 'TD' : 'TD');
+        const direction = resolveDiagramDirection(layoutHint, graphObj.direction, 'TD');
         const title =
           this.extractStepText(graphObj.title, '').trim() ||
           (typeof spec.description === 'string' ? spec.description.trim() : '');
-        return this.renderGraphVectorSvg(rawNodes, rawEdges, direction, layoutHint, title, resolvedKind);
+        return this.renderGraphVectorSvg(rawNodes, rawEdges, direction, title, resolvedKind);
       }
 
       const fcSteps = Array.isArray(fullSpec.flowchart?.steps) ? fullSpec.flowchart.steps : [];
@@ -509,7 +613,8 @@ export class MermaidGenerator extends BaseGenerator {
         const title =
           this.extractStepText(fullSpec.flowchart?.title, '').trim() ||
           (typeof spec.description === 'string' ? spec.description.trim() : '');
-        return this.renderProcessVectorSvg(fcSteps, fullSpec.flowchart?.direction || 'TD', title);
+        const dir = resolveDiagramDirection(fullSpec.flowchart?.layoutHint, fullSpec.flowchart?.direction, 'TD');
+        return this.renderProcessVectorSvg(fcSteps, dir, title);
       }
 
       const procSteps = Array.isArray(fullSpec.process?.steps) ? fullSpec.process.steps : [];
@@ -517,7 +622,8 @@ export class MermaidGenerator extends BaseGenerator {
         const title =
           this.extractStepText(fullSpec.process?.title, '').trim() ||
           (typeof spec.description === 'string' ? spec.description.trim() : '');
-        return this.renderProcessVectorSvg(procSteps, fullSpec.process?.direction || 'LR', title);
+        const dir = resolveDiagramDirection(fullSpec.process?.layoutHint, fullSpec.process?.direction, 'LR');
+        return this.renderProcessVectorSvg(procSteps, dir, title);
       }
 
       return null;
@@ -545,7 +651,9 @@ export class MermaidGenerator extends BaseGenerator {
           (typeof spec.description === 'string' && spec.description.trim()
             ? spec.description.trim()
             : 'Root');
-        const title = this.extractStepText(tree.title, '').trim();
+        const title =
+          this.extractStepText(tree.title, '').trim() ||
+          (typeof spec.description === 'string' ? spec.description.trim() : '');
         return this.renderTreeVectorSvg(effectiveRoot, children, title);
       }
       return null;
@@ -573,23 +681,64 @@ export class MermaidGenerator extends BaseGenerator {
     return out;
   }
 
-  private wrapVectorSvgFrame(headerTitle: string, badgeLabel: string, bodySvg: string): string {
-    const safeHeader = escapeXml(truncateText(headerTitle || badgeLabel, 68));
-    const safeBadge = escapeXml(truncateText(badgeLabel, 20));
+  private computeHeaderMetrics(headerTitle: string, badgeLabel: string): {
+    lines: string[];
+    headerH: number;
+    bodyTopY: number;
+  } {
+    const raw = (headerTitle || badgeLabel).replace(/\s+/g, ' ').trim();
+    const lines = wrapSvgPlainText(raw, 58, 3);
+    const lineCount = Math.max(1, lines.length);
+    const headerH = lineCount === 1 ? 44 : lineCount === 2 ? 60 : 76;
+    const bodyTopY = 8 + headerH + 12;
+    return { lines: lines.length > 0 ? lines : [badgeLabel], headerH, bodyTopY };
+  }
+
+  private wrapVectorSvgFrame(
+    headerTitle: string,
+    badgeLabel: string,
+    bodySvg: string,
+    precomputed?: { lines: string[]; headerH: number }
+  ): string {
+    const headerInfo = precomputed ?? this.computeHeaderMetrics(headerTitle, badgeLabel);
+    const { lines, headerH } = headerInfo;
+    const safeBadge = escapeXml(wrapSvgPlainText(badgeLabel, 18, 1)[0] || badgeLabel);
+
+    const fontSize = lines.length >= 3 ? 12 : lines.length === 2 ? 12.5 : 13.5;
+    const lineStep = Math.round(fontSize * 1.32);
+    const textCenterY = 8 + headerH / 2;
+    const firstLineY = textCenterY - ((lines.length - 1) * lineStep) / 2 + fontSize * 0.36;
+
+    const tspans = lines
+      .map(
+        (ln, i) =>
+          `<tspan x="24" ${i === 0 ? `y="${firstLineY.toFixed(1)}"` : `dy="${lineStep}"`}>${escapeXml(ln)}</tspan>`
+      )
+      .join('');
+
+    const badgeY = Math.round(8 + (headerH - 22) / 2);
+
     return `<?xml version="1.0" encoding="UTF-8"?>
 <svg width="800" height="450" viewBox="0 0 800 450" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 9 5 L 0 9 z" fill="#2E5266"/>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="${PALETTE.primary}"/>
+    </marker>
+    <marker id="arrow-feedback" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="${PALETTE.teal}"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="${PALETTE.amber}"/>
     </marker>
   </defs>
   <rect width="800" height="450" fill="#FFFFFF"/>
-  <rect x="8" y="8" width="784" height="434" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
-  <rect x="8" y="8" width="784" height="42" rx="10" fill="#2E5266"/>
-  <rect x="8" y="34" width="784" height="16" fill="#2E5266"/>
-  <text x="24" y="34" font-family="${SVG_FONT_FAMILY}" font-size="14" font-weight="bold" fill="#FFFFFF">${safeHeader}</text>
-  <rect x="694" y="17" width="84" height="22" rx="11" fill="#FFFFFF" fill-opacity="0.18"/>
-  <text x="736" y="32" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="10.5" font-weight="bold" fill="#FFFFFF">${safeBadge}</text>
+  <rect x="8" y="8" width="784" height="434" rx="10" fill="#FFFFFF" stroke="${PALETTE.borderMuted}" stroke-width="1.8"/>
+  <rect x="8" y="8" width="784" height="${headerH}" rx="10" fill="${PALETTE.primary}"/>
+  <rect x="8" y="${8 + headerH - 12}" width="784" height="12" fill="${PALETTE.primary}"/>
+  <rect x="8" y="${8 + headerH - 3}" width="784" height="3" fill="${PALETTE.amber}"/>
+  <text x="24" y="${firstLineY.toFixed(1)}" font-family="${SVG_FONT_FAMILY}" font-size="${fontSize}" font-weight="bold" fill="#FFFFFF">${tspans}</text>
+  <rect x="692" y="${badgeY}" width="86" height="22" rx="11" fill="#FFFFFF" fill-opacity="0.18" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1"/>
+  <text x="735" y="${badgeY + 15}" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="10.5" font-weight="bold" fill="#FFFFFF">${safeBadge}</text>
 ${bodySvg}
 </svg>`;
   }
@@ -602,23 +751,24 @@ ${bodySvg}
     fill: string,
     bold: boolean = false
   ): string {
+    if (lines.length === 0) return '';
     const lineHeight = Math.round(fontSize * 1.32);
     const totalHeight = lines.length * lineHeight;
-    const startY = cy - totalHeight / 2 + fontSize * 0.85;
+    const startY = cy - totalHeight / 2 + fontSize * 0.84;
     const weightAttr = bold ? ' font-weight="bold"' : '';
-    return lines
+    const tspans = lines
       .map(
         (line, i) =>
-          `  <text x="${cx.toFixed(1)}" y="${(startY + i * lineHeight).toFixed(1)}" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="${fontSize}"${weightAttr} fill="${fill}">${escapeXml(line)}</text>`
+          `<tspan x="${cx.toFixed(1)}" ${i === 0 ? `y="${startY.toFixed(1)}"` : `dy="${lineHeight}"`}>${escapeXml(line)}</tspan>`
       )
-      .join('\n');
+      .join('');
+    return `  <text x="${cx.toFixed(1)}" y="${startY.toFixed(1)}" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="${fontSize}"${weightAttr} fill="${fill}">${tspans}</text>`;
   }
 
   private renderGraphVectorSvg(
     rawNodes: Array<{ id?: string; label: unknown; shape?: string }>,
     rawEdges: Array<{ from: string; to: string; label?: unknown }>,
-    direction: string,
-    layoutHint: string,
+    direction: FlowDirection,
     title: string,
     kind: string
   ): string {
@@ -633,7 +783,14 @@ ${bodySvg}
       }
     });
 
-    const edges: Array<{ from: string; to: string; label: string }> = [];
+    interface GraphEdge {
+      from: string;
+      to: string;
+      label: string;
+      isBackEdge: boolean;
+    }
+
+    const edges: GraphEdge[] = [];
     for (const e of rawEdges) {
       if (!e || typeof e.from !== 'string' || typeof e.to !== 'string') continue;
       const from = e.from.trim();
@@ -647,7 +804,7 @@ ${bodySvg}
       }
       const label =
         e.label !== undefined && e.label !== null ? this.extractStepText(e.label, '').trim() : '';
-      edges.push({ from, to, label });
+      edges.push({ from, to, label, isBackEdge: from === to });
     }
 
     const nodes = [...nodeMap.values()];
@@ -655,32 +812,75 @@ ${bodySvg}
       return this.createFallbackSvg(kind, title);
     }
 
-    // Compute topological layers (bounded relaxation to stay safe on cyclic graphs)
-    const layerOf = new Map<string, number>();
-    const inDegree = new Map<string, number>();
+    // 1. Identify cycle back-edges via DFS so feedback loops NEVER corrupt topological layers
+    const adj = new Map<string, number[]>();
+    const inDeg = new Map<string, number>();
     for (const n of nodes) {
-      layerOf.set(n.id, 0);
-      inDegree.set(n.id, 0);
+      adj.set(n.id, []);
+      inDeg.set(n.id, 0);
     }
-    for (const e of edges) {
+    edges.forEach((e, idx) => {
+      adj.get(e.from)!.push(idx);
       if (e.from !== e.to) {
-        inDegree.set(e.to, (inDegree.get(e.to) ?? 0) + 1);
+        inDeg.set(e.to, (inDeg.get(e.to) ?? 0) + 1);
+      }
+    });
+
+    const state = new Map<string, 0 | 1 | 2>(); // 0=unvisited, 1=on-stack, 2=done
+    const dfs = (nodeId: string) => {
+      state.set(nodeId, 1);
+      for (const eIdx of adj.get(nodeId) ?? []) {
+        const edge = edges[eIdx];
+        const target = edge.to;
+        const st = state.get(target) ?? 0;
+        if (st === 1) {
+          edge.isBackEdge = true;
+        } else if (st === 0) {
+          dfs(target);
+        }
+      }
+      state.set(nodeId, 2);
+    };
+
+    // Start DFS from roots (in-degree 0) first in declaration order, then remaining nodes
+    const sortedStarts = [...nodes].sort((a, b) => {
+      const da = (inDeg.get(a.id) ?? 0) === 0 ? 0 : 1;
+      const db = (inDeg.get(b.id) ?? 0) === 0 ? 0 : 1;
+      return da !== db ? da - db : a.order - b.order;
+    });
+    for (const n of sortedStarts) {
+      if ((state.get(n.id) ?? 0) === 0) {
+        dfs(n.id);
       }
     }
 
-    const maxRelax = Math.min(nodes.length, 12);
+    // 2. Compute clean DAG topological layers ignoring back-edges
+    const layerOf = new Map<string, number>();
+    for (const n of nodes) {
+      layerOf.set(n.id, 0);
+    }
+    const forwardEdges = edges.filter((e) => !e.isBackEdge && e.from !== e.to);
+    const maxRelax = Math.min(nodes.length, 16);
     for (let iter = 0; iter < maxRelax; iter++) {
       let changed = false;
-      for (const e of edges) {
-        if (e.from === e.to) continue;
+      for (const e of forwardEdges) {
         const fromLayer = layerOf.get(e.from) ?? 0;
         const toLayer = layerOf.get(e.to) ?? 0;
-        if (toLayer < fromLayer + 1 && fromLayer + 1 < maxRelax) {
+        if (toLayer < fromLayer + 1) {
           layerOf.set(e.to, fromLayer + 1);
           changed = true;
         }
       }
       if (!changed) break;
+    }
+
+    // Mark any edge going backwards/same-layer against topological order as feedback
+    for (const e of edges) {
+      const fl = layerOf.get(e.from) ?? 0;
+      const tl = layerOf.get(e.to) ?? 0;
+      if (tl <= fl) {
+        e.isBackEdge = true;
+      }
     }
 
     // Group nodes by layer
@@ -694,20 +894,22 @@ ${bodySvg}
       grp.sort((a, b) => a.order - b.order);
     }
 
-    const dirUpper = String(direction || 'TD').toUpperCase();
-    const isHorizontal =
-      dirUpper === 'LR' ||
-      dirUpper === 'RL' ||
-      /lr|rl|left-to-right|horizontal/i.test(layoutHint);
-    if (dirUpper === 'RL' || dirUpper === 'BT') {
+    const isHorizontal = direction === 'LR' || direction === 'RL';
+    if (direction === 'RL' || direction === 'BT') {
       layers.reverse();
     }
 
-    // Bounding area inside frame
+    const badge = kind === 'flowchart' ? 'FLOWCHART' : 'DIAGRAM';
+    const headerInfo = this.computeHeaderMetrics(title || badge, badge);
+    const hasFeedback = edges.some((e) => e.isBackEdge);
+
+    // Bounding area inside frame, reserving collision-free corridor for curved feedback arcs
     const areaX = 24;
-    const areaY = 64;
-    const areaW = 752;
-    const areaH = 366;
+    const areaY = headerInfo.bodyTopY;
+    const areaW = isHorizontal ? 752 : hasFeedback ? 632 : 752;
+    const areaH = isHorizontal
+      ? Math.max(180, 434 - areaY - (hasFeedback ? 84 : 8))
+      : Math.max(200, 434 - areaY - 8);
     const numLayers = layers.length;
 
     interface BoxPos {
@@ -721,22 +923,23 @@ ${bodySvg}
       cx: number;
       cy: number;
       layer: number;
+      order: number;
     }
 
     const posMap = new Map<string, BoxPos>();
 
     if (isHorizontal) {
-      const gapX = numLayers > 1 ? Math.min(62, Math.max(36, 150 / numLayers)) : 0;
+      const gapX = numLayers > 1 ? Math.min(58, Math.max(24, 140 / numLayers)) : 0;
       const cellW = (areaW - gapX * (numLayers - 1)) / numLayers;
-      const nodeW = Math.min(220, Math.max(110, cellW));
+      const nodeW = Math.min(220, Math.max(106, cellW));
       const totalSpanW = nodeW * numLayers + gapX * (numLayers - 1);
       const startX = areaX + (areaW - totalSpanW) / 2;
 
       layers.forEach((grp, lIdx) => {
         const count = grp.length;
-        const gapY = count > 1 ? Math.min(28, Math.max(12, 80 / count)) : 0;
+        const gapY = count > 1 ? Math.min(24, Math.max(10, 68 / count)) : 0;
         const maxH = (areaH - gapY * (count - 1)) / count;
-        const nodeH = Math.min(92, Math.max(48, maxH));
+        const nodeH = Math.min(88, Math.max(46, maxH));
         const totalSpanH = nodeH * count + gapY * (count - 1);
         const startY = areaY + (areaH - totalSpanH) / 2;
         const x = startX + lIdx * (nodeW + gapX);
@@ -754,21 +957,22 @@ ${bodySvg}
             cx: x + nodeW / 2,
             cy: y + nodeH / 2,
             layer: lIdx,
+            order: node.order,
           });
         });
       });
     } else {
-      const gapY = numLayers > 1 ? Math.min(30, Math.max(16, 100 / numLayers)) : 0;
+      const gapY = numLayers > 1 ? Math.min(30, Math.max(16, 96 / numLayers)) : 0;
       const maxH = (areaH - gapY * (numLayers - 1)) / numLayers;
-      const nodeH = Math.min(72, Math.max(40, maxH));
+      const nodeH = Math.min(72, Math.max(42, maxH));
       const totalSpanH = nodeH * numLayers + gapY * (numLayers - 1);
       const startY = areaY + (areaH - totalSpanH) / 2;
 
       layers.forEach((grp, lIdx) => {
         const count = grp.length;
-        const gapX = count > 1 ? Math.min(36, Math.max(16, 90 / count)) : 0;
+        const gapX = count > 1 ? Math.min(34, Math.max(16, 86 / count)) : 0;
         const maxW = (areaW - gapX * (count - 1)) / count;
-        const nodeW = Math.min(340, Math.max(140, maxW));
+        const nodeW = Math.min(320, Math.max(132, maxW));
         const totalSpanW = nodeW * count + gapX * (count - 1);
         const startX = areaX + (areaW - totalSpanW) / 2;
         const y = startY + lIdx * (nodeH + gapY);
@@ -786,19 +990,84 @@ ${bodySvg}
             cx: x + nodeW / 2,
             cy: y + nodeH / 2,
             layer: lIdx,
+            order: node.order,
           });
         });
       });
     }
 
     const parts: string[] = [];
+    const maxNodeBottom = Math.max(...[...posMap.values()].map((p) => p.y + p.h), areaY + 80);
+    const maxNodeRight = Math.max(...[...posMap.values()].map((p) => p.x + p.w), areaX + 200);
+    let feedbackIdx = 0;
 
-    // 1. Edges & edge labels
+    // 3. Draw forward edges first, then non-colliding curved feedback edges in Feedback Teal (#0F766E)
     for (const edge of edges) {
       const src = posMap.get(edge.from);
       const dst = posMap.get(edge.to);
-      if (!src || !dst || src.id === dst.id) continue;
+      if (!src || !dst) continue;
 
+      if (edge.isBackEdge || src.id === dst.id) {
+        const fbOrder = feedbackIdx++;
+        if (isHorizontal) {
+          // Smooth curved cubic Bezier feedback arc below all node boxes
+          const sx = src.id === dst.id ? src.cx + Math.min(26, src.w * 0.25) : src.cx;
+          const dx = src.id === dst.id ? dst.cx - Math.min(26, dst.w * 0.25) : dst.cx;
+          const sy = src.y + src.h;
+          const dy = dst.y + dst.h + 4;
+          const ctrlY = Math.min(416, Math.max(maxNodeBottom + 48, sy + 52) + fbOrder * 26);
+
+          parts.push(
+            `  <path class="feedback-edge" d="M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${sx.toFixed(1)} ${ctrlY.toFixed(1)}, ${dx.toFixed(1)} ${ctrlY.toFixed(1)}, ${dx.toFixed(1)} ${dy.toFixed(1)}" fill="none" stroke="${PALETTE.teal}" stroke-width="2.5" marker-end="url(#arrow-feedback)"/>`
+          );
+
+          if (edge.label) {
+            const labelLines = wrapSvgPlainText(edge.label, 28, 1);
+            const pillText = labelLines[0] || edge.label;
+            const pillW = Math.min(210, Math.max(66, pillText.length * 7.2 + 22));
+            const pillH = 22;
+            const midX = (sx + dx) / 2;
+            const curveMidY = 0.25 * ((sy + dy) / 2) + 0.75 * ctrlY;
+            const pillCy = Math.min(426, curveMidY + 16);
+            parts.push(
+              `  <rect x="${(midX - pillW / 2).toFixed(1)}" y="${(pillCy - pillH / 2).toFixed(1)}" width="${pillW.toFixed(1)}" height="${pillH}" rx="11" fill="${PALETTE.tealBg}" stroke="${PALETTE.teal}" stroke-width="1.6"/>`
+            );
+            parts.push(
+              `  <text x="${midX.toFixed(1)}" y="${(pillCy + 4).toFixed(1)}" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="11" font-weight="bold" fill="${PALETTE.teal}">${escapeXml(pillText)}</text>`
+            );
+          }
+        } else {
+          // Smooth curved cubic Bezier feedback arc along right corridor for TD/BT graphs
+          const sx = src.x + src.w;
+          const sy = src.id === dst.id ? src.cy + 12 : src.cy;
+          const dx = dst.x + dst.w + 4;
+          const dy = src.id === dst.id ? dst.cy - 12 : dst.cy;
+          const ctrlX = Math.min(770, Math.max(maxNodeRight + 56, sx + 58) + fbOrder * 28);
+
+          parts.push(
+            `  <path class="feedback-edge" d="M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${ctrlX.toFixed(1)} ${sy.toFixed(1)}, ${ctrlX.toFixed(1)} ${dy.toFixed(1)}, ${dx.toFixed(1)} ${dy.toFixed(1)}" fill="none" stroke="${PALETTE.teal}" stroke-width="2.5" marker-end="url(#arrow-feedback)"/>`
+          );
+
+          if (edge.label) {
+            const labelLines = wrapSvgPlainText(edge.label, 16, 1);
+            const pillText = labelLines[0] || edge.label;
+            const pillW = Math.min(130, Math.max(58, pillText.length * 6.8 + 18));
+            const pillH = 21;
+            const curveMidX = 0.25 * ((sx + dx) / 2) + 0.75 * ctrlX;
+            const pillCx = Math.min(782 - pillW / 2, curveMidX);
+            const midY = (sy + dy) / 2;
+            parts.push(
+              `  <rect x="${(pillCx - pillW / 2).toFixed(1)}" y="${(midY - pillH / 2).toFixed(1)}" width="${pillW.toFixed(1)}" height="${pillH}" rx="10.5" fill="${PALETTE.tealBg}" stroke="${PALETTE.teal}" stroke-width="1.6"/>`
+            );
+            parts.push(
+              `  <text x="${pillCx.toFixed(1)}" y="${(midY + 4).toFixed(1)}" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="10.5" font-weight="bold" fill="${PALETTE.teal}">${escapeXml(pillText)}</text>`
+            );
+          }
+        }
+        continue;
+      }
+
+      // Standard forward edge
       let x1: number;
       let y1: number;
       let x2: number;
@@ -808,12 +1077,12 @@ ${bodySvg}
         if (src.cx <= dst.cx) {
           x1 = src.x + src.w;
           y1 = src.cy;
-          x2 = dst.x - 3;
+          x2 = dst.x - 4;
           y2 = dst.cy;
         } else {
           x1 = src.x;
           y1 = src.cy;
-          x2 = dst.x + dst.w + 3;
+          x2 = dst.x + dst.w + 4;
           y2 = dst.cy;
         }
       } else {
@@ -821,12 +1090,12 @@ ${bodySvg}
           x1 = src.cx;
           y1 = src.y + src.h;
           x2 = dst.cx;
-          y2 = dst.y - 3;
+          y2 = dst.y - 4;
         } else {
           x1 = src.cx;
           y1 = src.y;
           x2 = dst.cx;
-          y2 = dst.y + dst.h + 3;
+          y2 = dst.y + dst.h + 4;
         }
       }
 
@@ -836,103 +1105,101 @@ ${bodySvg}
 
       if (isStraight) {
         parts.push(
-          `  <line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#2E5266" stroke-width="1.8" marker-end="url(#arrow)"/>`
+          `  <line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${PALETTE.primary}" stroke-width="2.2" marker-end="url(#arrow)"/>`
         );
       } else if (isHorizontal) {
         parts.push(
-          `  <path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${midX.toFixed(1)} ${y1.toFixed(1)}, ${midX.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="#2E5266" stroke-width="1.8" marker-end="url(#arrow)"/>`
+          `  <path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${midX.toFixed(1)} ${y1.toFixed(1)}, ${midX.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${PALETTE.primary}" stroke-width="2.2" marker-end="url(#arrow)"/>`
         );
       } else {
         parts.push(
-          `  <path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${midY.toFixed(1)}, ${x2.toFixed(1)} ${midY.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="#2E5266" stroke-width="1.8" marker-end="url(#arrow)"/>`
+          `  <path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${midY.toFixed(1)}, ${x2.toFixed(1)} ${midY.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${PALETTE.primary}" stroke-width="2.2" marker-end="url(#arrow)"/>`
         );
       }
 
       if (edge.label) {
-        const shortLabel = truncateText(edge.label, 22);
-        const pillW = Math.min(130, Math.max(38, shortLabel.length * 6.8 + 14));
-        const pillH = 19;
+        const shortLabel = wrapSvgPlainText(edge.label, 24, 1)[0] || edge.label;
+        const pillW = Math.min(160, Math.max(44, shortLabel.length * 6.8 + 16));
+        const pillH = 20;
         parts.push(
-          `  <rect x="${(midX - pillW / 2).toFixed(1)}" y="${(midY - pillH / 2).toFixed(1)}" width="${pillW.toFixed(1)}" height="${pillH}" rx="9" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1"/>`
+          `  <rect x="${(midX - pillW / 2).toFixed(1)}" y="${(midY - pillH / 2).toFixed(1)}" width="${pillW.toFixed(1)}" height="${pillH}" rx="10" fill="#FFFFFF" stroke="${PALETTE.borderMuted}" stroke-width="1.3"/>`
         );
         parts.push(
-          `  <text x="${midX.toFixed(1)}" y="${(midY + 4).toFixed(1)}" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="10.5" font-weight="bold" fill="#2E5266">${escapeXml(shortLabel)}</text>`
+          `  <text x="${midX.toFixed(1)}" y="${(midY + 4).toFixed(1)}" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="10.5" font-weight="bold" fill="${PALETTE.primary}">${escapeXml(shortLabel)}</text>`
         );
       }
     }
 
-    // 2. Nodes
+    // 4. Nodes with projector-safe borders & semantic accents
     for (const pos of posMap.values()) {
-      const fontSize = pos.h <= 48 ? 11 : pos.h <= 62 ? 11.5 : 12.5;
-      const charsPerLine = Math.max(12, Math.floor((pos.w - 22) / (fontSize * 0.6)));
+      const fontSize = pos.h <= 48 ? 11.5 : pos.h <= 64 ? 12 : 13;
+      const charsPerLine = Math.max(10, Math.floor((pos.w - 22) / (fontSize * 0.57)));
       const maxLines = pos.h <= 50 ? 2 : 3;
       const lines = wrapSvgPlainText(pos.label, charsPerLine, maxLines);
+      const isRoot = pos.layer === 0;
+      const accent = classifyNodeAccent(pos.label, isRoot);
 
       if (pos.shape === 'diamond') {
-        const hw = Math.min(pos.w * 0.48, 120);
+        const hw = Math.min(pos.w * 0.48, 124);
         const hh = pos.h * 0.52;
         const pts = `${pos.cx.toFixed(1)},${(pos.cy - hh).toFixed(1)} ${(pos.cx + hw).toFixed(1)},${pos.cy.toFixed(1)} ${pos.cx.toFixed(1)},${(pos.cy + hh).toFixed(1)} ${(pos.cx - hw).toFixed(1)},${pos.cy.toFixed(1)}`;
-        parts.push(`  <polygon points="${pts}" fill="#EDF4F8" stroke="#2E5266" stroke-width="2"/>`);
-        parts.push(this.renderCenteredTextLines(lines, pos.cx, pos.cy, fontSize, '#1E293B', true));
+        parts.push(`  <polygon points="${pts}" fill="${PALETTE.amberBg}" stroke="${PALETTE.amber}" stroke-width="2"/>`);
+        parts.push(this.renderCenteredTextLines(lines, pos.cx, pos.cy, fontSize, PALETTE.text, true));
       } else if (pos.shape === 'circle') {
         const rx = Math.min(pos.w * 0.45, 95);
         const ry = pos.h * 0.48;
         parts.push(
-          `  <ellipse cx="${pos.cx.toFixed(1)}" cy="${pos.cy.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="#EDF4F8" stroke="#2E5266" stroke-width="2"/>`
+          `  <ellipse cx="${pos.cx.toFixed(1)}" cy="${pos.cy.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="${accent.fill}" stroke="${accent.stroke}" stroke-width="2"/>`
         );
-        parts.push(this.renderCenteredTextLines(lines, pos.cx, pos.cy, fontSize, '#1E293B', true));
+        parts.push(this.renderCenteredTextLines(lines, pos.cx, pos.cy, fontSize, PALETTE.text, true));
       } else {
-        const isRoot = pos.layer === 0;
-        const fill = isRoot ? '#EDF4F8' : '#F8FAFC';
         parts.push(
-          `  <rect x="${pos.x.toFixed(1)}" y="${pos.y.toFixed(1)}" width="${pos.w.toFixed(1)}" height="${pos.h.toFixed(1)}" rx="8" fill="${fill}" stroke="#2E5266" stroke-width="1.8"/>`
+          `  <rect x="${pos.x.toFixed(1)}" y="${pos.y.toFixed(1)}" width="${pos.w.toFixed(1)}" height="${pos.h.toFixed(1)}" rx="8" fill="${accent.fill}" stroke="${accent.stroke}" stroke-width="2"/>`
         );
         parts.push(
-          `  <rect x="${pos.x.toFixed(1)}" y="${pos.y.toFixed(1)}" width="5" height="${pos.h.toFixed(1)}" rx="2.5" fill="#2E5266"/>`
+          `  <rect x="${pos.x.toFixed(1)}" y="${pos.y.toFixed(1)}" width="6" height="${pos.h.toFixed(1)}" rx="3" fill="${accent.bar}"/>`
         );
-        parts.push(this.renderCenteredTextLines(lines, pos.cx + 2, pos.cy, fontSize, '#1E293B', isRoot));
+        parts.push(this.renderCenteredTextLines(lines, pos.cx + 3, pos.cy, fontSize, PALETTE.text, isRoot || pos.label.length <= 16));
       }
     }
 
-    const badge = kind === 'flowchart' ? 'FLOWCHART' : 'DIAGRAM';
-    return this.wrapVectorSvgFrame(title || badge, badge, parts.join('\n'));
+    return this.wrapVectorSvgFrame(title || badge, badge, parts.join('\n'), headerInfo);
   }
 
-  private renderProcessVectorSvg(steps: StepItem[], direction: string, title: string): string {
+  private renderProcessVectorSvg(steps: StepItem[], direction: FlowDirection, title: string): string {
     const cleanSteps = steps
       .map((s, idx) => this.extractStepText(s, `Bước ${idx + 1}`).trim() || `Bước ${idx + 1}`);
     const total = cleanSteps.length;
     const maxVisible = 12;
     const visibleSteps = cleanSteps.slice(0, maxVisible);
-    const dirUpper = String(direction || 'LR').toUpperCase();
+    const headerInfo = this.computeHeaderMetrics(title || 'QUY TRÌNH XỬ LÝ', 'PROCESS');
     const parts: string[] = [];
+    const stepAccents = [PALETTE.amber, PALETTE.primary, PALETTE.teal, PALETTE.primary];
 
-    if (visibleSteps.length <= 5 && dirUpper !== 'TD' && dirUpper !== 'BT') {
-      // Single horizontal row of step cards with numbered badges & arrows
+    if (visibleSteps.length <= 5 && direction !== 'TD' && direction !== 'BT') {
       const count = visibleSteps.length;
       const areaX = 24;
       const areaW = 752;
       const arrowGap = 28;
       const cardW = (areaW - arrowGap * (count - 1)) / count;
-      const cardH = 210;
-      const cardY = 148;
+      const cardY = Math.max(headerInfo.bodyTopY + 46, 138);
+      const cardH = Math.min(220, 424 - cardY);
       const fontSize = count >= 5 ? 11.5 : 12.5;
-      const charsPerLine = Math.max(12, Math.floor((cardW - 20) / (fontSize * 0.6)));
+      const charsPerLine = Math.max(12, Math.floor((cardW - 20) / (fontSize * 0.58)));
 
       visibleSteps.forEach((stepText, idx) => {
         const x = areaX + idx * (cardW + arrowGap);
         const cx = x + cardW / 2;
+        const barColor = stepAccents[idx % stepAccents.length];
 
-        // Card container
         parts.push(
-          `  <rect x="${x.toFixed(1)}" y="${cardY}" width="${cardW.toFixed(1)}" height="${cardH}" rx="10" fill="#F8FAFC" stroke="#2E5266" stroke-width="1.8"/>`
+          `  <rect x="${x.toFixed(1)}" y="${cardY}" width="${cardW.toFixed(1)}" height="${cardH}" rx="10" fill="${PALETTE.surface}" stroke="${PALETTE.border}" stroke-width="2"/>`
         );
         parts.push(
-          `  <rect x="${x.toFixed(1)}" y="${cardY}" width="${cardW.toFixed(1)}" height="8" rx="4" fill="#2E5266"/>`
+          `  <rect x="${x.toFixed(1)}" y="${cardY}" width="${cardW.toFixed(1)}" height="8" rx="4" fill="${barColor}"/>`
         );
-        // Step circle badge
         parts.push(
-          `  <circle cx="${cx.toFixed(1)}" cy="${cardY}" r="18" fill="#2E5266" stroke="#FFFFFF" stroke-width="3"/>`
+          `  <circle cx="${cx.toFixed(1)}" cy="${cardY}" r="18" fill="${barColor}" stroke="#FFFFFF" stroke-width="3"/>`
         );
         parts.push(
           `  <text x="${cx.toFixed(1)}" y="${cardY + 5}" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="13" font-weight="bold" fill="#FFFFFF">${idx + 1}</text>`
@@ -940,39 +1207,38 @@ ${bodySvg}
 
         const lines = wrapSvgPlainText(stepText, charsPerLine, 6);
         parts.push(
-          this.renderCenteredTextLines(lines, cx, cardY + cardH / 2 + 10, fontSize, '#1E293B', false)
+          this.renderCenteredTextLines(lines, cx, cardY + cardH / 2 + 10, fontSize, PALETTE.text, false)
         );
 
-        // Arrow to next card
         if (idx < count - 1) {
           const ax1 = x + cardW + 3;
           const ax2 = x + cardW + arrowGap - 5;
           const ay = cardY + cardH / 2;
           parts.push(
-            `  <line x1="${ax1.toFixed(1)}" y1="${ay}" x2="${ax2.toFixed(1)}" y2="${ay}" stroke="#2E5266" stroke-width="2.2" marker-end="url(#arrow)"/>`
+            `  <line x1="${ax1.toFixed(1)}" y1="${ay}" x2="${ax2.toFixed(1)}" y2="${ay}" stroke="${PALETTE.primary}" stroke-width="2.2" marker-end="url(#arrow)"/>`
           );
         }
       });
     } else if (visibleSteps.length <= 5) {
-      // Vertical stack for TD direction
       const count = visibleSteps.length;
-      const areaY = 66;
-      const areaH = 362;
-      const gapY = 18;
-      const cardH = Math.min(68, (areaH - gapY * (count - 1)) / count);
+      const areaY = headerInfo.bodyTopY + 4;
+      const areaH = 432 - areaY;
+      const gapY = 16;
+      const cardH = Math.min(66, (areaH - gapY * (count - 1)) / count);
       const totalH = cardH * count + gapY * (count - 1);
       const startY = areaY + (areaH - totalH) / 2;
-      const cardW = 620;
+      const cardW = 640;
       const cardX = (800 - cardW) / 2;
 
       visibleSteps.forEach((stepText, idx) => {
         const y = startY + idx * (cardH + gapY);
         const cy = y + cardH / 2;
+        const barColor = stepAccents[idx % stepAccents.length];
         parts.push(
-          `  <rect x="${cardX}" y="${y.toFixed(1)}" width="${cardW}" height="${cardH.toFixed(1)}" rx="8" fill="#F8FAFC" stroke="#2E5266" stroke-width="1.8"/>`
+          `  <rect x="${cardX}" y="${y.toFixed(1)}" width="${cardW}" height="${cardH.toFixed(1)}" rx="8" fill="${PALETTE.surface}" stroke="${PALETTE.border}" stroke-width="1.8"/>`
         );
         parts.push(
-          `  <circle cx="${cardX + 28}" cy="${cy.toFixed(1)}" r="14" fill="#2E5266"/>`
+          `  <circle cx="${cardX + 28}" cy="${cy.toFixed(1)}" r="14" fill="${barColor}"/>`
         );
         parts.push(
           `  <text x="${cardX + 28}" y="${(cy + 4.5).toFixed(1)}" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="12" font-weight="bold" fill="#FFFFFF">${idx + 1}</text>`
@@ -980,27 +1246,30 @@ ${bodySvg}
         const lines = wrapSvgPlainText(stepText, 64, 2);
         const lineHeight = 16;
         const textStartY = cy - ((lines.length - 1) * lineHeight) / 2 + 4;
-        lines.forEach((line, lIdx) => {
-          parts.push(
-            `  <text x="${cardX + 54}" y="${(textStartY + lIdx * lineHeight).toFixed(1)}" font-family="${SVG_FONT_FAMILY}" font-size="12.5" fill="#1E293B">${escapeXml(line)}</text>`
-          );
-        });
+        const tspans = lines
+          .map(
+            (line, lIdx) =>
+              `<tspan x="${cardX + 54}" ${lIdx === 0 ? `y="${textStartY.toFixed(1)}"` : `dy="${lineHeight}"`}>${escapeXml(line)}</tspan>`
+          )
+          .join('');
+        parts.push(
+          `  <text x="${cardX + 54}" y="${textStartY.toFixed(1)}" font-family="${SVG_FONT_FAMILY}" font-size="12.5" fill="${PALETTE.text}">${tspans}</text>`
+        );
         if (idx < count - 1) {
           parts.push(
-            `  <line x1="400" y1="${(y + cardH + 2).toFixed(1)}" x2="400" y2="${(y + cardH + gapY - 4).toFixed(1)}" stroke="#2E5266" stroke-width="2" marker-end="url(#arrow)"/>`
+            `  <line x1="400" y1="${(y + cardH + 2).toFixed(1)}" x2="400" y2="${(y + cardH + gapY - 4).toFixed(1)}" stroke="${PALETTE.primary}" stroke-width="2" marker-end="url(#arrow)"/>`
           );
         }
       });
     } else {
-      // Multi-row grid (up to 4 cards per row)
       const cols = Math.min(4, Math.ceil(Math.sqrt(visibleSteps.length * 1.4)));
       const rows = Math.ceil(visibleSteps.length / cols);
       const areaX = 24;
-      const areaY = 66;
+      const areaY = headerInfo.bodyTopY + 4;
       const areaW = 752;
-      const areaH = total > maxVisible ? 334 : 362;
-      const gapX = 22;
-      const gapY = 20;
+      const areaH = (total > maxVisible ? 408 : 430) - areaY;
+      const gapX = 20;
+      const gapY = 18;
       const cardW = (areaW - gapX * (cols - 1)) / cols;
       const cardH = Math.min(108, (areaH - gapY * (rows - 1)) / rows);
 
@@ -1012,32 +1281,32 @@ ${bodySvg}
         const cx = x + cardW / 2;
 
         parts.push(
-          `  <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${cardW.toFixed(1)}" height="${cardH.toFixed(1)}" rx="8" fill="#F8FAFC" stroke="#2E5266" stroke-width="1.6"/>`
+          `  <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${cardW.toFixed(1)}" height="${cardH.toFixed(1)}" rx="8" fill="${PALETTE.surface}" stroke="${PALETTE.border}" stroke-width="1.8"/>`
         );
         parts.push(
-          `  <circle cx="${(x + 18).toFixed(1)}" cy="${(y + 18).toFixed(1)}" r="11" fill="#2E5266"/>`
+          `  <circle cx="${(x + 18).toFixed(1)}" cy="${(y + 18).toFixed(1)}" r="11" fill="${stepAccents[idx % stepAccents.length]}"/>`
         );
         parts.push(
           `  <text x="${(x + 18).toFixed(1)}" y="${(y + 22).toFixed(1)}" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="10.5" font-weight="bold" fill="#FFFFFF">${idx + 1}</text>`
         );
         const lines = wrapSvgPlainText(stepText, Math.max(12, Math.floor((cardW - 22) / 7)), 3);
-        parts.push(this.renderCenteredTextLines(lines, cx, y + cardH / 2 + 8, 11, '#1E293B', false));
+        parts.push(this.renderCenteredTextLines(lines, cx, y + cardH / 2 + 8, 11, PALETTE.text, false));
 
         if (c < cols - 1 && idx < visibleSteps.length - 1) {
           parts.push(
-            `  <line x1="${(x + cardW + 2).toFixed(1)}" y1="${(y + cardH / 2).toFixed(1)}" x2="${(x + cardW + gapX - 4).toFixed(1)}" y2="${(y + cardH / 2).toFixed(1)}" stroke="#2E5266" stroke-width="1.8" marker-end="url(#arrow)"/>`
+            `  <line x1="${(x + cardW + 2).toFixed(1)}" y1="${(y + cardH / 2).toFixed(1)}" x2="${(x + cardW + gapX - 4).toFixed(1)}" y2="${(y + cardH / 2).toFixed(1)}" stroke="${PALETTE.primary}" stroke-width="2" marker-end="url(#arrow)"/>`
           );
         }
       });
 
       if (total > maxVisible) {
         parts.push(
-          `  <text x="400" y="428" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="12" font-weight="bold" fill="#4A6572">+ ${total - maxVisible} bước tiếp theo (tổng ${total} bước)</text>`
+          `  <text x="400" y="428" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="12" font-weight="bold" fill="${PALETTE.muted}">+ ${total - maxVisible} bước tiếp theo (tổng ${total} bước)</text>`
         );
       }
     }
 
-    return this.wrapVectorSvgFrame(title || 'QUY TRÌNH XỬ LÝ', 'PROCESS', parts.join('\n'));
+    return this.wrapVectorSvgFrame(title || 'QUY TRÌNH XỬ LÝ', 'PROCESS', parts.join('\n'), headerInfo);
   }
 
   private renderTimelineVectorSvg(
@@ -1052,68 +1321,69 @@ ${bodySvg}
       return { period, items };
     });
 
+    const headerInfo = this.computeHeaderMetrics(title || 'TIẾN TRÌNH THỜI GIAN', 'TIMELINE');
     const count = cleanEvents.length;
     const areaX = 26;
     const areaW = 748;
     const gapX = 14;
     const colW = (areaW - gapX * (count - 1)) / count;
-    const spineY = 128;
-    const cardY = 162;
-    const cardH = 258;
+    const pillY = headerInfo.bodyTopY + 4;
+    const spineY = pillY + 52;
+    const cardY = spineY + 32;
+    const cardH = Math.max(160, 424 - cardY);
     const parts: string[] = [];
 
-    // Horizontal timeline spine
     const firstCx = areaX + colW / 2;
     const lastCx = areaX + (count - 1) * (colW + gapX) + colW / 2;
     if (count > 1) {
       parts.push(
-        `  <line x1="${firstCx.toFixed(1)}" y1="${spineY}" x2="${lastCx.toFixed(1)}" y2="${spineY}" stroke="#2E5266" stroke-width="3.5" stroke-linecap="round"/>`
+        `  <line x1="${firstCx.toFixed(1)}" y1="${spineY}" x2="${lastCx.toFixed(1)}" y2="${spineY}" stroke="${PALETTE.primary}" stroke-width="3.5" stroke-linecap="round"/>`
       );
     }
 
     const fontSize = count >= 5 ? 10.5 : 12;
-    const charsPerLine = Math.max(12, Math.floor((colW - 22) / (fontSize * 0.6)));
+    const charsPerLine = Math.max(12, Math.floor((colW - 22) / (fontSize * 0.58)));
+    const milestoneColors = [PALETTE.amber, PALETTE.primary, PALETTE.teal, PALETTE.primary];
 
     cleanEvents.forEach((ev, idx) => {
       const x = areaX + idx * (colW + gapX);
       const cx = x + colW / 2;
+      const accentColor = milestoneColors[idx % milestoneColors.length];
 
-      // Period pill badge above spine
-      const pillW = Math.min(colW - 4, 150);
+      const periodText = wrapSvgPlainText(ev.period, 22, 1)[0] || ev.period;
+      const pillW = Math.min(colW - 4, Math.max(110, periodText.length * 7.2 + 24));
       parts.push(
-        `  <rect x="${(cx - pillW / 2).toFixed(1)}" y="74" width="${pillW.toFixed(1)}" height="30" rx="15" fill="#2E5266"/>`
+        `  <rect x="${(cx - pillW / 2).toFixed(1)}" y="${pillY}" width="${pillW.toFixed(1)}" height="30" rx="15" fill="${accentColor}"/>`
       );
       parts.push(
-        `  <text x="${cx.toFixed(1)}" y="93" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="11.5" font-weight="bold" fill="#FFFFFF">${escapeXml(truncateText(ev.period, 20))}</text>`
-      );
-
-      // Vertical connector + milestone circle on spine
-      parts.push(
-        `  <line x1="${cx.toFixed(1)}" y1="104" x2="${cx.toFixed(1)}" y2="${cardY}" stroke="#2E5266" stroke-width="2"/>`
-      );
-      parts.push(
-        `  <circle cx="${cx.toFixed(1)}" cy="${spineY}" r="8" fill="#FFFFFF" stroke="#2E5266" stroke-width="3.5"/>`
+        `  <text x="${cx.toFixed(1)}" y="${pillY + 19}" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="11.5" font-weight="bold" fill="#FFFFFF">${escapeXml(periodText)}</text>`
       );
 
-      // Detail card below spine
       parts.push(
-        `  <rect x="${x.toFixed(1)}" y="${cardY}" width="${colW.toFixed(1)}" height="${cardH}" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>`
+        `  <line x1="${cx.toFixed(1)}" y1="${pillY + 30}" x2="${cx.toFixed(1)}" y2="${cardY}" stroke="${PALETTE.border}" stroke-width="2"/>`
       );
       parts.push(
-        `  <rect x="${x.toFixed(1)}" y="${cardY}" width="${colW.toFixed(1)}" height="5" rx="2.5" fill="#2E5266"/>`
+        `  <circle cx="${cx.toFixed(1)}" cy="${spineY}" r="8" fill="#FFFFFF" stroke="${accentColor}" stroke-width="3.5"/>`
+      );
+
+      parts.push(
+        `  <rect x="${x.toFixed(1)}" y="${cardY}" width="${colW.toFixed(1)}" height="${cardH}" rx="8" fill="${PALETTE.surface}" stroke="${PALETTE.border}" stroke-width="1.8"/>`
+      );
+      parts.push(
+        `  <rect x="${x.toFixed(1)}" y="${cardY}" width="${colW.toFixed(1)}" height="5" rx="2.5" fill="${accentColor}"/>`
       );
 
       let cursorY = cardY + 26;
       const lineStep = Math.round(fontSize * 1.4);
       const itemsToShow = ev.items.length > 0 ? ev.items : [ev.period];
       for (const item of itemsToShow) {
-        if (cursorY > cardY + cardH - 18) break;
+        if (cursorY > cardY + cardH - 16) break;
         const wrapped = wrapSvgPlainText(item, charsPerLine, 4);
         wrapped.forEach((line, lIdx) => {
-          if (cursorY > cardY + cardH - 12) return;
+          if (cursorY > cardY + cardH - 10) return;
           const prefix = lIdx === 0 ? '• ' : '  ';
           parts.push(
-            `  <text x="${(x + 10).toFixed(1)}" y="${cursorY}" font-family="${SVG_FONT_FAMILY}" font-size="${fontSize}" fill="#1E293B">${escapeXml(prefix + line)}</text>`
+            `  <text x="${(x + 10).toFixed(1)}" y="${cursorY}" font-family="${SVG_FONT_FAMILY}" font-size="${fontSize}" fill="${PALETTE.text}">${escapeXml(prefix + line)}</text>`
           );
           cursorY += lineStep;
         });
@@ -1121,136 +1391,223 @@ ${bodySvg}
       }
     });
 
-    return this.wrapVectorSvgFrame(title || 'TIẾN TRÌNH THỜI GIAN', 'TIMELINE', parts.join('\n'));
+    return this.wrapVectorSvgFrame(title || 'TIẾN TRÌNH THỜI GIAN', 'TIMELINE', parts.join('\n'), headerInfo);
   }
 
+  /**
+   * Full recursive multi-depth (depth 0 -> L1 -> L2 -> L3+) hierarchy tree renderer
+   * with proportional leaf widths, horizontal side-by-side siblings, and orthogonal elbow connectors.
+   */
   private renderTreeVectorSvg(
     rootLabel: string,
     children: TreeNodeNormalized[],
     title: string
   ): string {
-    const parts: string[] = [];
-    const hasDepth2 = children.some((c) => c.children.length > 0);
+    const headerInfo = this.computeHeaderMetrics(title || rootLabel, 'TREE');
 
-    // Depth 0: Root node
-    const rootW = Math.min(340, Math.max(180, rootLabel.length * 9 + 40));
-    const rootH = 46;
-    const rootX = (800 - rootW) / 2;
-    const rootY = 66;
-    const rootBottomY = rootY + rootH;
+    interface TreeLayoutNode {
+      label: string;
+      depth: number;
+      branchIdx: number;
+      weight: number;
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      cx: number;
+      cy: number;
+      children: TreeLayoutNode[];
+    }
 
-    parts.push(
-      `  <rect x="${rootX.toFixed(1)}" y="${rootY}" width="${rootW.toFixed(1)}" height="${rootH}" rx="10" fill="#2E5266"/>`
-    );
-    const rootLines = wrapSvgPlainText(rootLabel, Math.floor((rootW - 24) / 8), 2);
-    parts.push(this.renderCenteredTextLines(rootLines, 400, rootY + rootH / 2, 13, '#FFFFFF', true));
-
-    if (children.length > 0) {
-      const visibleBranches = children.slice(0, 6);
-      const count = visibleBranches.length;
-      const areaX = 24;
-      const areaW = 752;
-      const gapX = 14;
-      const colW = (areaW - gapX * (count - 1)) / count;
-      const branchY = hasDepth2 ? 148 : 190;
-      const branchH = hasDepth2 ? 52 : 76;
-      const elbowY = (rootBottomY + branchY) / 2;
-
-      // Vertical trunk down from root
-      parts.push(
-        `  <line x1="400" y1="${rootBottomY}" x2="400" y2="${elbowY.toFixed(1)}" stroke="#2E5266" stroke-width="2"/>`
+    const buildLayoutTree = (
+      node: TreeNodeNormalized,
+      depth: number,
+      branchIdx: number
+    ): TreeLayoutNode => {
+      const cappedChildren = node.children.slice(0, 6);
+      const childNodes = cappedChildren.map((c, idx) =>
+        buildLayoutTree(c, depth + 1, depth === 0 ? idx : branchIdx)
       );
-      if (count > 1) {
-        const firstCx = areaX + colW / 2;
-        const lastCx = areaX + (count - 1) * (colW + gapX) + colW / 2;
-        parts.push(
-          `  <line x1="${firstCx.toFixed(1)}" y1="${elbowY.toFixed(1)}" x2="${lastCx.toFixed(1)}" y2="${elbowY.toFixed(1)}" stroke="#2E5266" stroke-width="2"/>`
+      // Leaf weight accounts for label length so wide labels like "Không đồng bộ" or "Chính-phụ" fit cleanly
+      const selfMinWeight = Math.max(1.0, Math.min(2.6, node.label.length / 7.5));
+      const childrenWeight = childNodes.reduce((sum, c) => sum + c.weight, 0);
+      const weight = childNodes.length > 0 ? Math.max(selfMinWeight, childrenWeight) : selfMinWeight;
+
+      return {
+        label: node.label,
+        depth,
+        branchIdx,
+        weight,
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        cx: 0,
+        cy: 0,
+        children: childNodes,
+      };
+    };
+
+    const rootNode = buildLayoutTree({ label: rootLabel, children }, 0, 0);
+
+    const getMaxDepth = (n: TreeLayoutNode): number =>
+      n.children.length === 0 ? n.depth : Math.max(...n.children.map(getMaxDepth));
+    const maxDepth = getMaxDepth(rootNode);
+    const totalLevels = maxDepth + 1;
+
+    const areaX = 22;
+    const areaW = 756;
+    const areaY = headerInfo.bodyTopY + 4;
+    const areaH = 432 - areaY;
+
+    const gapY = totalLevels >= 4 ? 26 : totalLevels === 3 ? 34 : 44;
+    const boxH = Math.min(58, Math.max(40, (areaH - gapY * Math.max(0, totalLevels - 1)) / totalLevels));
+    const totalTreeH = boxH * totalLevels + gapY * Math.max(0, totalLevels - 1);
+    const startY = areaY + Math.max(0, (areaH - totalTreeH) / 2);
+
+    const assignCoords = (node: TreeLayoutNode, spanL: number, spanR: number) => {
+      const spanW = Math.max(48, spanR - spanL);
+      const y = startY + node.depth * (boxH + gapY);
+
+      if (node.depth === 0) {
+        const w = Math.min(300, Math.max(170, node.label.length * 9.5 + 48));
+        node.w = Math.min(spanW, w);
+        node.x = spanL + (spanW - node.w) / 2;
+      } else if (node.children.length > 0) {
+        // Internal branch: sized comfortably to fit label & stay centered above children
+        const desiredW = Math.min(260, Math.max(120, node.label.length * 8.5 + 36));
+        node.w = Math.min(spanW - 6, desiredW);
+        node.x = spanL + (spanW - node.w) / 2;
+      } else {
+        // Leaf node: fills allocated horizontal cell cleanly with breathing room
+        const maxLeafW = node.depth === 1 ? 260 : 210;
+        node.w = Math.min(maxLeafW, Math.max(54, spanW - 4));
+        node.x = spanL + (spanW - node.w) / 2;
+      }
+
+      node.y = y;
+      node.h = boxH;
+      node.cx = node.x + node.w / 2;
+      node.cy = node.y + node.h / 2;
+
+      if (node.children.length > 0) {
+        const siblingGap = node.depth === 0 ? 18 : 10;
+        const availW = Math.max(40, spanW - siblingGap * (node.children.length - 1));
+        const totalChildWeight = node.children.reduce((s, c) => s + c.weight, 0) || 1;
+        let cursor = spanL;
+        for (const child of node.children) {
+          const childSpan = (child.weight / totalChildWeight) * availW;
+          assignCoords(child, cursor, cursor + childSpan);
+          cursor += childSpan + siblingGap;
+        }
+        // Re-center internal non-root nodes cleanly over the midpoint of their children
+        if (node.depth > 0) {
+          const firstCx = node.children[0].cx;
+          const lastCx = node.children[node.children.length - 1].cx;
+          const midCx = (firstCx + lastCx) / 2;
+          node.x = Math.max(spanL, Math.min(spanR - node.w, midCx - node.w / 2));
+          node.cx = node.x + node.w / 2;
+        }
+      }
+    };
+
+    assignCoords(rootNode, areaX, areaX + areaW);
+
+    const edgeParts: string[] = [];
+    const nodeParts: string[] = [];
+    const branchAccents = [PALETTE.amber, PALETTE.teal, PALETTE.primary, PALETTE.crimson];
+
+    const renderSubtree = (node: TreeLayoutNode) => {
+      // Orthogonal elbow connectors from parent to horizontal side-by-side children
+      if (node.children.length > 0) {
+        const pBottomY = node.y + node.h;
+        const cTopY = node.children[0].y;
+        const elbowY = pBottomY + (cTopY - pBottomY) / 2;
+        const connectorColor = node.depth === 0 ? PALETTE.primary : PALETTE.border;
+
+        // Vertical trunk down from parent
+        edgeParts.push(
+          `  <line x1="${node.cx.toFixed(1)}" y1="${pBottomY.toFixed(1)}" x2="${node.cx.toFixed(1)}" y2="${elbowY.toFixed(1)}" stroke="${connectorColor}" stroke-width="2"/>`
+        );
+
+        const minBusX = Math.min(node.cx, ...node.children.map((c) => c.cx));
+        const maxBusX = Math.max(node.cx, ...node.children.map((c) => c.cx));
+        if (maxBusX - minBusX > 0.5) {
+          edgeParts.push(
+            `  <line x1="${minBusX.toFixed(1)}" y1="${elbowY.toFixed(1)}" x2="${maxBusX.toFixed(1)}" y2="${elbowY.toFixed(1)}" stroke="${connectorColor}" stroke-width="2"/>`
+          );
+        }
+
+        for (const child of node.children) {
+          edgeParts.push(
+            `  <line x1="${child.cx.toFixed(1)}" y1="${elbowY.toFixed(1)}" x2="${child.cx.toFixed(1)}" y2="${child.y.toFixed(1)}" stroke="${connectorColor}" stroke-width="2"/>`
+          );
+        }
+      }
+
+      // Draw this node box with depth-distinct styling & semantic branch accent
+      const branchColor = branchAccents[node.branchIdx % branchAccents.length];
+      if (node.depth === 0) {
+        nodeParts.push(
+          `  <rect class="tree-node" data-depth="0" x="${node.x.toFixed(1)}" y="${node.y.toFixed(1)}" width="${node.w.toFixed(1)}" height="${node.h.toFixed(1)}" rx="10" fill="${PALETTE.primary}" stroke="${PALETTE.primaryDark}" stroke-width="1.8"/>`
+        );
+        const fontSize = 13.5;
+        const chars = Math.max(10, Math.floor((node.w - 20) / (fontSize * 0.58)));
+        const lines = wrapSvgPlainText(node.label, chars, 2);
+        nodeParts.push(this.renderCenteredTextLines(lines, node.cx, node.cy, fontSize, '#FFFFFF', true));
+      } else if (node.depth === 1) {
+        nodeParts.push(
+          `  <rect class="tree-node" data-depth="1" x="${node.x.toFixed(1)}" y="${node.y.toFixed(1)}" width="${node.w.toFixed(1)}" height="${node.h.toFixed(1)}" rx="8" fill="${PALETTE.surfaceStrong}" stroke="${PALETTE.border}" stroke-width="2"/>`
+        );
+        nodeParts.push(
+          `  <rect x="${node.x.toFixed(1)}" y="${node.y.toFixed(1)}" width="${node.w.toFixed(1)}" height="5" rx="2.5" fill="${branchColor}"/>`
+        );
+        const fontSize = node.w < 110 ? 11 : 12.5;
+        const chars = Math.max(8, Math.floor((node.w - 16) / (fontSize * 0.58)));
+        const lines = wrapSvgPlainText(node.label, chars, 2);
+        nodeParts.push(this.renderCenteredTextLines(lines, node.cx, node.cy + 2, fontSize, PALETTE.text, true));
+      } else {
+        const isDeep = node.depth >= 3;
+        const fill = isDeep ? PALETTE.tealBg : PALETTE.surface;
+        const stroke = isDeep ? PALETTE.teal : PALETTE.border;
+        nodeParts.push(
+          `  <rect class="tree-node" data-depth="${node.depth}" x="${node.x.toFixed(1)}" y="${node.y.toFixed(1)}" width="${node.w.toFixed(1)}" height="${node.h.toFixed(1)}" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="1.8"/>`
+        );
+        nodeParts.push(
+          `  <rect x="${node.x.toFixed(1)}" y="${node.y.toFixed(1)}" width="4.5" height="${node.h.toFixed(1)}" rx="2" fill="${isDeep ? PALETTE.teal : branchColor}"/>`
+        );
+        const fontSize = node.w < 78 ? 10.5 : node.w < 115 ? 11 : 11.8;
+        const chars = Math.max(6, Math.floor((node.w - 14) / (fontSize * 0.56)));
+        const lines = wrapSvgPlainText(node.label, chars, 2);
+        nodeParts.push(
+          this.renderCenteredTextLines(
+            lines,
+            node.cx + 2,
+            node.cy,
+            fontSize,
+            PALETTE.text,
+            node.children.length > 0
+          )
         );
       }
 
-      const branchFont = count >= 5 ? 10.5 : 12;
-      const branchChars = Math.max(10, Math.floor((colW - 18) / (branchFont * 0.6)));
+      for (const child of node.children) {
+        renderSubtree(child);
+      }
+    };
 
-      visibleBranches.forEach((branch, bIdx) => {
-        const x = areaX + bIdx * (colW + gapX);
-        const cx = x + colW / 2;
+    renderSubtree(rootNode);
 
-        // Vertical drop to branch card
-        parts.push(
-          `  <line x1="${cx.toFixed(1)}" y1="${elbowY.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${branchY}" stroke="#2E5266" stroke-width="2"/>`
-        );
-        parts.push(
-          `  <rect x="${x.toFixed(1)}" y="${branchY}" width="${colW.toFixed(1)}" height="${branchH}" rx="8" fill="#EDF4F8" stroke="#2E5266" stroke-width="1.8"/>`
-        );
-        const bLines = wrapSvgPlainText(branch.label, branchChars, 2);
-        parts.push(
-          this.renderCenteredTextLines(bLines, cx, branchY + branchH / 2, branchFont, '#1E293B', true)
-        );
-
-        // Depth 2: Recursive children under this branch
-        if (branch.children.length > 0) {
-          const leaves = branch.children.slice(0, 5);
-          const leafStartY = branchY + branchH + 22;
-          const availH = 432 - leafStartY;
-          const leafGap = 8;
-          const leafH = Math.min(44, Math.max(28, (availH - leafGap * (leaves.length - 1)) / leaves.length));
-          const spineX = x + 12;
-
-          // Stem from branch bottom to spine
-          parts.push(
-            `  <line x1="${cx.toFixed(1)}" y1="${branchY + branchH}" x2="${cx.toFixed(1)}" y2="${(branchY + branchH + 11).toFixed(1)}" stroke="#4A6572" stroke-width="1.5"/>`
-          );
-          parts.push(
-            `  <line x1="${cx.toFixed(1)}" y1="${(branchY + branchH + 11).toFixed(1)}" x2="${spineX.toFixed(1)}" y2="${(branchY + branchH + 11).toFixed(1)}" stroke="#4A6572" stroke-width="1.5"/>`
-          );
-
-          const lastLeafMidY = leafStartY + (leaves.length - 1) * (leafH + leafGap) + leafH / 2;
-          parts.push(
-            `  <line x1="${spineX.toFixed(1)}" y1="${(branchY + branchH + 11).toFixed(1)}" x2="${spineX.toFixed(1)}" y2="${lastLeafMidY.toFixed(1)}" stroke="#4A6572" stroke-width="1.5"/>`
-          );
-
-          const leafCardX = spineX + 10;
-          const leafCardW = Math.max(40, colW - 22);
-          const leafFont = count >= 4 ? 10 : 11;
-          const leafChars = Math.max(10, Math.floor((leafCardW - 14) / (leafFont * 0.6)));
-
-          leaves.forEach((leaf, lIdx) => {
-            const ly = leafStartY + lIdx * (leafH + leafGap);
-            const lMidY = ly + leafH / 2;
-            const nestedSuffix =
-              leaf.children.length > 0
-                ? ` (${leaf.children.map((gc) => gc.label).join(', ')})`
-                : '';
-            const fullLeafText = `${leaf.label}${nestedSuffix}`;
-
-            parts.push(
-              `  <line x1="${spineX.toFixed(1)}" y1="${lMidY.toFixed(1)}" x2="${leafCardX.toFixed(1)}" y2="${lMidY.toFixed(1)}" stroke="#4A6572" stroke-width="1.5"/>`
-            );
-            parts.push(
-              `  <rect x="${leafCardX.toFixed(1)}" y="${ly.toFixed(1)}" width="${leafCardW.toFixed(1)}" height="${leafH.toFixed(1)}" rx="6" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.2"/>`
-            );
-            parts.push(
-              `  <rect x="${leafCardX.toFixed(1)}" y="${ly.toFixed(1)}" width="4" height="${leafH.toFixed(1)}" rx="2" fill="#2E5266"/>`
-            );
-
-            const lLines = wrapSvgPlainText(fullLeafText, leafChars, 2);
-            const lineH = Math.round(leafFont * 1.25);
-            const lStartY = lMidY - ((lLines.length - 1) * lineH) / 2 + leafFont * 0.35;
-            lLines.forEach((ln, lnIdx) => {
-              parts.push(
-                `  <text x="${(leafCardX + 10).toFixed(1)}" y="${(lStartY + lnIdx * lineH).toFixed(1)}" font-family="${SVG_FONT_FAMILY}" font-size="${leafFont}" fill="#1E293B">${escapeXml(ln)}</text>`
-              );
-            });
-          });
-        }
-      });
-    }
-
-    return this.wrapVectorSvgFrame(title || rootLabel, 'TREE', parts.join('\n'));
+    return this.wrapVectorSvgFrame(
+      title || rootLabel,
+      'TREE',
+      [...edgeParts, ...nodeParts].join('\n'),
+      headerInfo
+    );
   }
 
   private createFallbackSvg(kind: string, description: string): string {
-    const escapedDesc = escapeXml(truncateText(description, 50));
+    const escapedDesc = escapeXml(wrapSvgPlainText(description, 52, 1)[0] || description);
     return `<?xml version="1.0" encoding="UTF-8"?>
 <svg width="800" height="450" viewBox="0 0 800 450" xmlns="http://www.w3.org/2000/svg">
   <rect width="100%" height="100%" fill="#fafafa"/>

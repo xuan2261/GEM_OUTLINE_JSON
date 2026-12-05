@@ -1,30 +1,31 @@
-# Stage 4A — Universal JSON, Local PPTX/HTML Build (`json2slides`) & `ppt-master` Export
+# Stage 4A — Universal JSON, Local PPTX/HTML Build (`json2slides`) & `ppt-master` Export (v6.1.0)
 
-> **OUTPUT BRANCH A (MUTUALLY EXCLUSIVE):** Use this reference ONLY for **Stage 4A Universal JSON** targeting `json2slides` (PPTX + zero-CDN offline HTML), `json2slides export --target ppt-master`, or `scripts/build_pptx_mini.py` (uses the **25 canonical §9 slide types** and `assets/slide-schema.json`). **NEVER** mix this schema with legacy Stage 4B Banana JSON (`references/04b-stage4b-banana-google-slides.md`).
+> **OUTPUT BRANCH A (MUTUALLY EXCLUSIVE):** Use this reference ONLY for **Stage 4A Universal JSON** targeting `json2slides` (PPTX + zero-CDN offline HTML), `json2slides export --target ppt-master`, or `scripts/build_pptx_mini.py` (when verified on disk). Uses the **25 canonical §9 slide types** and `assets/slide-schema.json`. **NEVER** mix this schema with legacy Stage 4B Banana JSON (`references/04b-stage4b-banana-google-slides.md`).
 
 ---
 
-## 1. Pre-Check, Fast Track 45m & Root `defaultStyle` (v6.0.1)
+## 1. Pre-Check, Root `defaultStyle` & 5 Anti-Slop Quality Gates (v6.1.0)
 
 - **Coverage Gate (BẮT BUỘC):** Chỉ xuất JSON sau khi **`Pending KU = 0`**. Nếu `Pending > 0` → DỪNG, liệt kê KU thiếu, KHÔNG xuất JSON.
-- **Fast Track 45m (1 buổi `<= 15` slides — Mặc định v6.0.1):** Xuất trọn 1 buổi trong **1 shot duy nhất** bọc trong `{ "deckName": "...", "theme": "education", "defaultStyle": {...}, "slides": [...] }`. Nếu UI web người dùng bị cắt giữa chừng, dùng `RESUME FROM SLIDE X`.
-- **Multi-Session / 90m (`> 15` slides):** Chia lô **`3–5` slides/lô** bọc trong `{ "defaultStyle": {...}, "slides": [...] }` với `slideNumber` tăng liên tiếp (`1..5`, `6..10`, …), dừng chờ `CONTINUE` / `TIẾP TỤC` theo Batching Protocol rồi ghép bằng `json2slides merge`.
-- **Tiết kiệm ~28% token với `defaultStyle` & `notesElaboration` tùy chọn:**
-  - Khai báo **`theme`** (vd. `"education"`, `"dark"`, `"corporate"`, `"modern"`, `"nature"`, `"minimal"`, `"engineering"`) và **`defaultStyle`** **1 lần ở root** thay vì lặp lại `style` trên từng slide. Khóa chuẩn SSOT (`assets/slide-schema.json`) là **`defaultStyle.typographyPt`** và **`defaultStyle.layout.ratio`** (các alias `typography` và `aspectRatio` vẫn được normalizer chấp nhận để tương thích ngược). Per-slide `style` vẫn được hỗ trợ 100% như một override tùy chọn (tương thích ngược v5.1.1).
-  - **`notesElaboration` là tùy chọn** trong Stage 4A JSON — có thể lược bỏ khi `speakerNotes` (`80–120` từ văn nói) đã diễn giải đầy đủ từng ý trên slide.
-- **Ràng buộc cứng mỗi slide:**
-  - `type`: đúng 1 trong 25 canonical §9 types (KHÔNG bịa type, KHÔNG thêm hậu tố `_2`, tránh legacy `content`/`action`/`conclusion`).
-  - `visual.kind`: đúng 1 trong 11 canonical kinds (`diagram`, `table`, `flowchart`, `timeline`, `process`, `image`, `circuit`, `comparison`, `tree`, `list`, `text`; NEVER `icon`); `visual.altText` bắt buộc không rỗng; `>= 40%` academic visual kinds cho deck `>= 5` slides.
-  - **`visual.visualSpec` (BẮT BUỘC cho 9 structured kinds — cổng #3):** Bắt buộc có `visualSpec` gọn (hoặc `mermaidExport.code`) cho `table`, `comparison`, `diagram`, `flowchart`, `process`, `timeline`, `tree`, `circuit`, `list` để `json2slides` (bảng native `addTable` + pure-TS vector SVG gốc ngay cả khi chưa cài `mmdc`/Puppeteer) & `build_pptx_mini.py` dựng bảng / sơ đồ chính xác; `renderDescription` phục vụ Canvas / `ppt-master` / image-gen prompts.
-  - `bulletsOnSlide`: `4–6` bullets (max `6`, `10–16` từ, `<= 20` từ max) cho 12 Core/Closing Level 2–3; `0–6` (ưu tiên `0–3` trên `title`/`hook`/`section`/`session_divider`/`references`/`appendix`) cho 13 `LEVEL_1_TYPES`.
-  - `speakerNotes`: `80–120` từ văn nói tự nhiên có chuyển ý (không rỗng, tối thiểu `>= 60` từ).
-  - `sources`: mảng không rỗng cho mọi slide trừ `title` và `session_divider`.
-  - `coveredKUs`: bắt buộc không rỗng trên 9 core content types (`concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`).
-  - **Clean optionals:** Lược bỏ (omit) field tùy chọn không áp dụng (`notesElaboration`, `definitionBox`, `rememberBox`, `miniCheck`, `commonMistakes`, `keyTerms` Level 1, `selfReadingNote` khi `false`, `mermaidExport`) — **KHÔNG** điền `"N/A"`.
+- **Full Staged vs Fast Track 45m:**
+  - Khuyên dùng **Full Staged Pipeline** (`Stage 1 → 2A → 2B → 4A`) để đảm bảo chiều sâu sư phạm tối đa; khi user yêu cầu `full stage` / `từng stage`, BẮT BUỘC dừng sau mỗi stage chờ duyệt.
+  - **Fast Track 45m (`<= 15` slides, tùy chọn):** Xuất trọn 1 buổi trong 1 shot bọc trong `{ "deckName": "...", "theme": "education", "defaultStyle": {...}, "slides": [...] }`. Nếu UI web bị cắt giữa chừng, dùng `RESUME FROM SLIDE X`.
+  - **Multi-Session / 90m (`> 15` slides):** Chia lô **`3–5` slides/lô** bọc trong `{ "defaultStyle": {...}, "slides": [...] }` với `slideNumber` tăng liên tiếp, dừng chờ `CONTINUE` / `TIẾP TỤC` theo Batching Protocol rồi ghép bằng `json2slides merge`.
+- **Cơ chế tiết kiệm token đúng cách (KHÔNG cắt xén nội dung sư phạm!):**
+  - Khai báo **`theme`** (`"education"`, `"dark"`, `"corporate"`, `"modern"`, `"nature"`, `"minimal"`, `"engineering"`) và **`defaultStyle`** (`defaultStyle.typographyPt`, `defaultStyle.layout.ratio`) **1 lần ở root** thay vì lặp `style` trên từng slide — đây mới là cách tiết kiệm ~28% token schema (per-slide `style` vẫn hỗ trợ làm override).
+  - `notesElaboration` là tùy chọn trong Stage 4A JSON khi `speakerNotes` (`80–120` từ văn nói) đã diễn giải đầy đủ mọi bullet.
+  - **CẤM CẮT XÉN CHIỀU SÂU SƯ PHẠM:** **KHÔNG BAO GIỜ** xóa sạch `definitionBox`, `rememberBox`, `visual.caption`, `keyTerms`, `commonMistakes` hay copy-paste `renderDescription === description` để "tiết kiệm token"! Chỉ lược bỏ các field thực sự không áp dụng cho slide đó thay vì điền `"N/A"`.
+- **Ràng buộc cứng & 5 Luật Anti-Slop (16 Automated Linter Checks):**
+  1. **Enums:** `type` ∈ 25 canonical §9 types (KHÔNG `_2`, tránh legacy `content`/`action`/`conclusion`); `visual.kind` ∈ 11 canonical kinds (NEVER `icon`).
+  2. **Visual Lock & Anti-CopyPaste (#14):** 1 visual + `altText` trên 100% slide; compact `visualSpec` (hoặc `mermaidExport.code`) BẮT BUỘC cho 9 structured kinds (`table`, `comparison`, `diagram`, `flowchart`, `process`, `timeline`, `tree`, `circuit`, `list`); `>= 40%` academic visual kinds (`>= 5` slides); **`visual.renderDescription` PHẢI khác biệt hoàn toàn với `visual.description` và `visual.altText`** (cấm copy-paste 1 câu!).
+  3. **Zero AI Meta-Talk (#15):** **CẤM TUYỆT ĐỐI** các câu thanh minh AI (`"theo giáo án"`, `"dẫn theo giáo án"`, `"nêu trong giáo án"`, `"trình bày trong giáo án"`, `"tái dựng theo hình nguồn"`, `"không phải giới hạn chung"`) trong `title`, `subtitle`, `bulletsOnSlide`, hoặc `visual.caption` — chỉ đặt lưu ý phạm vi trong `speakerNotes`.
+  4. **Right-Sized Bullets:** Visual-heavy slides (`diagram`, `table`, `comparison`, `architecture`, `chart`, `timeline`, `process`, `equation`) dùng **`2–4` bullets sắc gọn** *(lint `2–5`, cấm nhồi bullet độn)*; Text-led Core/Closing dùng **`3–5` bullets** *(lint `3–6`)*; 13 `LEVEL_1_TYPES` dùng `0–6` (`0–3` pref. trên `title`/`hook`/`section`/`session_divider`/`references`/`appendix`); `10–16` từ (`<= 20` max).
+  5. **Pedagogical Depth & Layout Diversity (#16):** **`>= 25%` slide Core/Closing** (tối thiểu **`2` slides** với deck `>= 6` slides) BẮT BUỘC có `definitionBox` hoặc `rememberBox`; **`>= 50%` slide visual** BẮT BUỘC có `visual.caption` học thuật thực chất; xoay vòng **`>= 4` layout archetypes** (`hero-cover`, `visual-dominant-65`, `split-40-60`, `comparison-split`, `cards-grid`, `quiz-card`, tối đa 2 slide liên tiếp cùng layout, cấm lặp `"KIẾN THỨC TRỌNG TÂM"`); tương phản khung/viền **`>= 3:1`** + **3 màu nhấn ngữ nghĩa** (`#D97706` Signal Amber, `#0F766E` Feedback Teal, `#DC2626` Alert Crimson).
+  6. **Notes, Sources & KUs:** `speakerNotes` `80–120` từ văn nói (`>= 60` min) có chuyển ý; `sources` không rỗng (trừ `title`, `session_divider`); `coveredKUs` không rỗng trên 9 Core types; `>= 10%` `selfReadingHint`, `>= 30%` `guidingQuestions`.
 
 ---
 
-## 2. Universal JSON Schema (§16.1 — v6.0.1 Root `defaultStyle`)
+## 2. Universal JSON Schema (§16.1 — v6.1.0 Root `defaultStyle`)
 
 Khớp 100% với machine-readable schema tại `assets/slide-schema.json` (dùng chuẩn `defaultStyle.typographyPt` và `defaultStyle.layout.ratio`; alias `typography` / `aspectRatio` vẫn được chấp nhận khi đọc):
 
@@ -47,7 +48,7 @@ Khớp 100% với machine-readable schema tại `assets/slide-schema.json` (dùn
       "ratio": "16:9",
       "marginPx": 30,
       "maxBullets": 6,
-      "preferredBullets": "4–6",
+      "preferredBullets": "2–4 visual / 3–5 core",
       "visualTextRatio": "60/40",
       "signatureOverlay": { "enabled": false, "position": "bottom-right", "heightPx": 24 }
     }
@@ -62,7 +63,7 @@ Khớp 100% với machine-readable schema tại `assets/slide-schema.json` (dùn
       "coveredKUs": ["KU-01", "KU-02"],
       "objective": "...",
       "selfReadingHint": false,
-      "bulletsOnSlide": ["... (10–16 từ; 4–6 Core/Closing L2–3; 0–6 [0–3 pref.] cho 13 Level 1 types)"],
+      "bulletsOnSlide": ["... (10–16 từ; 2–4 visual-heavy; 3–5 Core/Closing thiên chữ; 0–6 [0–3 pref.] cho 13 Level 1 types; ZERO AI meta-talk)"],
       "densityLevel": 2,
       "definitionBox": { "label": "ĐỊNH NGHĨA CHUẨN", "text": "..." },
       "rememberBox": { "label": "GHI NHỚ", "items": ["..."] },
@@ -83,24 +84,24 @@ Khớp 100% với machine-readable schema tại `assets/slide-schema.json` (dùn
         "sourceAnchor": "Tên file – Hình/Bảng/Mục – trang …",
         "kind": "diagram|table|flowchart|timeline|process|image|circuit|comparison|tree|list|text",
         "description": "...",
-        "renderDescription": "DIAGRAM TYPE:... NODES:... CONNECTIONS:... STYLE:... LABELS:...",
+        "renderDescription": "DIAGRAM TYPE:... NODES:... CONNECTIONS:... STYLE (Signal Amber #D97706 / Feedback Teal #0F766E / Alert Crimson #DC2626)... LABELS:... (MUST be distinct from description & altText)",
         "altText": "...",
-        "caption": "...",
-        "layoutIntent": { "twoColumn": true, "visualPercent": 60, "captionPosition": "below_visual" },
+        "caption": "... (required on >=50% visual slides; zero meta-talk)",
+        "layoutIntent": { "twoColumn": true, "visualPercent": 65, "captionPosition": "below_visual" },
         "mustIncludeLabels": ["..."],
         "mustNotInclude": ["..."],
         "visualSpec": {
           "diagram": { "nodes": [{"id": "N1", "label": "..."}], "edges": [{"from": "N1", "to": "N2", "label": "..."}], "layoutHint": "LR" }
         }
       },
-      "speakerNotes": "... (80–120 từ văn nói tự nhiên có chuyển ý)",
+      "speakerNotes": "... (80–120 từ văn nói tự nhiên có chuyển ý; mọi lưu ý phạm vi giáo án đặt tại đây)",
       "sources": ["Tên file – mục/đoạn/trang"],
       "pacing": { "suggestedMinutes": 3.0, "basis": "slide-type override" }
     }
   ]
 }
 ```
-*(Ghi chú: `notesElaboration`, per-slide `style`, `animation`, `wcag`, `mermaidExport`, `selfReadingNote` là tùy chọn; chỉ đưa vào khi cần override hoặc bổ sung chi tiết.)*
+*(Ghi chú: `notesElaboration`, per-slide `style`, `animation`, `wcag`, `mermaidExport`, `selfReadingNote` là tùy chọn; `definitionBox`/`rememberBox` bắt buộc đạt `>= 25%` Core/Closing, tối thiểu `2` slides trên deck `>= 6` slides.)*
 
 ---
 
@@ -141,6 +142,8 @@ Xuất sau deck (hoặc sau lô cuối Stage 4A / cuối Stage 2B nếu dừng t
   "bulletMode": {
     "twoTierEnabled": true,
     "onSlideWordsTarget": "10–16",
+    "visualHeavyBulletsTarget": "2–4",
+    "textCoreBulletsTarget": "3–5",
     "notesElaborationOptionalInStage4A": true,
     "longBulletsOnSlide": false
   },
@@ -158,11 +161,15 @@ Xuất sau deck (hoặc sau lô cuối Stage 4A / cuối Stage 2B nếu dừng t
     "theme": "education",
     "rootDefaultStyleEnabled": true,
     "palette": { "name": "Education/Learning", "primary": "#2E5266", "secondary": "#6E8898", "accent": "#9FB1BC", "text": "#2C3E50", "background": "#FFFFFF" },
+    "semanticAccents": { "signalAmber": "#D97706", "feedbackTeal": "#0F766E", "alertCrimson": "#DC2626" },
     "typography": { "h1": "40–46pt", "h2": "30–34pt", "h3": "24–26pt", "body": ">=26pt", "bullets": ">=22–24pt", "caption": ">=18–20pt" },
     "layout": {
       "ratio": "16:9",
       "marginPx": 30,
       "visualTextRatio": "60/40",
+      "minArchetypesPerDeck": 4,
+      "maxConsecutiveSameLayout": 2,
+      "cardBorderMinContrast": ">=3:1",
       "diagramTableMinRatio": ">=40%",
       "signatureOverlay": { "enabled": false, "position": "bottom-right", "heightPx": 24 }
     },
@@ -176,19 +183,20 @@ Xuất sau deck (hoặc sau lô cuối Stage 4A / cuối Stage 2B nếu dừng t
 }
 ```
 
-### 3.2 Quality Report Checklist (Markdown — 13 Automated Linter Checks)
+### 3.2 Quality Report Checklist (Markdown — 16 Automated Linter Checks)
 ```markdown
-- [ ] Time extraction: có/không? (totalPeriods, periodMinutes=45, periodsPerSession=1, sessionsCount)
-- [ ] Pacing assumptions (~3.0 phút/slide mặc định + overrides): OK?
+- [ ] Time extraction & Sizing: có/không? (totalPeriods, periodMinutes=45, periodsPerSession=1, BaseSlidesKU, NeedKU, CoreSlidesTime, NeedTime, FinalN)
 - [ ] Session slide cap: 10–15 slides/buổi 45p (hard cap <= 18; 90p opt-in: 20–30, cap <= 35): OK?
 - [ ] Session template (Buổi 2+): 1 check_previous_essay TRƯỚC → 1 check_previous_mcq SAU + 1 purpose + 6–11 Core + 1 conclusion_guidance?
 - [ ] Canonical enums: 100% dùng 25 types (§9) và 11 visual.kind?
 - [ ] Coverage Gate: Pending KU = 0?
-- [ ] Visual Lock: 100% slide có 1 visual + altText; >= 40% academic kinds; có compact visualSpec (hoặc mermaidExport.code) cho 9 structured kinds (check #3)?
-- [ ] Bullets & Optionals: 4–6 (max 6) Core/Closing L2–3; 0–6 (0–3 pref.) 13 L1 types; 10–16 từ (<=20 max); lược bỏ field thừa (không "N/A")?
-- [ ] Speaker notes: 80–120 từ văn nói tự nhiên có chuyển ý (>=60w min)?
-- [ ] Root `defaultStyle` (`typographyPt`, `layout.ratio: "16:9"`, `marginPx: 30`, font H1 40–46 / Bullets >=22pt, `signatureOverlay.enabled: false`, WCAG AA >=4.5:1): OK?
-- [ ] Sources không rỗng (trừ title/session_divider); Glossary lock; >=10% selfReadingHint; >=30% guidingQuestions: OK?
+- [ ] Visual Lock & Anti-CopyPaste (#14): 100% slide có 1 visual + altText; >= 40% academic kinds; có compact visualSpec cho 9 structured kinds; renderDescription KHÁC BIỆT hoàn toàn với description & altText?
+- [ ] Zero AI Meta-Talk (#15): 0 cụm "theo giáo án" / "nêu trong giáo án" / "trình bày trong giáo án" / "tái dựng theo hình nguồn" / "không phải giới hạn chung" trên title/subtitle/bullets/caption?
+- [ ] Right-Sized Bullets & Optionals: 2–4 (lint 2–5) visual-heavy; 3–5 (lint 3–6) text-led Core/Closing; 0–6 (0–3 pref.) 13 L1 types; 10–16 từ (<=20 max); không "N/A"?
+- [ ] Pedagogical Depth & Layout Diversity (#16): >= 25% Core/Closing (min 2 với deck >= 6) có definitionBox/rememberBox; >= 50% visual slides có caption thực chất; xoay vòng >= 4 layout archetypes (max 2 liên tiếp, không lặp "KIẾN THỨC TRỌNG TÂM")?
+- [ ] Speaker notes: 80–120 từ văn nói tự nhiên có chuyển ý (>=60w min), giữ mọi lưu ý phạm vi giáo án tại đây?
+- [ ] Root `defaultStyle` (`typographyPt`, `layout.ratio: "16:9"`, `marginPx: 30`, Bullets >=22pt, `signatureOverlay.enabled: false`, card/border >=3:1, 3 semantic accents #D97706/#0F766E/#DC2626, WCAG AA >=4.5:1): OK?
+- [ ] Sources không rỗng (trừ title/session_divider); Glossary lock (`firstSlideNumber` chuẩn); >=10% selfReadingHint; >=30% guidingQuestions: OK?
 ```
 
 ---
@@ -200,12 +208,12 @@ RUN STAGE 4A.
 
 ⚠️ PRE-CHECK (COVERAGE GATE): Pending KU = 0? Nếu Pending > 0 → DỪNG, liệt kê KU thiếu, KHÔNG xuất JSON.
 
-Xuất UNIVERSAL JSON v6.0.1 theo `assets/slide-schema.json`:
-- Đặt `theme` và `defaultStyle` (`typographyPt`, `layout.ratio: "16:9"`, `marginPx: 30`) 1 lần ở root (KHÔNG lặp lại `style` trên từng slide trừ khi override; `notesElaboration` tùy chọn).
-- Nếu 1 buổi 45p (<=15 slides): xuất trọn 1 lần (Fast Track 45m); nếu bị cắt, dùng `RESUME FROM SLIDE X`. Nếu >15 slides: chia lô 3–5 slides/lô theo BATCHING PROTOCOL rồi ghép bằng `json2slides merge`.
-- Ràng buộc cứng (13 automated linter checks): 25 canonical `type`, 11 `visual.kind`, compact `visualSpec` bắt buộc cho 9 structured kinds (`table|comparison|diagram|flowchart|process|timeline|tree|circuit|list`), `visual.altText` bắt buộc, `speakerNotes` 80–120 từ văn nói, `sources` không rỗng (trừ title/session_divider), `coveredKUs` bắt buộc trên 9 core types, không ghi "N/A".
+Xuất UNIVERSAL JSON v6.1.0 theo `assets/slide-schema.json`:
+- Đặt `theme` và `defaultStyle` (`typographyPt`, `layout.ratio: "16:9"`, `marginPx: 30`) 1 lần ở root (KHÔNG lặp `style` trên từng slide trừ khi override). Root `defaultStyle` tiết kiệm token schema — KHÔNG BAO GIỜ cắt bỏ `definitionBox`/`rememberBox`, `visual.caption`, hay copy-paste `renderDescription`!
+- Nếu 1 buổi 45p (<=15 slides): xuất trọn 1 lần (nếu bị cắt, dùng `RESUME FROM SLIDE X`). Nếu >15 slides: chia lô 3–5 slides/lô theo BATCHING PROTOCOL rồi ghép bằng `json2slides merge`.
+- Ràng buộc cứng (16 automated linter checks & 5 Anti-Slop Rules): 25 canonical `type`, 11 `visual.kind`, compact `visualSpec` cho 9 structured kinds, `visual.altText` bắt buộc, `renderDescription` KHÁC `description`/`altText`, ZERO AI meta-talk trên mặt slide, `2–4` (lint `2–5`) bullets trên visual-heavy / `3–5` (lint `3–6`) trên Core/Closing thiên chữ, `>= 25%` Core/Closing (min 2) có `definitionBox`/`rememberBox`, `>= 50%` visual có `caption`, `speakerNotes` 80–120 từ văn nói, `sources` không rỗng (trừ title/session_divider), `coveredKUs` trên 9 core types, không ghi "N/A".
 
-SAU DECK / LÔ CUỐI, XUẤT THÊM: 1. COURSE METADATA JSON · 2. QUALITY REPORT CHECKLIST.
+SAU DECK / LÔ CUỐI, XUẤT THÊM: 1. COURSE METADATA JSON · 2. QUALITY REPORT CHECKLIST (16 CHECKS).
 ```
 
 ---
@@ -218,7 +226,7 @@ Khi chạy trong môi trường agent có shell và Node 22 (Claude Code, Codex 
    ```bash
    node scripts/lint-gem-output.mjs deck.json --strict --json [--session-minutes 45|90]
    ```
-   Kiểm tra đủ **13 automated linter checks** (12 core pedagogy/layout gates + #3 structured `visualSpec`): (1) canonical `type`, (2) canonical `visual.kind`, (3) structured `visualSpec` / `mermaidExport.code` cho 9 structured kinds, (4) `>= 40%` academic visual ratio (deck `>= 5` slides), (5) thứ tự `check_previous_essay` → `check_previous_mcq`, (6) `sources` không rỗng (trừ `title`/`session_divider`), (7) `visual.altText` không rỗng, (8) `marginPx === 30` (từ root `defaultStyle` hoặc slide `style`), (9) số lượng bullet (`4–6` Core/Closing L2–3; `0–6` cho 13 `LEVEL_1_TYPES`), (10) độ dài bullet (`<= 20` từ), (11) `speakerNotes` (`>= 60` từ, mục tiêu `80–120`), (12) `coveredKUs` trên 9 core types, và (13) `session-slide-cap` (`<= 15` / `<= 18` cho 45p; `<= 30` / `<= 35` cho 90p).
+   Kiểm tra đủ **16 automated linter checks**: 13 cổng cấu trúc cốt lõi — (1) canonical `type`, (2) canonical `visual.kind`, (3) compact `visualSpec` / `mermaidExport.code` cho 9 structured kinds, (4) `>= 40%` academic visual ratio (deck `>= 5` slides), (5) thứ tự `check_previous_essay` → `check_previous_mcq`, (6) `sources` không rỗng (trừ `title`/`session_divider`), (7) `visual.altText` không rỗng, (8) `marginPx === 30` (từ root `defaultStyle` hoặc slide `style`), (9) Right-Sized Bullets (`2–5` visual-heavy, `3–6` text-led Core/Closing, `0–6` 13 `LEVEL_1_TYPES`), (10) độ dài bullet (`<= 20` từ), (11) `speakerNotes` (`>= 60` từ, mục tiêu `80–120`), (12) `coveredKUs` trên 9 core types, (13) `session-slide-cap` (`<= 15`/`<= 18` cho 45p; `<= 30`/`<= 35` cho 90p) — cộng **3 cổng chất lượng Anti-Slop v6.1.0**: **(14) Anti-CopyPaste Visual** (`renderDescription` phải khác `description` và `altText`), **(15) Anti-Meta-Filler** (cấm `"theo giáo án"`, `"nêu trong giáo án"`, `"trình bày trong giáo án"`, `"tái dựng theo hình nguồn"` trên mặt slide), và **(16) Pedagogical & Layout Richness** (`>= 25%` Core/Closing [min 2 trên deck `>= 6`] có `definitionBox`/`rememberBox`, `>= 50%` visual slides có `caption`).
 2. **Merge các batch Stage 4A (nếu chia lô `> 15` slides):**
    ```bash
    node dist/cli.js merge batch-01.json batch-02.json -o deck.json --name "Tên Bài Giảng" --strict
@@ -230,15 +238,18 @@ Khi chạy trong môi trường agent có shell và Node 22 (Claude Code, Codex 
    node dist/cli.js convert deck.json --strict --format html -o slides.html
    node dist/cli.js convert deck.json --strict --format both -o output
    ```
-   - **Pure-TS Vector SVG Native Rendering:** Ngay cả khi không cài `mmdc` (Mermaid CLI) hoặc Puppeteer, `json2slides` vẫn tự dựng **pure-TS vector SVG** trực tiếp từ `visualSpec` (kèm bảng native `addTable` cho `table`/`comparison` và HTML offline tự chứa) mà không rơi về placeholder rỗng.
+   - **Native Vector SVG & Rasterized PPTX Images:** `json2slides` dựng sơ đồ từ `visualSpec` với bảng native `addTable`, xoay vòng `>= 4` bố cục thực thụ + 3 màu nhấn ngữ nghĩa, và xuất HTML offline tự chứa khóa SHA-256 CSP.
    - Tùy chọn: `-t <theme>` (`education|dark|corporate|modern|nature|minimal|engineering`), `--skip-visuals`, `--cache <dir>`, `-v`, xem thống kê qua `node dist/cli.js info deck.json`.
 4. **Export sang `ppt-master` (Loose Composition — Zero Vendoring):**
    ```bash
    node dist/cli.js export deck.json --target ppt-master -o ppt-master-outline.md
    ```
    - Xuất dàn ý học thuật đã qua Coverage Gate (`Pending KU = 0`) + `renderDescription` + speaker notes thành file Markdown tương thích trực tiếp với workflow SVG/PPTX ngoài như `hugohe3/ppt-master` — kết nối lỏng lẻo qua định dạng chuẩn, **không vendor/bundle mã ngoài** vào repo.
-5. **Python Zero-Internet Builder (ChatGPT Code Interpreter / Python-only):**
-   ```bash
-   python3 skills/lecture-slide-architect/scripts/build_pptx_mini.py deck.json -o deck.pptx --html slides.html --theme education
-   ```
-   *(Trong ChatGPT Plugin ZIP là `scripts/build_pptx_mini.py`; trên ChatGPT Free Projects là `/mnt/data/build_pptx_mini.py`; file `slides.html` dùng strict SHA-256 CSP `default-src 'none'`.)*
+5. **Python Zero-Internet Builder (`build_pptx_mini.py` — Honest Runtime Check):**
+   - **BẮT BUỘC kiểm tra sự tồn tại trên disk TRƯỚC khi chạy:** kiểm tra `os.path.exists("build_pptx_mini.py")`, `os.path.exists("/mnt/data/build_pptx_mini.py")`, `os.path.exists("skills/lecture-slide-architect/scripts/build_pptx_mini.py")`.
+   - **Khi file CÓ trên disk** (local workspace, ChatGPT Project nơi user đã upload `build_pptx_mini.py`, hoặc file đính kèm trong chat):
+     ```bash
+     python3 skills/lecture-slide-architect/scripts/build_pptx_mini.py deck.json -o deck.pptx --html slides.html --theme education
+     ```
+     *(File `slides.html` dùng strict SHA-256 CSP `default-src 'none'`.)*
+   - **Khi file KHÔNG có trên disk** (điển hình là **ChatGPT Web Skills-only Plugin** có `capabilities: ["Read"]` — KHÔNG mount file `.py` vào `/mnt/data/`): **TUYỆT ĐỐI KHÔNG tự chế script Python tạm bợ tách rời `Universal.json`!** Thực hiện đúng quy tắc 2 lối ra minh bạch tại `references/04b-stage4b-banana-google-slides.md` §1 (xuất `Universal.json` hợp lệ + hướng dẫn chạy cục bộ `json2slides` / upload `build_pptx_mini.py`, HOẶC bàn giao **Design-Ready Deck Brief** sang plugin thiết kế slide ngoài).

@@ -71,6 +71,7 @@ export async function routeVisual(
     ...((visual.visualSpec as Record<string, unknown>) || {}),
     ...(visual.mermaidExport ? { mermaidExport: visual.mermaidExport } : {}),
     ...(visual.sourceAnchor ? { sourceAnchor: visual.sourceAnchor } : {}),
+    ...(visual.layoutIntent ? { layoutIntent: visual.layoutIntent } : {}),
     kind,
     description: visual.description || '',
     renderDescription: visual.renderDescription || '',

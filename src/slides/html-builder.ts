@@ -10,7 +10,14 @@ import { mkdir, readFile, writeFile } from 'fs/promises';
 import { dirname } from 'path';
 import type { SlideData, SlideItem, SlideVisual } from '../schema-validator.js';
 import type { GeneratorResult } from '../visual/base-generator.js';
-import { getTheme, getThemeNames, parseColor, type ColorPalette } from './themes.js';
+import {
+  getTheme,
+  getThemeNames,
+  parseColor,
+  getSemanticTokens,
+  type ColorPalette,
+} from './themes.js';
+import { resolveLayoutArchetype, type LayoutArchetype } from './layouts.js';
 
 export interface HtmlBuilderConfig {
   theme?: string;
@@ -560,6 +567,7 @@ function buildPaletteCssVars(palette: ColorPalette): string {
     text: sanitizeHexColor(palette?.text, SAFE_FALLBACK_PALETTE.text),
     background: sanitizeHexColor(palette?.background, SAFE_FALLBACK_PALETTE.background),
   };
+  const tokens = getSemanticTokens(safePalette);
 
   const dark = isDarkHex(safePalette.background);
   const headerText =
@@ -574,28 +582,39 @@ function buildPaletteCssVars(palette: ColorPalette): string {
       `--primary:#${safePalette.primary}`,
       `--secondary:#${safePalette.secondary}`,
       `--accent:#${safePalette.accent}`,
+      `--accent-amber:#${tokens.accentAmber}`,
+      `--accent-teal:#${tokens.accentTeal}`,
+      `--accent-crimson:#${tokens.accentCrimson}`,
+      `--card-bg:#${tokens.cardBg}`,
+      `--card-border:#${tokens.cardBorder}`,
+      `--hero-bg:#${tokens.heroBg}`,
+      `--hero-text:#${tokens.heroText}`,
+      `--hero-muted:#${tokens.heroMuted}`,
+      `--stage-bg:#${tokens.stageBg}`,
+      `--stage-border:#${tokens.stageBorder}`,
+      `--table-border:#${tokens.tableBorder}`,
       `--heading-fg:#93C5FD`,
       `--meta-fg:#C7D2FE`,
       `--surface:rgba(255,255,255,0.06)`,
       `--surface-alt:rgba(255,255,255,0.10)`,
-      `--border:rgba(255,255,255,0.18)`,
+      `--border:rgba(255,255,255,0.22)`,
       `--muted:#CBD5E1`,
-      `--def-bg:rgba(59,130,246,0.16)`,
-      `--def-border:rgba(147,197,253,0.38)`,
-      `--def-accent:#60A5FA`,
-      `--def-label:#93C5FD`,
+      `--def-bg:rgba(45,212,191,0.12)`,
+      `--def-border:rgba(45,212,191,0.42)`,
+      `--def-accent:#${tokens.accentTeal}`,
+      `--def-label:#5EEAD4`,
       `--rem-bg:rgba(245,158,11,0.16)`,
-      `--rem-border:rgba(251,191,36,0.42)`,
-      `--rem-accent:#FBBF24`,
+      `--rem-border:rgba(251,191,36,0.48)`,
+      `--rem-accent:#${tokens.accentAmber}`,
       `--rem-label:#FCD34D`,
       `--table-header-bg:#${safePalette.primary}`,
       `--table-header-text:${headerText}`,
-      `--table-stripe:rgba(255,255,255,0.04)`,
-      `--table-hover:rgba(255,255,255,0.09)`,
+      `--table-stripe:rgba(255,255,255,0.05)`,
+      `--table-hover:rgba(255,255,255,0.10)`,
       `--badge-bg:rgba(245,158,11,0.22)`,
       `--badge-text:#FCD34D`,
       `--badge-border:#F59E0B`,
-      `--mcq-bg:rgba(255,255,255,0.05)`,
+      `--mcq-bg:rgba(255,255,255,0.06)`,
       `--mcq-hover:rgba(96,165,250,0.18)`,
       `--mcq-selected-bg:rgba(59,130,246,0.26)`,
       `--mcq-selected-border:#60A5FA`,
@@ -623,33 +642,44 @@ function buildPaletteCssVars(palette: ColorPalette): string {
     `--primary:#${safePalette.primary}`,
     `--secondary:#${safePalette.secondary}`,
     `--accent:#${safePalette.accent}`,
+    `--accent-amber:#${tokens.accentAmber}`,
+    `--accent-teal:#${tokens.accentTeal}`,
+    `--accent-crimson:#${tokens.accentCrimson}`,
+    `--card-bg:#${tokens.cardBg}`,
+    `--card-border:#${tokens.cardBorder}`,
+    `--hero-bg:#${tokens.heroBg}`,
+    `--hero-text:#${tokens.heroText}`,
+    `--hero-muted:#${tokens.heroMuted}`,
+    `--stage-bg:#${tokens.stageBg}`,
+    `--stage-border:#${tokens.stageBorder}`,
+    `--table-border:#${tokens.tableBorder}`,
     `--heading-fg:${lightHeadingFg}`,
     `--meta-fg:${lightMetaFg}`,
-    `--surface:#F8FAFC`,
-    `--surface-alt:#F1F5F9`,
-    `--border:#CBD5E1`,
+    `--surface:#${tokens.stageBg}`,
+    `--surface-alt:#${tokens.cardBg}`,
+    `--border:#${tokens.cardBorder}`,
     `--muted:#4A6572`,
     `--def-bg:#EDF4F8`,
-    `--def-border:#CBD5E1`,
-    `--def-accent:#${safePalette.primary}`,
-    `--def-label:${lightHeadingFg}`,
+    `--def-border:#${tokens.cardBorder}`,
+    `--def-accent:#${tokens.accentTeal}`,
+    `--def-label:#${tokens.accentTeal}`,
     `--rem-bg:#FEF9E7`,
-    `--rem-border:#FDE68A`,
-    `--rem-accent:#D97706`,
+    `--rem-border:#${tokens.accentAmber}`,
+    `--rem-accent:#${tokens.accentAmber}`,
     `--rem-label:#92400E`,
     `--table-header-bg:#${safePalette.primary}`,
     `--table-header-text:${headerText}`,
     `--table-stripe:#F8FAFC`,
-    `--table-hover:#EEF6FB`,
+    `--table-hover:#E6F0F6`,
     `--badge-bg:#FEF3C7`,
     `--badge-text:#92400E`,
-    `--badge-border:#F59E0B`,
-    `--mcq-bg:#F8FAFC`,
-    `--mcq-hover:#EDF4F8`,
+    `--badge-border:#D97706`,
+    `--mcq-bg:#${tokens.cardBg}`,
+    `--mcq-hover:#E2ECF2`,
     `--mcq-selected-bg:#E0F2FE`,
     `--mcq-selected-border:#${safePalette.primary}`,
     `--mcq-correct-bg:#DCFCE7`,
-    `--mcq-correct-border:#16A34A`,
+    `--mcq-correct-border:#15803D`,
     `--mcq-wrong-bg:#FEE2E2`,
     `--mcq-wrong-border:#DC2626`,
   ].join(';');
@@ -1054,6 +1084,10 @@ function buildInlineControllerScript(): string {
       overviewBtn.setAttribute('aria-expanded', nextState ? 'true' : 'false');
       overviewBtn.classList.toggle('is-active', nextState);
     }
+    if (counterEl) {
+      counterEl.setAttribute('aria-expanded', nextState ? 'true' : 'false');
+      counterEl.classList.toggle('is-active', nextState);
+    }
   }
 
   function toggleBlackout(force) {
@@ -1084,7 +1118,7 @@ function buildInlineControllerScript(): string {
     box.hidden = !revealing;
     if (btn) {
       btn.setAttribute('aria-expanded', revealing ? 'true' : 'false');
-      btn.textContent = revealing ? 'Ẩn đáp án' : 'Hiện đáp án';
+      btn.textContent = revealing ? 'Ẩn đáp án (R)' : 'Hiện đáp án (R)';
     }
     if (mcq) {
       var correct = mcq.getAttribute('data-correct') || '';
@@ -1152,6 +1186,7 @@ function buildInlineControllerScript(): string {
 
   if (prevBtn) prevBtn.addEventListener('click', function() { showSlide(current - 1); });
   if (nextBtn) nextBtn.addEventListener('click', function() { showSlide(current + 1); });
+  if (counterEl) counterEl.addEventListener('click', function() { toggleOverview(); });
   if (notesBtn) notesBtn.addEventListener('click', function() { toggleNotes(); });
   if (notesClose) notesClose.addEventListener('click', function() { toggleNotes(false); });
   if (overviewBtn) overviewBtn.addEventListener('click', function() { toggleOverview(); });
@@ -1180,7 +1215,7 @@ function buildInlineControllerScript(): string {
       return;
     }
     if (overviewModal && !overviewModal.hidden) {
-      if (key === 'o' || key === 'O') { ev.preventDefault(); toggleOverview(false); }
+      if (key === 'o' || key === 'O' || key === 'g' || key === 'G') { ev.preventDefault(); toggleOverview(false); }
       return;
     }
 
@@ -1209,7 +1244,7 @@ function buildInlineControllerScript(): string {
     } else if (key === 'b' || key === 'B') {
       ev.preventDefault();
       toggleBlackout();
-    } else if (key === 'o' || key === 'O') {
+    } else if (key === 'o' || key === 'O' || key === 'g' || key === 'G') {
       ev.preventDefault();
       toggleOverview();
     } else if (key === 't' || key === 'T') {
@@ -1283,14 +1318,14 @@ html, body {
   top: 0;
   left: 0;
   right: 0;
-  height: 4px;
-  background: rgba(148, 163, 184, 0.22);
-  z-index: 20;
+  height: 5px;
+  background: rgba(148, 163, 184, 0.28);
+  z-index: 25;
 }
 .progress-fill {
   height: 100%;
   width: 0%;
-  background: linear-gradient(90deg, var(--primary), var(--accent));
+  background: linear-gradient(90deg, var(--primary), var(--accent-teal), var(--accent-amber));
   transition: width 180ms ease;
 }
 .slide {
@@ -1299,10 +1334,10 @@ html, body {
   inset: 0;
   background: var(--bg);
   color: var(--text);
-  padding: clamp(14px, 2.2vw, 30px) clamp(20px, 3vw, 42px) clamp(12px, 1.8vw, 24px);
+  padding: clamp(14px, 2.1vw, 28px) clamp(20px, 3vw, 40px) clamp(12px, 1.7vw, 22px);
   flex-direction: column;
   justify-content: space-between;
-  gap: clamp(8px, 1.2vh, 16px);
+  gap: clamp(8px, 1.15vh, 15px);
   overflow: hidden;
 }
 .slide.is-active {
@@ -1353,24 +1388,74 @@ html, body {
 .badge-slide-type {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 6px;
   font-size: clamp(10px, 0.85vw, 11px);
-  font-weight: 600;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   background: var(--surface-alt);
   color: var(--meta-fg);
   border: 1px solid var(--border);
 }
 .slide-title {
   margin: 0;
-  font-size: clamp(20px, 2.35vw, 34px);
+  padding-bottom: 6px;
+  border-bottom: 2.5px solid var(--border);
+  font-size: clamp(20px, 2.3vw, 33px);
   line-height: 1.2;
   font-weight: 800;
   color: var(--heading-fg);
   letter-spacing: -0.01em;
   flex-shrink: 0;
+}
+.archetype-visual-dominant .slide-title {
+  border-bottom-color: var(--accent-teal);
+}
+.archetype-quiz-card .slide-title {
+  border-bottom-color: var(--accent-amber);
+}
+.archetype-comparison-split .slide-title {
+  border-bottom-color: var(--primary);
+}
+/* Archetype 1: Hero Cover (rich dark editorial canvas + framed right visual preview) */
+.slide--hero.archetype-hero-cover {
+  background: linear-gradient(135deg, var(--hero-bg) 0%, #102532 100%);
+  color: var(--hero-text);
+  box-shadow: inset 10px 0 0 var(--accent-amber);
+}
+.slide--hero.archetype-hero-cover .breadcrumb {
+  color: var(--accent-amber);
+}
+.slide--hero.archetype-hero-cover .badge-slide-type {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--hero-text);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.slide--hero.archetype-hero-cover .slide-title {
+  border-bottom: none;
+  padding-bottom: 0;
+  color: var(--hero-text);
+}
+.slide--hero.archetype-hero-cover .hero-subtitles {
+  color: var(--hero-muted);
+}
+.slide--hero.archetype-hero-cover .slide-footer {
+  border-top-color: rgba(45, 212, 191, 0.35);
+  color: var(--hero-muted);
+}
+.slide--hero.archetype-hero-cover .slide-number-tag {
+  color: var(--hero-muted);
+}
+.slide--hero.archetype-hero-cover .visual-frame {
+  background: #FFFFFF;
+  color: #1E293B;
+  border: 2px solid var(--card-border);
+  border-top: 5px solid var(--accent-amber);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+}
+.slide--hero.archetype-hero-cover .visual-caption {
+  color: var(--hero-muted);
 }
 .slide--hero .slide-main {
   justify-content: center;
@@ -1378,12 +1463,12 @@ html, body {
   text-align: center;
 }
 .slide--hero .slide-title {
-  font-size: clamp(24px, 3vw, 44px);
+  font-size: clamp(26px, 3.1vw, 44px);
   text-align: center;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 .slide--hero.has-visual .slide-title {
-  font-size: clamp(22px, 2.5vw, 36px);
+  font-size: clamp(24px, 2.7vw, 38px);
   text-align: left;
 }
 .slide--hero.has-visual .slide-main {
@@ -1391,28 +1476,44 @@ html, body {
   align-items: stretch;
 }
 .hero-accent-bar {
-  width: 72px;
+  width: 84px;
   height: 5px;
   border-radius: 3px;
-  background: var(--primary);
+  background: var(--accent-amber);
   margin: 0 auto 14px;
 }
 .slide--hero.has-visual .hero-accent-bar {
-  margin: 0 0 12px;
+  margin: 0 0 14px;
 }
 .slide-main {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
   grid-template-columns: 1fr;
-  gap: clamp(14px, 2vw, 28px);
+  gap: clamp(14px, 1.9vw, 26px);
   align-items: stretch;
 }
 .slide-main.layout-split {
-  grid-template-columns: minmax(0, 48%) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 46%) minmax(0, 54%);
 }
+/* Archetype 2: Visual-Dominant (~36% compact annotation rail + ~64% dominant visual stage) */
 .slide-main.layout-visual-primary {
-  grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 36%) minmax(0, 64%);
+}
+/* Archetype 3: Comparison-Split (~38% key takeaways + ~62% prominent bordered table/comparison) */
+.slide-main.layout-comparison {
+  grid-template-columns: minmax(0, 38%) minmax(0, 62%);
+}
+/* Archetype 4: Cards-Grid (structured numbered cards/tiles) */
+.slide-main.layout-cards-split {
+  grid-template-columns: minmax(0, 47%) minmax(0, 53%);
+}
+.slide-main.layout-cards-full {
+  grid-template-columns: 1fr;
+}
+/* Archetype 5: Quiz-Card (generous numbered question cards + compact reference rail) */
+.slide-main.layout-quiz-split {
+  grid-template-columns: minmax(0, 56%) minmax(0, 44%);
 }
 .slide-main.layout-visual-only {
   grid-template-columns: 1fr;
@@ -1425,6 +1526,13 @@ html, body {
   min-height: 0;
   overflow-y: auto;
   padding-right: 4px;
+}
+.archetype-visual-dominant.has-visual .slide-text-col {
+  background: var(--surface);
+  border: 1.5px solid var(--card-border);
+  border-left: 5px solid var(--accent-teal);
+  border-radius: 10px;
+  padding: clamp(10px, 1.2vw, 16px);
 }
 .slide--hero:not(.has-visual) .slide-text-col {
   justify-content: center;
@@ -1440,7 +1548,7 @@ html, body {
   flex-direction: column;
   gap: 8px;
   font-size: clamp(14px, 1.45vw, 22px);
-  line-height: 1.45;
+  line-height: 1.48;
   color: var(--muted);
 }
 .bullet-list {
@@ -1449,8 +1557,8 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: clamp(6px, 0.9vh, 12px);
-  font-size: clamp(13px, 1.35vw, 20px);
-  line-height: 1.42;
+  font-size: clamp(13px, 1.32vw, 19.5px);
+  line-height: 1.44;
 }
 .bullet-list li {
   color: var(--text);
@@ -1464,14 +1572,102 @@ html, body {
   color: var(--muted);
   list-style-type: circle;
 }
+/* Structured numbered cards for cards-grid & quiz-card archetypes */
+.cards-grid-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: clamp(8px, 1.05vh, 13px);
+}
+.layout-cards-full .cards-grid-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(10px, 1.3vw, 18px);
+}
+.tile-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: clamp(10px, 1.15vw, 15px) clamp(12px, 1.3vw, 17px);
+  border-radius: 9px;
+  background: var(--card-bg);
+  border: 1.5px solid var(--card-border);
+  border-left: 5px solid var(--primary);
+  font-size: clamp(13px, 1.25vw, 18.5px);
+  line-height: 1.42;
+  color: var(--text);
+}
+.tile-card:nth-child(3n + 2) {
+  border-left-color: var(--accent-teal);
+}
+.tile-card:nth-child(3n + 3) {
+  border-left-color: var(--accent-amber);
+}
+.tile-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  background: var(--primary);
+  color: var(--table-header-text);
+  font-weight: 800;
+  font-size: 0.85em;
+  flex-shrink: 0;
+}
+.tile-card:nth-child(3n + 2) .tile-num {
+  background: var(--accent-teal);
+  color: #FFFFFF;
+}
+.tile-card:nth-child(3n + 3) .tile-num {
+  background: var(--accent-amber);
+  color: #FFFFFF;
+}
+.quiz-question-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(5px, 0.72vh, 8px);
+}
+.quiz-question-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: clamp(7px, 0.78vw, 10px) clamp(10px, 1.15vw, 14px);
+  border-radius: 8px;
+  background: var(--card-bg);
+  border: 1.5px solid var(--card-border);
+  border-left: 5px solid var(--accent-amber);
+  font-size: clamp(12px, 1.16vw, 16.5px);
+  line-height: 1.36;
+  color: var(--text);
+}
+.quiz-q-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--accent-amber);
+  color: #FFFFFF;
+  font-weight: 800;
+  font-size: 0.85em;
+  flex-shrink: 0;
+}
 .callout-card {
   border-radius: 8px;
   padding: clamp(8px, 1vw, 13px) clamp(10px, 1.2vw, 16px);
-  border: 1px solid var(--def-border);
+  border: 1.5px solid var(--def-border);
   border-left: 5px solid var(--def-accent);
   background: var(--def-bg);
   font-size: clamp(12px, 1.1vw, 16px);
-  line-height: 1.4;
+  line-height: 1.42;
 }
 .callout-card--remember {
   background: var(--rem-bg);
@@ -1513,13 +1709,13 @@ html, body {
 .mcq-block {
   display: flex;
   flex-direction: column;
-  gap: clamp(6px, 0.9vh, 10px);
+  gap: clamp(6px, 0.8vh, 9px);
 }
 .mcq-prompt {
   margin: 0 0 2px;
-  font-size: clamp(13px, 1.35vw, 19px);
+  font-size: clamp(13px, 1.25vw, 17.5px);
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.38;
   color: var(--text);
 }
 .mcq-options {
@@ -1581,11 +1777,11 @@ html, body {
   margin-top: 2px;
 }
 .mcq-reveal-btn {
-  padding: 7px 14px;
+  padding: 6px 14px;
   border-radius: 7px;
-  border: 1px solid var(--primary);
-  background: var(--primary);
-  color: var(--table-header-text);
+  border: 1px solid var(--accent-teal);
+  background: var(--accent-teal);
+  color: #FFFFFF;
   font-family: inherit;
   font-size: clamp(11px, 1.05vw, 14px);
   font-weight: 700;
@@ -1595,13 +1791,54 @@ html, body {
   filter: brightness(1.08);
 }
 .mcq-answer-box {
-  padding: 9px 13px;
-  border-radius: 8px;
+  padding: 9px 12px;
+  border-radius: 9px;
   border: 1.5px solid var(--mcq-correct-border);
   background: var(--mcq-correct-bg);
   color: var(--text);
-  font-size: clamp(12px, 1.1vw, 15px);
-  line-height: 1.42;
+  font-size: clamp(11.5px, 1.05vw, 14.5px);
+  line-height: 1.4;
+}
+.qa-answer-header {
+  margin-bottom: 6px;
+  font-size: clamp(11px, 1vw, 13.5px);
+  letter-spacing: 0.02em;
+}
+.qa-answer-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 6px;
+}
+.qa-answer-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid var(--mcq-correct-border);
+  color: #1E293B;
+}
+.qa-answer-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 21px;
+  height: 21px;
+  border-radius: 6px;
+  background: var(--accent-teal);
+  color: #FFFFFF;
+  font-weight: 800;
+  font-size: 0.85em;
+  flex-shrink: 0;
+}
+.qa-answer-hint {
+  margin-top: 6px;
+  font-size: 0.92em;
+  opacity: 0.92;
 }
 .slide-visual-col {
   display: flex;
@@ -1618,8 +1855,8 @@ html, body {
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--stage-bg);
+  border: 2px solid var(--stage-border);
   border-radius: 10px;
   padding: clamp(10px, 1.2vw, 16px);
   overflow: hidden;
@@ -1650,13 +1887,13 @@ html, body {
 .native-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: clamp(11px, 1.08vw, 15px);
-  line-height: 1.38;
+  font-size: clamp(11.5px, 1.08vw, 15px);
+  line-height: 1.4;
 }
 .native-table th,
 .native-table td {
-  border: 1px solid var(--border);
-  padding: clamp(6px, 0.75vw, 10px) clamp(8px, 0.95vw, 13px);
+  border: 1.5px solid var(--table-border);
+  padding: clamp(7px, 0.8vw, 11px) clamp(9px, 1vw, 14px);
   text-align: left;
   vertical-align: top;
 }
@@ -1671,14 +1908,38 @@ html, body {
 .native-table tbody tr:hover {
   background: var(--table-hover);
 }
+.archetype-comparison-split .native-table tbody td:first-child {
+  font-weight: 700;
+}
 .native-list {
   margin: 0;
-  padding-left: 1.35em;
+  padding: 0;
+  list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  font-size: clamp(12px, 1.2vw, 17px);
+  gap: 9px;
+  font-size: clamp(12.5px, 1.18vw, 17px);
   line-height: 1.45;
+}
+.native-list li {
+  background: var(--bg);
+  border: 1.5px solid var(--card-border);
+  border-left: 5px solid var(--accent-teal);
+  border-radius: 8px;
+  padding: clamp(8px, 0.9vw, 12px) clamp(11px, 1.15vw, 15px);
+  color: var(--text);
+}
+ol.native-list {
+  counter-reset: nl-counter;
+}
+ol.native-list li {
+  counter-increment: nl-counter;
+  border-left-color: var(--accent-amber);
+}
+ol.native-list li::before {
+  content: counter(nl-counter) '. ';
+  font-weight: 800;
+  color: var(--heading-fg);
 }
 .visual-fallback-card {
   width: 100%;
@@ -1719,7 +1980,7 @@ html, body {
 }
 .visual-caption {
   margin-top: 8px;
-  font-size: clamp(10px, 0.95vw, 13px);
+  font-size: clamp(11px, 0.98vw, 13.5px);
   font-style: italic;
   color: var(--muted);
   text-align: center;
@@ -1731,7 +1992,7 @@ html, body {
   gap: 16px;
   padding-top: 6px;
   border-top: 1px solid var(--border);
-  font-size: clamp(9px, 0.85vw, 12px);
+  font-size: clamp(11px, 0.92vw, 13px);
   color: var(--muted);
   flex-shrink: 0;
 }
@@ -2168,11 +2429,11 @@ export class HtmlBuilder {
 
     <nav class="toolbar" aria-label="Điều khiển trình chiếu">
       <button id="btn-prev" class="tb-btn" type="button" title="Slide trước (←)">◀</button>
-      <span id="slide-counter" class="tb-counter">1 / ${slides.length}</span>
+      <button id="slide-counter" class="tb-btn tb-counter" type="button" aria-expanded="false" title="Nhảy nhanh tới slide (G / O)">1 / ${slides.length}</button>
       <button id="btn-next" class="tb-btn" type="button" title="Slide sau (→ / Space)">▶</button>
       <span class="tb-sep" aria-hidden="true"></span>
       <button id="btn-notes" class="tb-btn" type="button" aria-expanded="false" title="Ghi chú giảng viên (N / P)">Ghi chú (N)</button>
-      <button id="btn-overview" class="tb-btn" type="button" aria-expanded="false" title="Tổng quan slide (O)">Tổng quan (O)</button>
+      <button id="btn-overview" class="tb-btn" type="button" aria-expanded="false" title="Tổng quan slide (G / O)">Tổng quan (G)</button>
       <button id="btn-timer" class="tb-btn" type="button" title="Bắt đầu/tạm dừng đồng hồ (T)">⏱ <span id="timer-display">00:00</span></button>
       <button id="btn-timer-reset" class="tb-btn" type="button" title="Đặt lại đồng hồ (Shift+T)">↻</button>
       <button id="btn-blackout" class="tb-btn" type="button" title="Màn hình đen (B)">Đen (B)</button>
@@ -2479,7 +2740,73 @@ export class HtmlBuilder {
     </div>`;
   }
 
-  private renderBodyContent(slide: SlideItem, isHero: boolean): string {
+  /**
+   * Parse multi-item numbered answer strings (e.g. "1. ... 2. ... 3. ... 4. ...") into
+   * cleanly formatted multi-line Q&A answer cards so answers are NEVER squashed onto 1 raw line.
+   * Single-item answers stay inline verbatim (`<strong>Đáp án:</strong> ...`).
+   */
+  private renderFormattedAnswerBody(answerText: string, labelText: string): string {
+    const trimmed = answerText.trim();
+    // Detect >= 2 numbered segments: "1. ... 2. ...", "Câu 1: ... Câu 2: ...", or multiline "1) ...\n2) ..."
+    const multiNumRe = /(?:^|\s|;|\n)(?:Câu\s*)?(\d{1,2})[.:)]\s+/gi;
+    const matches = [...trimmed.matchAll(multiNumRe)];
+
+    if (matches.length >= 2) {
+      const qaItems: Array<{ num: string; text: string }> = [];
+      for (let i = 0; i < matches.length; i++) {
+        const startIdx = (matches[i].index ?? 0) + matches[i][0].length;
+        const endIdx = i + 1 < matches.length ? (matches[i + 1].index ?? trimmed.length) : trimmed.length;
+        const segText = trimmed.slice(startIdx, endIdx).replace(/[;\s]+$/, '').trim();
+        if (segText) {
+          qaItems.push({ num: matches[i][1], text: segText });
+        }
+      }
+      if (qaItems.length >= 2) {
+        const itemsHtml = qaItems
+          .map(
+            (item) =>
+              `<li class="qa-answer-item">` +
+              `<span class="qa-answer-num">${escapeHtml(item.num)}</span>` +
+              `<span class="qa-answer-text">${escapeHtml(item.text)}</span>` +
+              `</li>`
+          )
+          .join('');
+        return (
+          `<div class="qa-answer-header"><strong>${escapeHtml(labelText)}</strong></div>` +
+          `<ol class="qa-answer-list">${itemsHtml}</ol>`
+        );
+      }
+    }
+
+    // Also handle multi-line newline-separated answers
+    const rawLines = trimmed
+      .split(/\r?\n+/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (rawLines.length >= 2) {
+      const itemsHtml = rawLines
+        .map(
+          (line, idx) =>
+            `<li class="qa-answer-item">` +
+            `<span class="qa-answer-num">${idx + 1}</span>` +
+            `<span class="qa-answer-text">${escapeHtml(line)}</span>` +
+            `</li>`
+        )
+        .join('');
+      return (
+        `<div class="qa-answer-header"><strong>${escapeHtml(labelText)}</strong></div>` +
+        `<ol class="qa-answer-list">${itemsHtml}</ol>`
+      );
+    }
+
+    return `<strong>${escapeHtml(labelText)}</strong> ${escapeHtml(trimmed)}`;
+  }
+
+  private renderBodyContent(
+    slide: SlideItem,
+    isHero: boolean,
+    archetype: LayoutArchetype
+  ): string {
     const bullets = this.collectBodyBullets(slide);
     const parts: string[] = [];
 
@@ -2500,22 +2827,23 @@ export class HtmlBuilder {
 
       let answerSection = '';
       if (parsedMcq.answerText) {
+        const formattedAnswer = this.renderFormattedAnswerBody(parsedMcq.answerText, 'Đáp án:');
         answerSection =
           `<div class="mcq-actions">` +
-          `<button type="button" class="mcq-reveal-btn" aria-expanded="false">Hiện đáp án</button>` +
+          `<button type="button" class="mcq-reveal-btn" aria-expanded="false">Hiện đáp án (R)</button>` +
           `</div>` +
           `<div class="mcq-answer-box" hidden>` +
-          `<strong>Đáp án:</strong> ${escapeHtml(parsedMcq.answerText)}` +
-          `${parsedMcq.hintText ? `<div style="margin-top:4px;"><em>Gợi ý:</em> ${escapeHtml(parsedMcq.hintText)}</div>` : ''}` +
+          formattedAnswer +
+          `${parsedMcq.hintText ? `<div class="qa-answer-hint"><em>Gợi ý:</em> ${escapeHtml(parsedMcq.hintText)}</div>` : ''}` +
           `</div>`;
       } else if (parsedMcq.questionOnlyText) {
         answerSection =
           `<div class="mcq-actions">` +
-          `<button type="button" class="mcq-reveal-btn" aria-expanded="false">Hiện đáp án</button>` +
+          `<button type="button" class="mcq-reveal-btn" aria-expanded="false">Hiện đáp án (R)</button>` +
           `</div>` +
           `<div class="mcq-answer-box" hidden>` +
           `<strong>Gợi ý kiểm tra:</strong> ${escapeHtml(parsedMcq.questionOnlyText)}` +
-          `${parsedMcq.hintText ? `<div style="margin-top:4px;"><em>Gợi ý:</em> ${escapeHtml(parsedMcq.hintText)}</div>` : ''}` +
+          `${parsedMcq.hintText ? `<div class="qa-answer-hint"><em>Gợi ý:</em> ${escapeHtml(parsedMcq.hintText)}</div>` : ''}` +
           `</div>`;
       }
 
@@ -2537,6 +2865,36 @@ export class HtmlBuilder {
             .map((b) => `<div>${escapeHtml(b)}</div>`)
             .join('')}</div>`
         );
+      } else if (archetype === 'cards-grid') {
+        const tilesHtml = bullets
+          .map((bullet, idx) => {
+            const trimmed = bullet.trim();
+            const isSub = trimmed.startsWith('- ') || trimmed.startsWith('– ');
+            const content = isSub ? trimmed.slice(2).trim() : trimmed;
+            return (
+              `<li class="tile-card">` +
+              `<span class="tile-num">${idx + 1}</span>` +
+              `<span>${escapeHtml(content)}</span>` +
+              `</li>`
+            );
+          })
+          .join('');
+        parts.push(`<ol class="cards-grid-list">${tilesHtml}</ol>`);
+      } else if (archetype === 'quiz-card') {
+        const cardsHtml = bullets
+          .map((bullet, idx) => {
+            const trimmed = bullet.trim();
+            const isSub = trimmed.startsWith('- ') || trimmed.startsWith('– ');
+            const content = isSub ? trimmed.slice(2).trim() : trimmed;
+            return (
+              `<li class="quiz-question-card">` +
+              `<span class="quiz-q-badge">${idx + 1}</span>` +
+              `<span>${escapeHtml(content)}</span>` +
+              `</li>`
+            );
+          })
+          .join('');
+        parts.push(`<ol class="quiz-question-list">${cardsHtml}</ol>`);
       } else {
         const itemsHtml = bullets
           .map((bullet) => {
@@ -2550,7 +2908,7 @@ export class HtmlBuilder {
       }
     }
 
-    // Structured definitionBox
+    // Structured definitionBox (Teal accent card)
     if (slide.definitionBox?.text && slide.definitionBox.text.trim().length > 0) {
       const label = slide.definitionBox.label?.trim() || 'ĐỊNH NGHĨA';
       parts.push(
@@ -2561,7 +2919,7 @@ export class HtmlBuilder {
       );
     }
 
-    // Structured rememberBox
+    // Structured rememberBox (Amber accent card)
     const rememberItems = Array.isArray(slide.rememberBox?.items)
       ? slide.rememberBox.items.map((it) => String(it ?? '').trim()).filter(Boolean)
       : [];
@@ -2577,19 +2935,19 @@ export class HtmlBuilder {
       );
     }
 
-    // Non-MCQ miniCheck collapsible check card
+    // Non-MCQ miniCheck collapsible check card with formatted multi-line Q&A answer cards
     if (!parsedMcq && slide.miniCheck && (slide.miniCheck.question || slide.miniCheck.answer)) {
       const q = slide.miniCheck.question?.trim() || '';
       const a = slide.miniCheck.answer?.trim() || '';
       const h = slide.miniCheck.hint?.trim() || '';
       const revealHtml = a
-        ? `<strong>Đáp án:</strong> ${escapeHtml(a)}`
+        ? this.renderFormattedAnswerBody(a, 'Đáp án:')
         : `<strong>Gợi ý kiểm tra:</strong> ${escapeHtml(q)}`;
       parts.push(
         `<div class="mcq-block">` +
           `${q && a ? `<p class="mcq-prompt">${escapeHtml(q)}</p>` : ''}` +
-          `<div class="mcq-actions"><button type="button" class="mcq-reveal-btn" aria-expanded="false">Hiện đáp án</button></div>` +
-          `<div class="mcq-answer-box" hidden>${revealHtml}${h ? `<div><em>Gợi ý:</em> ${escapeHtml(h)}</div>` : ''}</div>` +
+          `<div class="mcq-actions"><button type="button" class="mcq-reveal-btn" aria-expanded="false">Hiện đáp án (R)</button></div>` +
+          `<div class="mcq-answer-box" hidden>${revealHtml}${h ? `<div class="qa-answer-hint"><em>Gợi ý:</em> ${escapeHtml(h)}</div>` : ''}</div>` +
           `</div>`
       );
     }
@@ -2713,18 +3071,36 @@ export class HtmlBuilder {
     visualMap: Map<number, GeneratorResult>
   ): Promise<string> {
     const slideType = slide.type || 'content';
-    const isHero = OPENING_OR_DIVIDER_TYPES.has(slideType);
     const visualHtml = await this.renderVisualColumn(slide, visualMap);
     const hasVisual = visualHtml !== null;
-    const bodyHtml = this.renderBodyContent(slide, isHero);
+    const archetype = resolveLayoutArchetype(
+      slideType,
+      hasVisual,
+      slide.visual?.layoutIntent,
+      slide.visual?.kind
+    );
+    const isHero = archetype === 'hero-cover' || OPENING_OR_DIVIDER_TYPES.has(slideType);
+    const bodyHtml = this.renderBodyContent(slide, isHero, archetype);
     const hasBody = bodyHtml.trim().length > 0;
     const hasTextCol = hasBody || isHero;
 
-    let mainLayoutClass = 'layout-full';
+    let mainLayoutClass = archetype === 'cards-grid' ? 'layout-cards-full' : 'layout-full';
     if (hasVisual && hasTextCol) {
-      mainLayoutClass = VISUAL_PRIMARY_TYPES.has(slideType)
-        ? 'layout-visual-primary'
-        : 'layout-split';
+      if (isHero) {
+        mainLayoutClass = 'layout-split';
+      } else if (archetype === 'visual-dominant') {
+        mainLayoutClass = 'layout-visual-primary';
+      } else if (archetype === 'comparison-split') {
+        mainLayoutClass = 'layout-comparison';
+      } else if (archetype === 'cards-grid') {
+        mainLayoutClass = 'layout-cards-split';
+      } else if (archetype === 'quiz-card') {
+        mainLayoutClass = 'layout-quiz-split';
+      } else {
+        mainLayoutClass = VISUAL_PRIMARY_TYPES.has(slideType)
+          ? 'layout-visual-primary'
+          : 'layout-split';
+      }
     } else if (hasVisual && !hasTextCol) {
       mainLayoutClass = 'layout-visual-only';
     }
@@ -2756,6 +3132,7 @@ export class HtmlBuilder {
     const slideVars = buildPaletteCssVars(palette);
     const slideClasses = [
       'slide',
+      `archetype-${archetype}`,
       index === 0 ? 'is-active' : '',
       isHero ? 'slide--hero' : '',
       hasVisual ? 'has-visual' : '',
@@ -2777,7 +3154,7 @@ export class HtmlBuilder {
 
     const notesSourceHtml = this.renderPresenterNotesSource(slide);
 
-    return `<section class="${slideClasses}" style="${slideVars}" data-slide-index="${index}" data-slide-number="${escapeHtml(slide.slideNumber)}" data-slide-type="${escapeHtml(slideType)}" data-timer-seconds="${timerSeconds}" aria-hidden="${index === 0 ? 'false' : 'true'}">
+    return `<section class="${slideClasses}" style="${slideVars}" data-slide-index="${index}" data-slide-number="${escapeHtml(slide.slideNumber)}" data-slide-type="${escapeHtml(slideType)}" data-timer-seconds="${timerSeconds}" data-layout-archetype="${escapeHtml(archetype)}" aria-hidden="${index === 0 ? 'false' : 'true'}">
         <header class="slide-header">
           <div class="breadcrumb">${breadcrumbHtml}</div>
           <div class="header-badges">

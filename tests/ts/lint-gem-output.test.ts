@@ -6,12 +6,15 @@ import { join, resolve } from 'node:path';
 // @ts-expect-error ESM script module without companion .d.ts
 import {
   countWords,
+  findSlideMetaTalk,
+  hasNonEmptyCalloutBox,
   hasPopulatedVisualSpec,
   lintDeck,
   parseJsonDeck,
   parseMarkdownPrompts,
   LEVEL1_SLIDE_TYPES,
   LEVEL_1_TYPES,
+  VISUAL_HEAVY_SLIDE_TYPES,
 } from '../../scripts/lint-gem-output.mjs';
 
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -31,6 +34,26 @@ const VALID_SPEAKER_NOTES =
   'Khi nắm vững quy trình này các em sẽ dễ dàng áp dụng vào bài tập thực hành và tránh được những sai sót thường gặp trong quá trình thiết kế hệ thống thực tế.';
 
 function makeValidSlide(slideNumber: number, session: string) {
+  const visualPercent = slideNumber % 2 === 0 ? 60 : 50;
+  const calloutField =
+    slideNumber % 3 === 1
+      ? {
+          definitionBox: {
+            label: 'ĐỊNH NGHĨA CHUẨN',
+            text: `Khái niệm cốt lõi chuẩn hóa cho nội dung bài giảng số ${slideNumber}.`,
+          },
+        }
+      : slideNumber % 3 === 2
+        ? {
+            rememberBox: {
+              label: 'GHI NHỚ',
+              items: [
+                `Kiểm chứng luồng tín hiệu đầu vào và đầu ra ở bước ${slideNumber}.`,
+              ],
+            },
+          }
+        : {};
+
   return {
     slideNumber,
     title: `Khái niệm cốt lõi số ${slideNumber}`,
@@ -44,11 +67,19 @@ function makeValidSlide(slideNumber: number, session: string) {
       'So sánh ưu nhược điểm của từng cấu trúc mạch trong điều kiện hoạt động chuẩn.',
       'Tổng hợp các bước kiểm chứng thông số kỹ thuật trước khi triển khai thực tế.',
     ],
+    ...calloutField,
     visual: {
       kind: 'diagram',
       mode: 'reconstruct',
       altText: `Sơ đồ khối minh họa cơ chế hoạt động của khối chức năng số ${slideNumber}.`,
       description: `Sơ đồ khối 3 bước minh họa luồng xử lý bài ${slideNumber}.`,
+      renderDescription: `DIAGRAM TYPE: block diagram (LR). NODES: IN -> PROC_${slideNumber} -> OUT. STYLE: academic blue #2E5266.`,
+      caption: `Hình 1.${slideNumber}: Luồng xử lý tín hiệu khối chức năng số ${slideNumber}.`,
+      layoutIntent: {
+        twoColumn: true,
+        visualPercent,
+        captionPosition: 'below_visual',
+      },
       visualSpec: {
         diagram: {
           nodes: [
@@ -104,7 +135,7 @@ afterEach(async () => {
 describe('lint-gem-output Metric #13 (session-slide-cap)', () => {
   it('passes a 45-min session with 12 slides (Buổi 1)', () => {
     const report = lintDeck(buildParsedDeck(12, 'Buổi 1'));
-    expect(report.version).toBe('v6.0.1 (45-min default)');
+    expect(report.version).toBe('v6.1.0 (45-min default)');
     expect(report.sessionMinutes).toBe(45);
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
@@ -294,7 +325,7 @@ describe('lint-gem-output v5.1.1 security & parity regressions', () => {
     expect(report.passed).toBe(true);
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
-    expect(report.metrics.bulletCount.label).toBe('Bullet count (4–6 core; 0–6 L1; ≤10 max)');
+    expect(report.metrics.bulletCount.label).toBe('Bullet count (2–5 visual; 3–6 text; 0–6 L1)');
     expect(report.metrics.bulletCount.status).toBe('PASS');
 
     // Core content slide with 2 bullets must still trigger a bullet-count warning
@@ -436,7 +467,7 @@ describe('lint-gem-output v6.0.0 defaultStyle & visualSpec hardening', () => {
     expect(parsed.defaultStyle?.layout?.marginPx).toBe(30);
 
     const report = lintDeck(parsed);
-    expect(report.version).toBe('v6.0.1 (45-min default)');
+    expect(report.version).toBe('v6.1.0 (45-min default)');
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
     expect(report.metrics.safeMargin).toEqual({
@@ -520,19 +551,19 @@ describe('lint-gem-output v6.0.0 defaultStyle & visualSpec hardening', () => {
   });
 });
 
-describe('lint-gem-output v6.0.1 golden fixtures & hardening', () => {
-  it('passes evals/golden/he_thong_so_dem_45m_v6.stage4a.json with ALL 13 metrics PASS under --strict', () => {
+describe('lint-gem-output v6.1.0 golden fixtures & hardening', () => {
+  it('passes evals/golden/he_thong_so_dem_45m_v6.stage4a.json with ALL 16 metrics PASS under --strict', () => {
     const goldenV6Path = join(REPO_ROOT, 'evals', 'golden', 'he_thong_so_dem_45m_v6.stage4a.json');
     const report = runLinterCliJson([goldenV6Path, '--strict']);
 
-    expect(report.version).toBe('v6.0.1 (45-min default)');
+    expect(report.version).toBe('v6.1.0 (45-min default)');
     expect(report.passed).toBe(true);
     expect(report.slideCount).toBe(10);
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
 
     const metricEntries = Object.entries(report.metrics) as Array<[string, { status: string }]>;
-    expect(metricEntries).toHaveLength(13);
+    expect(metricEntries).toHaveLength(16);
     for (const [key, m] of metricEntries) {
       expect(m.status, `Expected metric "${key}" to be PASS`).toBe('PASS');
     }
@@ -709,4 +740,532 @@ describe('lint-gem-output v6.0.1 golden fixtures & hardening', () => {
     expect(report.warningCount).toBe(0);
   });
 });
+
+describe('lint-gem-output v6.1.0 16-gate semantic quality & visual-heavy bullets', () => {
+  it('allows 2–5 bullets on visual-heavy core types and 3–6 on text-led core/closing types without filler padding', () => {
+    for (const vt of ['diagram', 'table', 'comparison', 'architecture', 'chart', 'timeline', 'process', 'equation']) {
+      expect(VISUAL_HEAVY_SLIDE_TYPES.has(vt)).toBe(true);
+    }
+
+    // Visual-heavy slides with 2 bullets PASS cleanly under strict mode
+    const visualSlides = [
+      {
+        ...makeValidSlide(1, 'Buổi 1'),
+        type: 'diagram',
+        bulletsOnSlide: [
+          'Mạch tổ hợp không nhớ; mạch tuần tự có đường hồi tiếp.',
+          'Đường hồi tiếp đưa trạng thái đầu ra trở lại khối logic.',
+        ],
+      },
+      {
+        ...makeValidSlide(2, 'Buổi 1'),
+        type: 'table',
+        bulletsOnSlide: [
+          'Bốn ký hiệu kích biểu diễn tác động theo mức và theo sườn.',
+          'Vòng tròn nhỏ chỉ tích cực mức thấp; tam giác chỉ kích sườn.',
+        ],
+      },
+      {
+        ...makeValidSlide(3, 'Buổi 1'),
+        type: 'comparison',
+        bulletsOnSlide: [
+          'Bù 1 có hai số 0 (+0, −0) với dải [−127, +127].',
+          'Bù 2 chỉ giữ một số 0, mở rộng dải thành [−128, +127].',
+          'Cộng bù 2 bỏ bit nhớ tràn MSB, không cần cộng vòng.',
+        ],
+      },
+      // Text-led core & closing types with 3 bullets PASS cleanly
+      {
+        ...makeValidSlide(4, 'Buổi 1'),
+        type: 'concept',
+        bulletsOnSlide: [
+          'Thanh ghi n bit tách thành một bit dấu MSB và n−1 bit độ lớn.',
+          'MSB bằng 0 biểu thị số dương; MSB bằng 1 biểu thị số âm.',
+          'Biểu diễn dấu - độ lớn có hai mã số 0 gây phức tạp mạch cộng.',
+        ],
+      },
+      {
+        ...makeValidSlide(5, 'Buổi 1'),
+        type: 'conclusion_guidance',
+        bulletsOnSlide: [
+          'Mã bù 2 chuẩn hóa biểu diễn số nguyên có dấu trong CPU hiện đại.',
+          'Phép trừ quy về phép cộng bù 2 dùng chung một bộ cộng ALU.',
+          'Hoàn thành bài tập 1.12–1.18 và đọc trước Mục 1.3 về BCD/Gray.',
+        ],
+      },
+    ];
+
+    const passReport = lintDeck(
+      {
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: visualSlides,
+      },
+      { strict: true }
+    );
+    expect(passReport.errorCount).toBe(0);
+    expect(passReport.warningCount).toBe(0);
+    expect(passReport.metrics.bulletCount.status).toBe('PASS');
+
+    // Visual-heavy slide with 1 bullet or 6 bullets triggers bullet-count warning
+    const tooFewVisual = {
+      ...makeValidSlide(1, 'Buổi 1'),
+      type: 'diagram',
+      bulletsOnSlide: ['Chỉ có đúng một gạch đầu dòng quá thưa.'],
+    };
+    const tooManyVisual = {
+      ...makeValidSlide(2, 'Buổi 1'),
+      type: 'table',
+      bulletsOnSlide: [
+        'Ý 1 ngắn gọn.',
+        'Ý 2 ngắn gọn.',
+        'Ý 3 ngắn gọn.',
+        'Ý 4 ngắn gọn.',
+        'Ý 5 ngắn gọn.',
+        'Ý 6 gây rối bố cục bảng.',
+      ],
+    };
+    const warnReport = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      defaultStyle: null,
+      theme: null,
+      slides: [tooFewVisual, tooManyVisual],
+    });
+    expect(warnReport.errorCount).toBe(0);
+    expect(warnReport.warningCount).toBe(2);
+    expect(warnReport.warnings.every((w: { rule: string }) => w.rule === 'bullet-count')).toBe(true);
+    expect(warnReport.metrics.bulletCount.status).toBe('WARN');
+  });
+
+  it('Gate 14 (distinctRenderDescription): warns on isolated 1-slide copy-paste in default mode, errors in --strict and on >=2 copy-pasted slides', () => {
+    const copiedSlide = makeValidSlide(1, 'Buổi 1');
+    copiedSlide.visual.description = 'Sơ đồ khối luồng tín hiệu vào ra của mạch logic.';
+    copiedSlide.visual.renderDescription = '  SƠ ĐỒ KHỐI   luồng tín hiệu vào ra của mạch logic. ';
+
+    const singleBatch = {
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      defaultStyle: null,
+      theme: null,
+      slides: [copiedSlide],
+    };
+
+    const defaultReport = lintDeck(singleBatch, { strict: false });
+    expect(defaultReport.errorCount).toBe(0);
+    expect(defaultReport.warningCount).toBe(1);
+    expect(defaultReport.warnings[0].rule).toBe('distinct-render-description');
+    expect(defaultReport.metrics.distinctRenderDescription.status).toBe('WARN');
+
+    const strictReport = lintDeck(singleBatch, { strict: true });
+    expect(strictReport.errorCount).toBe(1);
+    expect(strictReport.errors[0].rule).toBe('distinct-render-description');
+    expect(strictReport.metrics.distinctRenderDescription.status).toBe('FAIL');
+
+    // >= 2 slides copy-pasting escalates to hard ERROR even in default mode (also tests omitted renderDescription with description === altText)
+    const copiedAltSlide = makeValidSlide(2, 'Buổi 1');
+    delete (copiedAltSlide.visual as Record<string, unknown>).renderDescription;
+    copiedAltSlide.visual.description = copiedAltSlide.visual.altText;
+
+    const multiReport = lintDeck(
+      {
+        ...singleBatch,
+        slides: [copiedSlide, copiedAltSlide],
+      },
+      { strict: false }
+    );
+    expect(multiReport.errorCount).toBe(2);
+    expect(multiReport.errors.every((e: { rule: string }) => e.rule === 'distinct-render-description')).toBe(true);
+    expect(multiReport.metrics.distinctRenderDescription.status).toBe('FAIL');
+    expect(multiReport.metrics.distinctRenderDescription.passed).toBe(0);
+    expect(multiReport.metrics.distinctRenderDescription.total).toBe(2);
+  });
+
+  it('Gate 15 (noSlideMetaTalk): rejects AI/pipeline meta-talk on student-facing fields (including Vietnamese diacritics) while allowing disclaimers in speakerNotes', () => {
+    const metaSlides = [
+      {
+        ...makeValidSlide(1, 'Buổi 1'),
+        bulletsOnSlide: [
+          'Xung Clock xác định thời điểm chuyển trạng thái của mạch đồng bộ.',
+          'Giáo án nêu khoảng tần số Clock 1–25 MHz cho CMOS, TTL.',
+          'Khoảng tần số trên được dẫn theo giáo án, không phải giới hạn chung.',
+          'Mạch đồng bộ lấy mẫu đầu vào tại sườn kích quy định.',
+        ],
+      },
+      {
+        ...makeValidSlide(2, 'Buổi 1'),
+        subtitle: 'Giáo án mô tả các dạng theo giáo án',
+        bulletsOnSlide: [
+          'Đường hồi tiếp đưa tín hiệu đầu ra quay về đầu vào khối logic.',
+          'Đây là một trong hai dạng chính được nêu trong giáo án.',
+          'Giáo án chỉ rõ vai trò của trạng thái trước đó trong mạch.',
+          'Phân biệt các dạng mạch tuần tự đã trình bày trong giáo án.',
+        ],
+        visual: {
+          ...makeValidSlide(2, 'Buổi 1').visual,
+          caption: 'Hình 4.1: Tái dựng theo hình nguồn (reconstructed from source figure).',
+        },
+      },
+      {
+        ...makeValidSlide(3, 'Buổi 1'),
+        definitionBox: {
+          label: 'ĐỊNH NGHĨA',
+          text: 'Synchronous circuits operate as stated in the lesson plan.',
+        },
+      },
+    ];
+
+    const failReport = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      defaultStyle: null,
+      theme: null,
+      slides: metaSlides,
+    });
+    expect(failReport.metrics.noSlideMetaTalk.status).toBe('FAIL');
+    expect(failReport.metrics.noSlideMetaTalk.passed).toBe(0);
+    expect(failReport.metrics.noSlideMetaTalk.total).toBe(3);
+
+    const metaErrors = failReport.errors.filter((e: { rule: string }) => e.rule === 'slide-meta-talk');
+    // S1: 2 bullets; S2: subtitle + 3 bullets + caption; S3: definitionBox.text => 8 errors
+    expect(metaErrors).toHaveLength(8);
+    expect(findSlideMetaTalk(metaSlides[1]).map((h: { field: string }) => h.field)).toContain('subtitle');
+    expect(findSlideMetaTalk(metaSlides[1]).map((h: { field: string }) => h.field)).toContain('visual.caption');
+
+    // Disclaimers inside speakerNotes MUST NOT trigger Gate 15
+    const speakerOnlySlide = makeValidSlide(1, 'Buổi 1');
+    speakerOnlySlide.speakerNotes =
+      'Giáo án nêu khoảng tần số 1–25 MHz cho thiết bị CMOS và TTL; khoảng tần số trên được dẫn theo giáo án, không phải giới hạn chung. ' +
+      'Hình vẽ được tái dựng theo hình nguồn (as stated in the lesson plan, reconstructed from source figure). ' +
+      VALID_SPEAKER_NOTES;
+
+    const okReport = lintDeck(
+      {
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: [speakerOnlySlide],
+      },
+      { strict: true }
+    );
+    expect(okReport.errorCount).toBe(0);
+    expect(okReport.warningCount).toBe(0);
+    expect(okReport.metrics.noSlideMetaTalk.status).toBe('PASS');
+  });
+
+  it('Gate 16 (pedagogicalRichness): checks callouts (>=2), captions (>=50%), and layout variety (<80% identical) on decks >=6 slides', () => {
+    // Empty callout objects must NOT count as valid callout boxes
+    expect(hasNonEmptyCalloutBox({ definitionBox: { label: 'ĐỊNH NGHĨA', text: '   ' } })).toBe(false);
+    expect(hasNonEmptyCalloutBox({ rememberBox: { label: 'GHI NHỚ', items: ['', 'N/A'] } })).toBe(false);
+    expect(hasNonEmptyCalloutBox({ definitionBox: { label: 'ĐỊNH NGHĨA', text: 'Nội dung hợp lệ.' } })).toBe(true);
+
+    // Build an 8-slide full deck with 0 callouts, 0 captions, and 100% identical (visualPercent=50, bullets=4)
+    const monotonousSlides = Array.from({ length: 8 }, (_, idx) => {
+      const s = makeValidSlide(idx + 1, 'Buổi 1') as Record<string, unknown>;
+      delete s.definitionBox;
+      delete s.rememberBox;
+      const v = { ...(s.visual as Record<string, unknown>) };
+      delete v.caption;
+      v.layoutIntent = { twoColumn: true, visualPercent: 50, captionPosition: 'below_visual' };
+      s.visual = v;
+      return s;
+    });
+
+    const parsedMonotonous = {
+      formatLabel: 'JSON (Full deck)',
+      isFullDeck: true,
+      totalSlidesDeclared: 8,
+      deckName: 'Monotonous Deck',
+      defaultStyle: { layout: { marginPx: 30 } },
+      theme: 'education',
+      slides: monotonousSlides,
+    };
+
+    const defaultReport = lintDeck(parsedMonotonous, { strict: false });
+    expect(defaultReport.errorCount).toBe(0);
+    expect(defaultReport.warningCount).toBe(3);
+    expect(new Set(defaultReport.warnings.map((w: { rule: string }) => w.rule))).toEqual(
+      new Set(['pedagogical-callouts', 'visual-captions', 'layout-monotony'])
+    );
+    expect(defaultReport.metrics.pedagogicalRichness.status).toBe('WARN');
+    expect(defaultReport.metrics.pedagogicalRichness.passed).toBe(0);
+    expect(defaultReport.metrics.pedagogicalRichness.total).toBe(3);
+
+    const strictReport = lintDeck(parsedMonotonous, { strict: true });
+    expect(strictReport.errorCount).toBe(3);
+    expect(new Set(strictReport.errors.map((e: { rule: string }) => e.rule))).toEqual(
+      new Set(['pedagogical-callouts', 'visual-captions', 'layout-monotony'])
+    );
+    expect(strictReport.metrics.pedagogicalRichness.status).toBe('FAIL');
+
+    // Small <6 slide deck skips Gate 16 cleanly (N/A)
+    const miniReport = lintDeck(
+      {
+        ...parsedMonotonous,
+        totalSlidesDeclared: 5,
+        slides: monotonousSlides.slice(0, 5),
+      },
+      { strict: true }
+    );
+    expect(miniReport.errorCount).toBe(0);
+    expect(miniReport.metrics.pedagogicalRichness.status).toBe('N/A');
+  });
+
+  it('closes the 13/13 Hollow PASS paradox: a 14-slide deck mirroring Bai4_Buoi1_Universal.json FAILS Gates 14, 15, and 16 under --strict', async () => {
+    const slideSpecs: Array<{
+      type: string;
+      kind: string;
+      bullets: string[];
+      desc: string;
+    }> = [
+      {
+        type: 'title',
+        kind: 'diagram',
+        bullets: ['Buổi 1 · Tổng quan về hệ tuần tự', 'Kỹ thuật xung – số · 45 phút'],
+        desc: 'Sơ đồ khái niệm tín hiệu vào, mạch logic có nhớ và tín hiệu ra.',
+      },
+      {
+        type: 'agenda',
+        kind: 'list',
+        bullets: ['Trình bày đặc điểm và phân loại mạch tổ hợp?', 'Trình bày phương pháp thiết kế mạch tổ hợp?'],
+        desc: 'Ba nội dung học lần lượt: khái niệm, phân loại, khái quát flip-flop.',
+      },
+      {
+        type: 'purpose',
+        kind: 'list',
+        bullets: [
+          'Trình bày khái niệm, đặc điểm của hệ tuần tự và flip-flop.',
+          'Phân biệt mạch tổ hợp, mạch tuần tự và các dạng cơ bản.',
+          'Xác định số tổ hợp trạng thái từ số biến trạng thái.',
+          'Nhận dạng cấu trúc, ký hiệu và các nhóm flip-flop thông dụng.',
+        ],
+        desc: 'Trọng tâm, thời gian, phương pháp và tổ chức học.',
+      },
+      {
+        type: 'concept',
+        kind: 'comparison',
+        bullets: [
+          'Mạch tổ hợp có đầu ra phụ thuộc vào tín hiệu vào hiện tại.',
+          'Mạch tuần tự phụ thuộc cả tín hiệu vào và trạng thái trước đó.',
+          'Khả năng nhớ làm cho mạch tuần tự khác với mạch tổ hợp.',
+          'Bảng trạng thái mô tả quan hệ giữa đầu vào và trạng thái.',
+        ],
+        desc: 'Đối chiếu quan hệ đầu vào, trạng thái trước và đầu ra của hai loại mạch.',
+      },
+      {
+        type: 'concept',
+        kind: 'table',
+        bullets: [
+          'Trạng thái của mạch được biểu diễn bằng tập hợp các biến trạng thái.',
+          'Giá trị biến trạng thái chứa thông tin về các trạng thái trước đó.',
+          'Bảng trạng thái biểu diễn quan hệ chuyển trạng thái của mạch tuần tự.',
+          'Với n biến nhị phân có tối đa 2^n tổ hợp trạng thái.',
+        ],
+        desc: 'Bảng minh họa số tổ hợp 2^n cho n bằng 1, 2 và 3.',
+      },
+      {
+        type: 'mechanism',
+        kind: 'diagram',
+        bullets: [
+          'Xung Clock xác định thời điểm thay đổi trạng thái của nhiều mạch tuần tự.',
+          'Mạch đồng bộ làm việc theo tín hiệu Clock phù hợp với thiết kế.',
+          'Giáo án nêu khoảng tần số Clock 1–25 MHz cho thiết bị CMOS, TTL.',
+          'Khoảng tần số trên được dẫn theo giáo án, không phải giới hạn chung.',
+        ],
+        desc: 'Dạng xung Clock minh họa mức cao, mức thấp, sườn dương và sườn âm.',
+      },
+      {
+        type: 'diagram',
+        kind: 'diagram',
+        bullets: [
+          'Mạch có hồi tiếp sử dụng các cổng logic thông thường.',
+          'Các vòng hồi tiếp đưa tín hiệu của mạch trở lại đầu vào.',
+          'Đường hồi tiếp là cơ sở tạo khả năng nhớ trong mạch logic.',
+          'Đây là một trong hai dạng chính được nêu trong giáo án.',
+        ],
+        desc: 'Sơ đồ khái niệm khối logic với một đường hồi tiếp từ đầu ra về đầu vào.',
+      },
+      {
+        type: 'comparison',
+        kind: 'comparison',
+        bullets: [
+          'Máy trạng thái đồng bộ sử dụng các phần tử nhớ trong mạch.',
+          'Sự thay đổi trạng thái gắn với tín hiệu Clock theo phương thức đồng bộ.',
+          'Mạch có hồi tiếp và máy trạng thái đồng bộ là hai dạng chính.',
+          'Các dạng đa xung, đa pha được ứng dụng trong hệ thống VLSI.',
+        ],
+        desc: 'Bảng phân loại mạch có hồi tiếp, máy trạng thái đồng bộ và dạng đa xung, đa pha.',
+      },
+      {
+        type: 'concept',
+        kind: 'diagram',
+        bullets: [
+          'Flip-flop (FF) là phần tử nhớ đơn bit trong mạch logic tuần tự.',
+          'Mỗi FF có khả năng nhớ một trong hai trạng thái logic.',
+          'Hai trạng thái logic của phần tử nhớ được biểu diễn bằng 0 và 1.',
+          'Flip-flop là phần tử cơ sở để xây dựng các mạch tuần tự.',
+        ],
+        desc: 'Hai trạng thái 0 và 1 của một phần tử nhớ đơn bit.',
+      },
+      {
+        type: 'diagram',
+        kind: 'diagram',
+        bullets: [
+          'FF có một hoặc nhiều đầu vào điều khiển, tùy thuộc từng loại.',
+          'Q và Q_bar biểu diễn hai đầu ra phủ định nhau trong chế độ hợp lệ.',
+          'Preset (Pr) thiết lập Q = 1; Clear (CL) thiết lập Q = 0.',
+          'Clock (CK) là đầu vào đồng bộ thường có trên phần tử FF.',
+        ],
+        desc: 'Hình 4.1: FF, các đầu vào điều khiển, CK sườn dương, Pr mức cao, CL mức thấp, Q và Q_bar.',
+      },
+      {
+        type: 'table',
+        kind: 'table',
+        bullets: [
+          'Đầu vào tích cực mức cao được biểu diễn không có vòng tròn.',
+          'Đầu vào tích cực mức thấp được nhận biết bằng vòng tròn nhỏ.',
+          'Ký hiệu tam giác tại đầu vào biểu thị tác động theo sườn xung.',
+          'Tam giác kèm vòng tròn ở đầu vào biểu thị sườn âm của xung.',
+        ],
+        desc: 'Bảng bốn ký hiệu: mức cao, mức thấp, sườn dương, sườn âm.',
+      },
+      {
+        type: 'comparison',
+        kind: 'tree',
+        bullets: [
+          'Theo chức năng của đầu vào điều khiển, có bốn loại FF thông dụng.',
+          'Các loại gồm RS (Reset–Set), JK, D (Delay) và T (Toggle).',
+          'FF không đồng bộ không cần tín hiệu đồng bộ để hoạt động.',
+          'FF đồng bộ gồm loại đồng bộ thường và đồng bộ chính-phụ (Master–Slave).',
+        ],
+        desc: 'Cây phân loại FF theo chức năng và phương thức làm việc.',
+      },
+      {
+        type: 'quiz',
+        kind: 'table',
+        bullets: [
+          'Câu 1. Vì sao mạch tuần tự được gọi là mạch logic có nhớ?',
+          'Câu 2. Mạch có ba biến trạng thái có bao nhiêu tổ hợp trạng thái?',
+          'Câu 3. Một flip-flop nhớ được bao nhiêu bit?',
+          'Câu 4. Tam giác kèm vòng tròn ở đầu vào biểu thị gì?',
+        ],
+        desc: 'Bảng bốn câu hỏi, thời gian và hình thức kiểm tra nhanh.',
+      },
+      {
+        type: 'conclusion_guidance',
+        kind: 'list',
+        bullets: [
+          'Nắm vững đặc điểm mạch tuần tự và vai trò của trạng thái trước.',
+          'Phân biệt các dạng mạch tuần tự đã trình bày trong giáo án.',
+          'Ghi nhớ khái niệm, cấu trúc, ký hiệu và cách phân loại flip-flop.',
+          'Chuẩn bị nghiên cứu cấu trúc, bảng trạng thái của bốn loại FF cơ bản.',
+        ],
+        desc: 'Ba nội dung ghi nhớ và nhiệm vụ đọc trước mục I.3.b.',
+      },
+    ];
+
+    const hollowDeck = {
+      deckName: 'Bài 4. Hệ tuần tự – Buổi 1 (Hollow PASS Regression Fixture)',
+      totalSlides: 14,
+      theme: 'education',
+      defaultStyle: {
+        layout: { ratio: '16:9', marginPx: 30, visualTextRatio: '50/50' },
+      },
+      slides: slideSpecs.map((spec, idx) => ({
+        slideNumber: idx + 1,
+        title: `Slide ${idx + 1}`,
+        type: spec.type,
+        session: 'Buổi 1',
+        section: 'S1',
+        coveredKUs: [`KU${String(idx + 1).padStart(2, '0')}`],
+        bulletsOnSlide: spec.bullets,
+        // Intentionally NO definitionBox, NO rememberBox, NO visual.caption, copy-pasted renderDescription === description === altText, identical visualPercent: 50
+        visual: {
+          kind: spec.kind,
+          mode: 'conceptual',
+          description: spec.desc,
+          altText: spec.desc,
+          renderDescription: spec.desc,
+          layoutIntent: { twoColumn: idx > 0, visualPercent: 50, captionPosition: 'below_visual' },
+          visualSpec:
+            spec.kind === 'list'
+              ? { list: { items: ['Mục 1', 'Mục 2'] } }
+              : spec.kind === 'tree'
+                ? { tree: { root: 'FF', children: [{ label: 'RS' }, { label: 'JK' }] } }
+                : spec.kind === 'table' || spec.kind === 'comparison'
+                  ? { table: { columns: ['A', 'B'], rows: [['1', '2']] } }
+                  : { diagram: { nodes: [{ id: '0', label: 'Vào' }, { id: '1', label: 'Ra' }], edges: [{ from: '0', to: '1' }] } },
+        },
+        speakerNotes: VALID_SPEAKER_NOTES,
+        sources: ['Bai_4_DaChuyenDoi.docx – tr. 5–8'],
+      })),
+    };
+
+    const dir = await makeTempDir('lint-hollow-pass-');
+    const hollowPath = join(dir, 'bai4_hollow_mirror.json');
+    await writeFile(hollowPath, JSON.stringify(hollowDeck, null, 2), 'utf-8');
+
+    const proc = spawnSync('node', [LINTER_SCRIPT, hollowPath, '--strict', '--json'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf-8',
+    });
+
+    expect(proc.status).toBe(1);
+    const report = JSON.parse(proc.stdout);
+    expect(report.passed).toBe(false);
+    expect(report.errorCount).toBe(21);
+
+    // All legacy structural gates still pass (proving why v6.0.1 gave a Hollow PASS)
+    for (const legacyKey of [
+      'slideTypes',
+      'visualKinds',
+      'visualSpec',
+      'visualRatio',
+      'sources',
+      'altText',
+      'safeMargin',
+      'bulletCount',
+      'bulletWords',
+      'speakerNotes',
+      'coveredKUs',
+      'sessionSlideCap',
+    ]) {
+      expect(report.metrics[legacyKey].status, `Legacy gate ${legacyKey} should PASS`).toBe('PASS');
+    }
+
+    // All 3 new v6.1.0 semantic quality gates MUST FAIL loudly
+    expect(report.metrics.distinctRenderDescription.status).toBe('FAIL');
+    expect(report.metrics.distinctRenderDescription.passed).toBe(0);
+    expect(report.metrics.distinctRenderDescription.total).toBe(14);
+
+    expect(report.metrics.noSlideMetaTalk.status).toBe('FAIL');
+    expect(report.metrics.noSlideMetaTalk.passed).toBe(11);
+    expect(report.metrics.noSlideMetaTalk.total).toBe(14);
+
+    expect(report.metrics.pedagogicalRichness.status).toBe('FAIL');
+    expect(report.metrics.pedagogicalRichness.passed).toBe(0);
+    expect(report.metrics.pedagogicalRichness.total).toBe(3);
+
+    const errorRules = new Set(report.errors.map((e: { rule: string }) => e.rule));
+    expect(errorRules.has('distinct-render-description')).toBe(true);
+    expect(errorRules.has('slide-meta-talk')).toBe(true);
+    expect(errorRules.has('pedagogical-callouts')).toBe(true);
+    expect(errorRules.has('visual-captions')).toBe(true);
+    expect(errorRules.has('layout-monotony')).toBe(true);
+  });
+});
+
 

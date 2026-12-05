@@ -1084,4 +1084,178 @@ describe('v6.0.1 regressions: SVG sanitization, fallback guard, security, contra
     expect(slide7Md).toContain('OMML Native-Math Hint');
     expect(slide8Md).toContain('OMML Native-Math Hint');
   });
+
+  it('v6.1.0 HTML Overhaul: emits >=5 distinct layout archetypes, formatted multi-line Q&A answer cards, clickable slide counter + G shortcut, and preserves strict SHA-256 CSP & zero innerHTML', async () => {
+    const deck: SlideData = {
+      deckName: 'Bài 4. Hệ tuần tự — v6.1.0 Archetype Verification',
+      totalSlides: 6,
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'Bài 4. Hệ tuần tự',
+          type: 'title',
+          session: 'Buổi 1',
+          section: 'S0',
+          bulletsOnSlide: ['Tổng quan hệ tuần tự', '45 phút'],
+          visual: {
+            kind: 'diagram',
+            altText: 'Sơ đồ hệ tuần tự',
+            description: 'Tín hiệu vào → Mạch logic có nhớ → Tín hiệu ra',
+          },
+          speakerNotes: 'Giới thiệu buổi học.',
+          sources: ['Bai_4.docx – tr. 1'],
+        },
+        {
+          slideNumber: 2,
+          title: 'Nội dung buổi học',
+          type: 'agenda',
+          bulletsOnSlide: ['Ôn tập mạch tổ hợp', 'Mục tiêu hệ tuần tự'],
+          visual: {
+            kind: 'list',
+            altText: 'Danh sách nội dung',
+            visualSpec: {
+              list: {
+                ordered: false,
+                items: ['I.1. Khái niệm', 'I.2. Phân loại', 'I.3. Flip-flop'],
+              },
+            },
+          },
+          speakerNotes: 'Trình bày agenda.',
+          sources: ['Bai_4.docx – tr. 2'],
+        },
+        {
+          slideNumber: 3,
+          title: 'Mạch tuần tự có hồi tiếp',
+          type: 'diagram',
+          bulletsOnSlide: ['Sử dụng cổng logic và vòng hồi tiếp'],
+          definitionBox: {
+            label: 'ĐỊNH NGHĨA',
+            text: 'Mạch tuần tự có đầu ra phụ thuộc vào đầu vào hiện tại và trạng thái trước.',
+          },
+          visual: {
+            kind: 'diagram',
+            altText: 'Sơ đồ hồi tiếp',
+            description: 'Khối logic và vòng hồi tiếp',
+            layoutIntent: { twoColumn: true, visualPercent: 65 },
+          },
+          speakerNotes: 'Giải thích hồi tiếp.',
+          sources: ['Bai_4.docx – tr. 6'],
+        },
+        {
+          slideNumber: 4,
+          title: 'So sánh hai dạng hệ tuần tự',
+          type: 'comparison',
+          bulletsOnSlide: ['Đối chiếu có hồi tiếp và đồng bộ'],
+          visual: {
+            kind: 'comparison',
+            altText: 'Bảng so sánh',
+            visualSpec: {
+              table: {
+                columns: ['Dạng', 'Đặc điểm'],
+                rows: [
+                  ['Có hồi tiếp', 'Cổng logic + vòng hồi tiếp'],
+                  ['Đồng bộ', 'Phần tử nhớ + Clock'],
+                ],
+              },
+            },
+          },
+          speakerNotes: 'So sánh.',
+          sources: ['Bai_4.docx – tr. 6'],
+        },
+        {
+          slideNumber: 5,
+          title: 'Kiểm tra củng cố',
+          type: 'quiz',
+          bulletsOnSlide: [
+            'Câu 1. Vì sao mạch tuần tự là mạch logic có nhớ?',
+            'Câu 2. Ba biến trạng thái có bao nhiêu tổ hợp?',
+            'Câu 3. Một flip-flop nhớ được bao nhiêu bit?',
+            'Câu 4. Tam giác kèm vòng tròn biểu thị gì?',
+          ],
+          miniCheck: {
+            question: 'Đáp án 4 câu củng cố',
+            answer: '1. Phụ thuộc trạng thái trước. 2. 2³ = 8 tổ hợp. 3. Một bit. 4. Sườn âm.',
+            hint: 'Dựa vào khái niệm và ký hiệu đã học.',
+          },
+          visual: {
+            kind: 'table',
+            altText: 'Bảng trọng tâm 4 câu',
+            visualSpec: {
+              table: {
+                columns: ['Câu', 'Trọng tâm'],
+                rows: [
+                  ['1', 'Đặc điểm'],
+                  ['2', 'Số tổ hợp'],
+                ],
+              },
+            },
+          },
+          speakerNotes: 'Kiểm tra củng cố.',
+          sources: ['Bai_4.docx – tr. 8'],
+        },
+        {
+          slideNumber: 6,
+          title: 'Khái niệm flip-flop',
+          type: 'concept',
+          bulletsOnSlide: ['Flip-flop là phần tử nhớ đơn bit'],
+          rememberBox: {
+            label: 'GHI NHỚ',
+            items: ['Mỗi FF lưu trữ 1 bit (0 hoặc 1).'],
+          },
+          speakerNotes: 'Khái niệm FF.',
+          sources: ['Bai_4.docx – tr. 7'],
+        },
+      ],
+    };
+
+    const html = await new HtmlBuilder({ theme: 'education' }).build(deck);
+
+    // 1. All 6 distinct layout archetypes emitted in markup & CSS
+    const archetypes = [...html.matchAll(/data-layout-archetype="([^"]+)"/g)].map((m) => m[1]);
+    expect(archetypes).toEqual([
+      'hero-cover',
+      'cards-grid',
+      'visual-dominant',
+      'comparison-split',
+      'quiz-card',
+      'content-split',
+    ]);
+    expect(new Set(archetypes).size).toBeGreaterThanOrEqual(5);
+    expect(html).toContain('archetype-hero-cover');
+    expect(html).toContain('archetype-cards-grid');
+    expect(html).toContain('archetype-visual-dominant');
+    expect(html).toContain('archetype-comparison-split');
+    expect(html).toContain('archetype-quiz-card');
+    expect(html).toContain('archetype-content-split');
+
+    // 2. Formatted multi-line Q&A answer cards on Slide 5 (NEVER squashed onto 1 raw line!)
+    expect(html).toContain('<ol class="quiz-question-list">');
+    expect(html).toContain('<ol class="qa-answer-list">');
+    const qaItemCount = (html.match(/class="qa-answer-item"/g) || []).length;
+    expect(qaItemCount).toBe(4);
+    expect(html).toContain('Phụ thuộc trạng thái trước.');
+    expect(html).toContain('2³ = 8 tổ hợp.');
+    expect(html).toContain('Một bit.');
+    expect(html).toContain('Sườn âm.');
+
+    // 3. Semantic Teal definitionBox & Amber rememberBox rendered prominently
+    expect(html).toContain('callout-card--definition');
+    expect(html).toContain('callout-card--remember');
+    expect(html).toContain('--accent-teal:#0F766E');
+    expect(html).toContain('--accent-amber:#D97706');
+
+    // 4. Progress bar + clickable slide counter + G key slide-jump overview
+    expect(html).toContain('id="progress-bar"');
+    expect(html).toContain('<button id="slide-counter"');
+    expect(html).toContain("key === 'g' || key === 'G'");
+
+    // 5. Strict zero-CDN, zero innerHTML, exact SHA-256 CSP
+    expect(html).not.toContain('innerHTML');
+    expect(html).not.toMatch(/https?:\/\//i);
+    const cspHash = html.match(/script-src\s+'sha256-([^']+)'/)?.[1];
+    const inlineJs = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    expect(cspHash).toBeDefined();
+    expect(inlineJs).toBeDefined();
+    expect(createHash('sha256').update(inlineJs!, 'utf8').digest('base64')).toBe(cspHash);
+  });
 });

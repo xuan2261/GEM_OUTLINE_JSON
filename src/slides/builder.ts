@@ -1,18 +1,39 @@
 /**
  * Slide Builder - Main class for building PowerPoint presentations using PptxGenJS.
+ *
+ * v6.1.0:
+ * - Zero corrupt SVG-in-PNG fallbacks: rasterizes SVGs to genuine 2x high-DPI PNGs
+ *   (true `\x89PNG\r\n\x1a\n` magic bytes) via a lazy shared headless Chromium page,
+ *   with a spec-compliant pure-Node PNG encoder fallback if Chromium is unavailable.
+ * - Native PowerPoint styled cards for `visual.kind === 'list'` / `visualSpec.list`.
+ * - Accessible OOXML `descr` altText on ALL visual slides (images, native tables, native lists).
+ * - 6 distinct layout archetypes (`hero-cover`, `visual-dominant`, `comparison-split`,
+ *   `cards-grid`, `quiz-card`, `content-split`) with projector-safe semantic accents.
  */
 
 import PptxGenJSModule from 'pptxgenjs';
-import { readFile } from 'fs/promises';
-import { resolveEffectiveLayout, shouldShowVisual, type BoxRect } from './layouts.js';
+import { createHash } from 'crypto';
+import { readFile, writeFile, mkdir } from 'fs/promises';
+import { dirname } from 'path';
+import { deflateSync } from 'zlib';
+import {
+  resolveEffectiveLayout,
+  shouldShowVisual,
+  type BoxRect,
+  type LayoutArchetype,
+  type LayoutConfig,
+} from './layouts.js';
 import {
   getTheme,
   createTheme,
   parseColor,
   isDarkColor,
   getContrastingTextColor,
+  getSemanticTokens,
   type ColorPalette,
+  type SemanticTokens,
 } from './themes.js';
+import { resolveChromiumPath } from '../visual/html-generator.js';
 import type { SlideData, SlideItem, SlideVisual } from '../schema-validator.js';
 import type { GeneratorResult } from '../visual/base-generator.js';
 
@@ -30,6 +51,8 @@ export interface BuilderConfig {
   author?: string;
   company?: string;
   subject?: string;
+  /** Disable headless Chromium SVG rasterization (uses pure-Node valid PNG fallback). */
+  skipBrowser?: boolean;
 }
 
 export interface BuildResult {
@@ -55,9 +78,137 @@ export interface NativeTableData {
   boldFirstColumn?: boolean;
 }
 
+export interface NativeListData {
+  title?: string;
+  ordered: boolean;
+  items: string[];
+}
+
+interface NativeSlideAltRecord {
+  tableAlt?: string;
+  listContainerName?: string;
+  listAlt?: string;
+}
+
 const HEX_COLOR_RE = /^#?[0-9A-Fa-f]{6}$/;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const VIETNAMESE_CHAR_RE = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
+
+// Process-level bounded in-memory SVG -> PNG cache keyed by SHA-256 of SVG content
+const SVG_PNG_CACHE = new Map<string, { png: Buffer; width: number; height: number }>();
+const MAX_SVG_PNG_CACHE = 64;
+
+function escapeXmlAttr(value: string): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+// IEEE 802.3 CRC32 lookup table for pure-Node PNG encoding
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c = CRC32_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type: string, data: Buffer): Buffer {
+  const typeBuf = Buffer.from(type, 'ascii');
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const crcInput = Buffer.concat([typeBuf, data]);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(crcInput), 0);
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+/**
+ * Pure-Node spec-compliant RGB PNG encoder (always starts with `\x89PNG\r\n\x1a\n`).
+ * Used as a safe fallback when headless Chromium is unavailable so `.png` media entries
+ * NEVER contain raw SVG XML.
+ */
+export function encodeFallbackCardPng(width = 800, height = 450): Buffer {
+  const w = Math.max(64, Math.min(1600, Math.round(width)));
+  const h = Math.max(64, Math.min(1200, Math.round(height)));
+
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB color type
+  ihdr[10] = 0; // compression
+  ihdr[11] = 0; // filter
+  ihdr[12] = 0; // interlace
+
+  const stride = 1 + w * 3;
+  const raw = Buffer.alloc(stride * h);
+  const headerH = Math.min(48, Math.round(h * 0.11));
+
+  for (let y = 0; y < h; y++) {
+    const rowOff = y * stride;
+    raw[rowOff] = 0; // filter type None
+    for (let x = 0; x < w; x++) {
+      const pxOff = rowOff + 1 + x * 3;
+      const isOuterBorder = x < 3 || x >= w - 3 || y < 3 || y >= h - 3;
+      const isHeader = y >= 3 && y < headerH;
+      const isAccentRule = y >= headerH && y < headerH + 3;
+
+      if (isOuterBorder) {
+        // #3D5A6C crisp border
+        raw[pxOff] = 0x3d;
+        raw[pxOff + 1] = 0x5a;
+        raw[pxOff + 2] = 0x6c;
+      } else if (isHeader) {
+        // #2E5266 header bar
+        raw[pxOff] = 0x2e;
+        raw[pxOff + 1] = 0x52;
+        raw[pxOff + 2] = 0x66;
+      } else if (isAccentRule) {
+        // #D97706 signal amber rule
+        raw[pxOff] = 0xd9;
+        raw[pxOff + 1] = 0x77;
+        raw[pxOff + 2] = 0x06;
+      } else {
+        // #F1F6F9 clean stage canvas
+        raw[pxOff] = 0xf1;
+        raw[pxOff + 1] = 0xf6;
+        raw[pxOff + 2] = 0xf9;
+      }
+    }
+  }
+
+  const idat = deflateSync(raw, { level: 6 });
+  return Buffer.concat([
+    PNG_SIGNATURE,
+    makePngChunk('IHDR', ihdr),
+    makePngChunk('IDAT', idat),
+    makePngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+function stripDangerousSvgScripts(svg: string): string {
+  return String(svg ?? '')
+    .replace(/<\?xml-stylesheet\b[\s\S]*?\?>/gi, '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
+    .replace(/<script\b[^>]*\/?>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+}
 
 /**
  * Safely extract display text from primitive or object table cells (never `[object Object]`).
@@ -85,9 +236,6 @@ export function formatTableCell(value: unknown): string {
 
 /**
  * Extract structured native PPTX table data for `table` and `comparison` visuals.
- * Infers comparison feature keys when `comparison.features` is omitted and extracts
- * `label ?? name ?? text ?? title` from object cells.
- * Returns null when visualSpec lacks non-empty structured rows so callers can fall back.
  */
 export function extractNativeTableData(visual: SlideVisual | undefined): NativeTableData | null {
   if (!visual) return null;
@@ -211,7 +359,12 @@ export function extractNativeTableData(visual: SlideVisual | undefined): NativeT
         return headers.map((_, idx) => formatTableCell(arr[idx]));
       });
       const titleStr = formatTableCell(table.title).trim();
-      return { title: titleStr || undefined, headers, rows, boldFirstColumn: false };
+      return {
+        title: titleStr || undefined,
+        headers,
+        rows,
+        boldFirstColumn: kind === 'comparison',
+      };
     }
   }
 
@@ -219,11 +372,52 @@ export function extractNativeTableData(visual: SlideVisual | undefined): NativeT
 }
 
 /**
- * Determine whether SlideBuilder renders this slide's visual natively as an editable `<a:tbl>`
- * (so Pipeline can skip Puppeteer / HTMLGenerator).
+ * Extract structured native PPTX list data for `list` visuals so they render as
+ * crisp native PowerPoint styled cards instead of ugly letterboxed raster PNGs.
+ */
+export function extractNativeListData(visual: SlideVisual | undefined): NativeListData | null {
+  if (!visual) return null;
+  const kind = typeof visual.kind === 'string' ? visual.kind.trim().toLowerCase() : '';
+  if (kind !== 'list') return null;
+
+  const spec =
+    visual.visualSpec && typeof visual.visualSpec === 'object' && !Array.isArray(visual.visualSpec)
+      ? (visual.visualSpec as Record<string, unknown>)
+      : null;
+  if (!spec) return null;
+
+  const rawList = spec.list;
+  if (!rawList || typeof rawList !== 'object' || Array.isArray(rawList)) {
+    return null;
+  }
+
+  const listObj = rawList as { title?: unknown; ordered?: unknown; items?: unknown[] };
+  const rawItems = Array.isArray(listObj.items) ? listObj.items : [];
+  const items = rawItems.map((it) => formatTableCell(it).trim()).filter(Boolean);
+  if (items.length === 0) return null;
+
+  const titleStr = formatTableCell(listObj.title).trim();
+  return {
+    title: titleStr || undefined,
+    ordered: Boolean(listObj.ordered),
+    items,
+  };
+}
+
+/**
+ * Determine whether SlideBuilder renders this slide's visual natively (editable `<a:tbl>`
+ * or native styled list cards) so Pipeline can skip Puppeteer / HTMLGenerator.
+ */
+export function hasNativePptxVisual(slide: SlideItem): boolean {
+  return extractNativeTableData(slide.visual) !== null || extractNativeListData(slide.visual) !== null;
+}
+
+/**
+ * Backwards-compatible alias consumed by Pipeline (`src/pipeline.ts`).
+ * Returns true for structured native tables, comparisons, AND structured lists.
  */
 export function hasNativePptxTable(slide: SlideItem): boolean {
-  return extractNativeTableData(slide.visual) !== null;
+  return hasNativePptxVisual(slide);
 }
 
 function extractValidPalette(raw: unknown): Partial<ColorPalette> {
@@ -304,6 +498,33 @@ function measureImageDimensions(
   return null;
 }
 
+function getArchetypeBadgeLabel(archetype: LayoutArchetype, slideType: string, isVietnamese: boolean): string {
+  switch (archetype) {
+    case 'visual-dominant':
+      if (slideType === 'mechanism') return isVietnamese ? 'CƠ CHẾ' : 'MECHANISM';
+      if (slideType === 'workflow' || slideType === 'process') return isVietnamese ? 'QUY TRÌNH' : 'WORKFLOW';
+      if (slideType === 'timeline') return isVietnamese ? 'TIẾN TRÌNH' : 'TIMELINE';
+      return isVietnamese ? 'SƠ ĐỒ' : 'DIAGRAM';
+    case 'comparison-split':
+      return slideType === 'comparison'
+        ? isVietnamese ? 'SO SÁNH' : 'COMPARE'
+        : isVietnamese ? 'BẢNG DỮ LIỆU' : 'DATA TABLE';
+    case 'cards-grid':
+      if (slideType === 'agenda') return isVietnamese ? 'NỘI DUNG' : 'AGENDA';
+      if (slideType === 'purpose' || slideType === 'outcomes' || slideType === 'objectives') {
+        return isVietnamese ? 'MỤC TIÊU' : 'OBJECTIVES';
+      }
+      return isVietnamese ? 'TỔNG KẾT' : 'SUMMARY';
+    case 'quiz-card':
+      if (slideType === 'exercise' || slideType === 'practice') {
+        return isVietnamese ? 'THỰC HÀNH' : 'PRACTICE';
+      }
+      return isVietnamese ? 'KIỂM TRA' : 'QUIZ';
+    default:
+      return isVietnamese ? 'TRỌNG TÂM' : 'CONCEPT';
+  }
+}
+
 export class SlideBuilder {
   private pres: PptxInstance;
   private palette: ColorPalette;
@@ -312,6 +533,14 @@ export class SlideBuilder {
   private themeOverridden: boolean = false;
   private config: BuilderConfig;
   private slideCount: number = 0;
+  private slideNativeAltTexts: Map<number, NativeSlideAltRecord> = new Map();
+
+  // Lazy shared Chromium browser/page for fast batch SVG -> high-DPI PNG rasterization
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private rasterBrowser: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private rasterPage: any = null;
+  private rasterBrowserFailed: boolean = false;
 
   constructor(config: BuilderConfig = {}) {
     this.config = config;
@@ -322,7 +551,7 @@ export class SlideBuilder {
     this.pres.company = config.company || '';
     this.pres.subject = config.subject || 'Generated Presentation';
 
-    // Set layout to 16:9 widescreen (13.33" x 7.5") matching layouts.ts coordinates
+    // Set layout to 16:9 widescreen (13.333" x 7.5") matching layouts.ts coordinates
     this.pres.layout = 'LAYOUT_WIDE';
 
     // Set theme
@@ -347,7 +576,6 @@ export class SlideBuilder {
     jsonData: SlideData,
     visualMap: Map<number, GeneratorResult> = new Map()
   ): Promise<void> {
-    // Set title (supports Stage 4A batch wrapper where deckName may be omitted)
     this.pres.title = jsonData.deckName || 'Untitled';
     this.deckDefaultStyle =
       jsonData.defaultStyle &&
@@ -381,10 +609,121 @@ export class SlideBuilder {
       }
     }
 
-    // Add slides
-    for (const slideData of jsonData.slides || []) {
-      await this.addSlide(slideData, visualMap);
+    try {
+      for (const slideData of jsonData.slides || []) {
+        await this.addSlide(slideData, visualMap);
+      }
+    } finally {
+      await this.closeRasterBrowser();
     }
+  }
+
+  private async closeRasterBrowser(): Promise<void> {
+    if (this.rasterPage) {
+      try {
+        await this.rasterPage.close();
+      } catch {
+        // Ignore close errors
+      }
+      this.rasterPage = null;
+    }
+    if (this.rasterBrowser) {
+      try {
+        await this.rasterBrowser.close();
+      } catch {
+        // Ignore close errors
+      }
+      this.rasterBrowser = null;
+    }
+  }
+
+  /**
+   * Rasterize an SVG markup string to a genuine high-DPI PNG buffer (`\x89PNG\r\n\x1a\n`).
+   * Reuses a single Chromium page per `build()` and caches results by SHA-256 hash.
+   */
+  private async rasterizeSvgToPng(
+    svgMarkup: string,
+    width: number,
+    height: number
+  ): Promise<{ png: Buffer; width: number; height: number }> {
+    const safeW = Math.max(200, Math.min(1600, Math.round(width || 800)));
+    const safeH = Math.max(120, Math.min(1200, Math.round(height || 450)));
+    const cacheKey = createHash('sha256')
+      .update(`${safeW}x${safeH}:${svgMarkup}`, 'utf8')
+      .digest('hex');
+
+    const cached = SVG_PNG_CACHE.get(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    const skipBrowser = this.config.skipBrowser || process.env.SKIP_SVG_CHROMIUM === '1';
+
+    if (!skipBrowser && !this.rasterBrowserFailed) {
+      try {
+        if (!this.rasterBrowser) {
+          const puppeteer = await import('puppeteer');
+          const executablePath = resolveChromiumPath(
+            puppeteer.default as unknown as { executablePath?: () => string }
+          );
+          const launchArgs =
+            process.env.ALLOW_NO_SANDBOX === '1'
+              ? ['--no-sandbox', '--disable-setuid-sandbox']
+              : [];
+          this.rasterBrowser = await puppeteer.default.launch({
+            headless: true,
+            args: launchArgs,
+            ...(executablePath ? { executablePath } : {}),
+          });
+        }
+
+        if (!this.rasterPage) {
+          const page = await this.rasterBrowser.newPage();
+          await page.setJavaScriptEnabled(false);
+          await page.setRequestInterception(true);
+          page.on('request', (req: { url: () => string; continue: () => Promise<void>; abort: () => Promise<void> }) => {
+            const url = req.url();
+            if (url.startsWith('data:') || url === 'about:blank') {
+              void req.continue();
+            } else {
+              void req.abort();
+            }
+          });
+          this.rasterPage = page;
+        }
+
+        const safeSvg = stripDangerousSvgScripts(svgMarkup);
+        const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>*{margin:0;padding:0;box-sizing:border-box;}html,body{width:${safeW}px;height:${safeH}px;overflow:hidden;background:#FFFFFF;}svg{display:block;width:${safeW}px;height:${safeH}px;}</style></head><body>${safeSvg}</body></html>`;
+
+        await this.rasterPage.setViewport({
+          width: safeW,
+          height: safeH,
+          deviceScaleFactor: 2,
+        });
+        await this.rasterPage.setContent(html, { waitUntil: 'domcontentloaded', timeout: 15000 });
+        const rawShot = await this.rasterPage.screenshot({
+          type: 'png',
+          clip: { x: 0, y: 0, width: safeW, height: safeH },
+        });
+        const pngBuf = Buffer.isBuffer(rawShot) ? rawShot : Buffer.from(rawShot);
+        if (pngBuf.length >= 24 && pngBuf.subarray(0, 8).equals(PNG_SIGNATURE)) {
+          const entry = { png: pngBuf, width: safeW, height: safeH };
+          if (SVG_PNG_CACHE.size >= MAX_SVG_PNG_CACHE) {
+            const oldestKey = SVG_PNG_CACHE.keys().next().value;
+            if (oldestKey) SVG_PNG_CACHE.delete(oldestKey);
+          }
+          SVG_PNG_CACHE.set(cacheKey, entry);
+          return entry;
+        }
+      } catch {
+        this.rasterBrowserFailed = true;
+        await this.closeRasterBrowser();
+      }
+    }
+
+    // Spec-compliant pure-Node valid PNG fallback (never raw SVG XML inside .png!)
+    const fallbackPng = encodeFallbackCardPng(safeW, safeH);
+    return { png: fallbackPng, width: safeW, height: safeH };
   }
 
   /**
@@ -396,8 +735,6 @@ export class SlideBuilder {
   ): Promise<void> {
     const slideType = data.type || 'content';
     const slideNum = data.slideNumber;
-    const isOpeningOrDivider =
-      slideType === 'title' || slideType === 'session_divider' || slideType === 'section';
 
     // Resolve per-slide colorPalette (slide.style.colorPalette > deckPalette > theme)
     const styleObj =
@@ -408,6 +745,7 @@ export class SlideBuilder {
       !this.themeOverridden && styleObj?.colorPalette
         ? { ...this.deckPalette, ...extractValidPalette(styleObj.colorPalette) }
         : { ...this.deckPalette };
+    const tokens: SemanticTokens = getSemanticTokens(slidePalette);
 
     const asPlainObj = (value: unknown): Record<string, unknown> | undefined =>
       value && typeof value === 'object' && !Array.isArray(value)
@@ -428,64 +766,172 @@ export class SlideBuilder {
           }
         : undefined;
 
-    const darkBg = isDarkColor(slidePalette.background);
-    const bgUpper = slidePalette.background.toUpperCase();
-    const darkSurfaceFill = bgUpper === '283548' ? '162032' : '283548';
-    const mutedTextColor = darkBg ? 'CBD5E1' : '4A6572';
-
-    // Resolve visual presence & non-overlapping effective layout (prefer native editable PPTX tables)
+    // Resolve visual presence & archetype-driven non-overlapping effective layout
     const visualResult = visualMap.get(slideNum);
     const nativeTable = extractNativeTableData(data.visual);
-    const hasVisual = shouldShowVisual(slideType, Boolean(nativeTable || visualResult));
-    const layout = resolveEffectiveLayout(slideType, hasVisual);
+    const nativeList = extractNativeListData(data.visual);
+    const hasVisual = shouldShowVisual(slideType, Boolean(nativeTable || nativeList || visualResult));
+    const layout: LayoutConfig = resolveEffectiveLayout(
+      slideType,
+      hasVisual,
+      data.visual?.layoutIntent,
+      data.visual?.kind
+    );
+    const archetype = layout.archetype;
+    const isHero = archetype === 'hero-cover';
+
+    const darkBg = isHero ? true : isDarkColor(slidePalette.background);
+    const bgUpper = slidePalette.background.toUpperCase();
+    const darkSurfaceFill = bgUpper === '283548' ? '162032' : '283548';
+    const mutedTextColor = isHero ? tokens.heroMuted : darkBg ? 'CBD5E1' : '4A6572';
 
     const slide = this.pres.addSlide();
     this.slideCount++;
+    const currentSlideOrder = this.slideCount;
+    const rectShape = this.pres.ShapeType?.rect ?? 'rect';
 
-    // Set background color
-    slide.background = { color: slidePalette.background };
+    const isVietnamese = VIETNAMESE_CHAR_RE.test(
+      `${data.title || ''} ${(data.bulletsOnSlide || []).join(' ')} ${(data.sources || []).join(' ')}`
+    );
 
-    // Optional session/section metadata header on divider slides
-    if (
-      (slideType === 'session_divider' || slideType === 'section') &&
-      (data.session || data.section)
-    ) {
-      const metaLabel = [data.session, data.section].filter(Boolean).join(' • ');
-      slide.addText(metaLabel, {
-        x: hasVisual ? layout.title.x : 0.5,
-        y: hasVisual ? 1.15 : 1.55,
-        w: hasVisual ? layout.title.w : 12.33,
-        h: 0.45,
-        fontSize: 16,
+    // 1. Background & Archetype Chrome
+    if (isHero) {
+      slide.background = { color: tokens.heroBg };
+
+      // Left Signal Amber editorial bar
+      slide.addShape(rectShape, {
+        x: 0,
+        y: 0,
+        w: 0.16,
+        h: 7.5,
+        fill: { color: tokens.accentAmber },
+        line: { color: tokens.accentAmber, width: 0 },
+      });
+
+      // Subtle bottom Feedback Teal hairline
+      slide.addShape(rectShape, {
+        x: 0.55,
+        y: 6.9,
+        w: 12.23,
+        h: 0.035,
+        fill: { color: tokens.accentTeal },
+        line: { color: tokens.accentTeal, width: 0 },
+      });
+
+      // Session / section metadata eyebrow
+      if (data.session || data.section) {
+        const metaLabel = [data.session, data.section].filter(Boolean).join('  •  ').toUpperCase();
+        slide.addText(metaLabel, {
+          x: layout.title.x,
+          y: hasVisual ? 0.72 : 1.15,
+          w: layout.title.w,
+          h: 0.36,
+          fontSize: 13,
+          bold: true,
+          color: tokens.accentAmber,
+          fontFace: 'Arial',
+          align: layout.title.align,
+          valign: 'middle',
+          wrap: true,
+        });
+      }
+
+      // Signal Amber accent rule above H1
+      const ruleW = 1.45;
+      const ruleX = hasVisual ? layout.title.x : (13.333 - ruleW) / 2;
+      const ruleY = hasVisual ? 1.12 : 1.7;
+      slide.addShape(rectShape, {
+        x: ruleX,
+        y: ruleY,
+        w: ruleW,
+        h: 0.075,
+        fill: { color: tokens.accentAmber },
+        line: { color: tokens.accentAmber, width: 0 },
+      });
+    } else {
+      slide.background = { color: slidePalette.background };
+
+      // Archetype-distinct header accent rule & subtle badge pill
+      const headerAccentColor =
+        archetype === 'quiz-card'
+          ? tokens.accentAmber
+          : archetype === 'visual-dominant'
+            ? tokens.accentTeal
+            : slidePalette.primary;
+
+      slide.addShape(rectShape, {
+        x: 0.45,
+        y: 1.12,
+        w: 12.43,
+        h: 0.03,
+        fill: { color: darkBg ? '334155' : 'CBD5E1' },
+        line: { color: darkBg ? '334155' : 'CBD5E1', width: 0 },
+      });
+      slide.addShape(rectShape, {
+        x: 0.45,
+        y: 1.11,
+        w: archetype === 'quiz-card' || archetype === 'visual-dominant' ? 2.6 : 1.8,
+        h: 0.055,
+        fill: { color: headerAccentColor },
+        line: { color: headerAccentColor, width: 0 },
+      });
+
+      // Compact archetype tag pill top-right
+      const badgeText = getArchetypeBadgeLabel(archetype, slideType, isVietnamese);
+      const badgeW = 1.65;
+      const badgeBg =
+        archetype === 'quiz-card'
+          ? tokens.accentAmber
+          : archetype === 'visual-dominant'
+            ? tokens.accentTeal
+            : slidePalette.primary;
+      const badgeFg = getContrastingTextColor(badgeBg);
+      slide.addText(badgeText, {
+        x: 12.88 - badgeW,
+        y: 0.36,
+        w: badgeW,
+        h: 0.34,
+        fontSize: 10.5,
         bold: true,
-        color: slidePalette.secondary,
+        color: badgeFg,
+        fill: { color: badgeBg },
         fontFace: 'Arial',
-        align: hasVisual ? 'left' : 'center',
+        align: 'center',
         valign: 'middle',
+        wrap: true,
       });
     }
 
-    // Add title (32–40pt lecture-hall scale)
+    // 2. Title
     if (data.title) {
-      const titleFontSize = isOpeningOrDivider
-        ? clampPt(typographyPt?.h1, 32, hasVisual ? 36 : 40, layout.title.fontSize)
-        : clampPt(typographyPt?.h2, 32, 40, layout.title.fontSize);
+      const titleFontSize = isHero
+        ? clampPt(typographyPt?.h1, 36, hasVisual ? 40 : 44, layout.title.fontSize)
+        : clampPt(typographyPt?.h2, 28, 36, layout.title.fontSize);
+
+      const titleColor = isHero
+        ? tokens.heroText
+        : darkBg && isDarkColor(slidePalette.primary)
+          ? '93C5FD'
+          : slidePalette.primary;
+
+      const titleW = isHero ? layout.title.w : Math.max(6, layout.title.w - 1.85);
 
       slide.addText(data.title, {
         x: layout.title.x,
         y: layout.title.y,
-        w: layout.title.w,
+        w: titleW,
         h: layout.title.h,
         fontSize: titleFontSize,
         bold: layout.title.bold,
-        color: slidePalette.primary,
+        color: titleColor,
         fontFace: 'Arial',
         align: layout.title.align,
         valign: 'middle',
+        wrap: true,
       });
     }
 
-    // Gather body bullets & separate structured callout boxes
+    // 3. Body Content + Structured Callout Cards (definitionBox & rememberBox)
     const bodyBullets = this.collectBodyLines(data, slideType);
     const defBox =
       data.definitionBox?.text && data.definitionBox.text.trim().length > 0
@@ -514,45 +960,97 @@ export class SlideBuilder {
     );
 
     if (bodyBullets.length > 0) {
-      if (isOpeningOrDivider) {
-        const subtitlePt = clampPt(typographyPt?.body, 20, 24, hasVisual ? 20 : 22);
+      if (isHero) {
+        const subtitlePt = clampPt(typographyPt?.body, 18, 22, hasVisual ? 20 : 22);
         slide.addText(bodyBullets.join('\n'), {
           x: bulletsBox.x,
           y: bulletsBox.y,
           w: bulletsBox.w,
           h: bulletsBox.h,
           fontSize: subtitlePt,
-          color: slidePalette.secondary,
+          color: tokens.heroMuted,
           fontFace: 'Arial',
           align: hasVisual ? 'left' : 'center',
           valign: 'top',
-          paraSpaceAfter: 8,
+          paraSpaceAfter: 10,
+          wrap: true,
         });
-      } else {
-        const bulletFontSize = this.resolveBulletFontSize(
+      } else if (archetype === 'cards-grid' || archetype === 'quiz-card') {
+        const cardFontSize = this.resolveBulletFontSize(
           bodyBullets,
           typographyPt,
           hasVisual,
           hasCallouts
         );
-        this.addBullets(slide, bodyBullets, bulletsBox, bulletFontSize, slidePalette);
+        this.addStyledItemCards(
+          slide,
+          bodyBullets,
+          bulletsBox,
+          cardFontSize,
+          slidePalette,
+          tokens,
+          darkBg,
+          archetype === 'quiz-card',
+          !hasVisual && bodyBullets.length >= 3
+        );
+      } else {
+        // Subtle tinted annotation rail on visual-dominant slides
+        if (archetype === 'visual-dominant' && hasVisual) {
+          slide.addShape(rectShape, {
+            x: bulletsBox.x,
+            y: bulletsBox.y,
+            w: bulletsBox.w,
+            h: bulletsBox.h,
+            fill: { color: darkBg ? darkSurfaceFill : 'F7FAFC' },
+            line: { color: darkBg ? '475569' : tokens.cardBorder, width: 1 },
+          });
+          slide.addShape(rectShape, {
+            x: bulletsBox.x,
+            y: bulletsBox.y,
+            w: 0.08,
+            h: bulletsBox.h,
+            fill: { color: tokens.accentTeal },
+            line: { color: tokens.accentTeal, width: 0 },
+          });
+          const paddedBox: BoxRect = {
+            x: bulletsBox.x + 0.14,
+            y: bulletsBox.y + 0.08,
+            w: Math.max(1.5, bulletsBox.w - 0.22),
+            h: Math.max(1.0, bulletsBox.h - 0.16),
+          };
+          const bulletFontSize = this.resolveBulletFontSize(
+            bodyBullets,
+            typographyPt,
+            hasVisual,
+            hasCallouts
+          );
+          this.addBullets(slide, bodyBullets, paddedBox, bulletFontSize, slidePalette);
+        } else {
+          const bulletFontSize = this.resolveBulletFontSize(
+            bodyBullets,
+            typographyPt,
+            hasVisual,
+            hasCallouts
+          );
+          this.addBullets(slide, bodyBullets, bulletsBox, bulletFontSize, slidePalette);
+        }
       }
     }
 
-    // Render definitionBox and rememberBox with light/dark background-aware contrast
+    // Render definitionBox (Feedback Teal accent card) & rememberBox (Signal Amber accent card)
     if (defBox && defRect) {
       const defStyle: CalloutStyle = darkBg
         ? {
             fillColor: darkSurfaceFill,
             borderColor: '475569',
-            accentColor: slidePalette.primary,
-            labelColor: 'E2E8F0',
+            accentColor: tokens.accentTeal,
+            labelColor: tokens.accentTeal,
           }
         : {
             fillColor: 'EDF4F8',
-            borderColor: 'CBD5E1',
-            accentColor: slidePalette.primary,
-            labelColor: slidePalette.primary,
+            borderColor: tokens.cardBorder,
+            accentColor: tokens.accentTeal,
+            labelColor: tokens.accentTeal,
           };
 
       this.addCalloutBox(
@@ -571,14 +1069,14 @@ export class SlideBuilder {
       const remStyle: CalloutStyle = darkBg
         ? {
             fillColor: '2D2412',
-            borderColor: '78350F',
-            accentColor: 'F59E0B',
+            borderColor: 'B45309',
+            accentColor: tokens.accentAmber,
             labelColor: 'FCD34D',
           }
         : {
             fillColor: 'FEF9E7',
-            borderColor: 'FDE68A',
-            accentColor: 'D97706',
+            borderColor: tokens.accentAmber,
+            accentColor: tokens.accentAmber,
             labelColor: '92400E',
           };
 
@@ -594,38 +1092,62 @@ export class SlideBuilder {
       );
     }
 
-    // Render native editable PPTX table or embed raster/vector visual with caption
-    if (hasVisual && (nativeTable || visualResult)) {
+    // 4. Visual Stage (Native Table, Native Styled List Cards, or Genuine High-DPI PNG)
+    if (hasVisual && (nativeTable || nativeList || visualResult)) {
       const altText =
         data.visual?.altText?.trim() ||
         data.visual?.description?.trim() ||
         data.title?.trim() ||
         'Slide visual';
       const caption = data.visual?.caption?.trim() || '';
-      const captionPt = clampPt(typographyPt?.caption, 14, 16, 14);
+      const captionPt = clampPt(typographyPt?.caption, 13, 16, 13.5);
 
       let visualArea: BoxRect = { ...layout.visual };
 
-      // Clean card container behind visual on title slides
-      if (slideType === 'title') {
-        const rectShape = this.pres.ShapeType?.rect ?? 'rect';
+      // Framed stage container (crisp 2pt border on visual-dominant, framed light card on dark hero cover)
+      if (isHero) {
         slide.addShape(rectShape, {
           x: visualArea.x,
           y: visualArea.y,
           w: visualArea.w,
           h: visualArea.h,
-          fill: { color: darkBg ? darkSurfaceFill : 'F8FAFC' },
-          line: { color: darkBg ? '475569' : 'E2E8F0', width: 1 },
+          fill: { color: 'FFFFFF' },
+          line: { color: tokens.cardBorder, width: 1.5 },
+        });
+        slide.addShape(rectShape, {
+          x: visualArea.x,
+          y: visualArea.y,
+          w: visualArea.w,
+          h: 0.08,
+          fill: { color: tokens.accentAmber },
+          line: { color: tokens.accentAmber, width: 0 },
         });
         visualArea = {
-          x: visualArea.x + 0.15,
-          y: visualArea.y + 0.15,
-          w: Math.max(1, visualArea.w - 0.3),
-          h: Math.max(1, visualArea.h - 0.3),
+          x: visualArea.x + 0.16,
+          y: visualArea.y + 0.18,
+          w: Math.max(1, visualArea.w - 0.32),
+          h: Math.max(1, visualArea.h - 0.34),
+        };
+      } else if (!nativeList) {
+        const stageBorderW = archetype === 'visual-dominant' ? 2 : 1.5;
+        const stageFill = darkBg ? darkSurfaceFill : tokens.stageBg;
+        slide.addShape(rectShape, {
+          x: visualArea.x,
+          y: visualArea.y,
+          w: visualArea.w,
+          h: visualArea.h,
+          fill: { color: stageFill },
+          line: { color: tokens.stageBorder, width: stageBorderW },
+        });
+        visualArea = {
+          x: visualArea.x + 0.14,
+          y: visualArea.y + 0.12,
+          w: Math.max(1, visualArea.w - 0.28),
+          h: Math.max(1, visualArea.h - 0.24),
         };
       }
 
-      const captionReserve = caption ? 0.52 : 0;
+      const captionReserve = caption ? 0.46 : 0;
       const visualBox: BoxRect = {
         x: visualArea.x,
         y: visualArea.y,
@@ -634,7 +1156,28 @@ export class SlideBuilder {
       };
 
       if (nativeTable) {
-        this.addNativeTable(slide, nativeTable, visualBox, slidePalette, darkBg);
+        this.addNativeTable(
+          slide,
+          nativeTable,
+          visualBox,
+          slidePalette,
+          tokens,
+          darkBg,
+          altText,
+          currentSlideOrder
+        );
+      } else if (nativeList) {
+        this.addNativeList(
+          slide,
+          nativeList,
+          visualBox,
+          slidePalette,
+          tokens,
+          darkBg,
+          altText,
+          currentSlideOrder,
+          isVietnamese
+        );
       } else if (visualResult) {
         await this.addVisual(slide, visualResult, visualBox, altText, slidePalette, darkBg);
       }
@@ -642,21 +1185,22 @@ export class SlideBuilder {
       if (caption) {
         slide.addText(caption, {
           x: visualArea.x,
-          y: visualBox.y + visualBox.h + 0.06,
+          y: visualBox.y + visualBox.h + 0.05,
           w: visualArea.w,
-          h: 0.44,
+          h: 0.4,
           fontSize: captionPt,
           italic: true,
-          color: mutedTextColor,
+          color: isHero ? '4A6572' : mutedTextColor,
           fontFace: 'Arial',
           align: 'center',
           valign: 'top',
+          wrap: true,
         });
       }
     }
 
-    // Render subtle sources footer on non-title slides when sources are present
-    if (slideType !== 'title' && Array.isArray(data.sources)) {
+    // 5. Sources footer (>= 11pt, strictly inside canvas)
+    if (!isHero && Array.isArray(data.sources)) {
       const cleanSources = data.sources
         .map((s) => (typeof s === 'string' ? s.trim() : ''))
         .filter(Boolean);
@@ -666,40 +1210,318 @@ export class SlideBuilder {
           ? 'Nguồn: '
           : 'Sources: ';
         const fullText = `${prefix}${joined}`;
-        const footerText = fullText.length > 145 ? `${fullText.slice(0, 142)}...` : fullText;
+        const footerText = fullText.length > 135 ? `${fullText.slice(0, 132)}...` : fullText;
 
         slide.addText(footerText, {
-          x: 0.5,
-          y: 7.05,
-          w: 11.4,
-          h: 0.32,
-          fontSize: 10,
+          x: 0.45,
+          y: 7.04,
+          w: 11.45,
+          h: 0.34,
+          fontSize: 11,
           color: mutedTextColor,
           fontFace: 'Arial',
           align: 'left',
           valign: 'middle',
+          wrap: true,
         });
       }
     }
 
-    // Add rich speaker notes preserving pedagogy fields
+    // 6. Rich speaker notes preserving all pedagogy fields
     const richNotes = this.buildRichSpeakerNotes(data);
     if (richNotes) {
       slide.addNotes(richNotes);
     }
 
-    // Add slide number (bottom right, strictly inside 13.333" x 7.5" canvas: x + w = 13.03")
+    // 7. Slide number (>= 11pt, strictly inside 13.333" x 7.5" canvas: x + w = 13.03")
     slide.slideNumber = {
       x: 12.23,
-      y: 7.05,
+      y: 7.04,
       w: 0.8,
-      h: 0.32,
+      h: 0.34,
       align: 'right',
       valign: 'middle',
       color: mutedTextColor,
       fontFace: 'Arial',
-      fontSize: 10,
+      fontSize: 11,
     };
+  }
+
+  /**
+   * Render structured numbered cards/tiles for `cards-grid` and `quiz-card` archetypes.
+   * Uses native OOXML bullets (`>= 20pt`, `wrap: true`) inside tinted bordered cards with
+   * semantic left accent stripes so slides with 2–4 items have crisp visual rhythm and zero dead voids.
+   */
+  private addStyledItemCards(
+    slide: Slide,
+    items: string[],
+    rect: BoxRect,
+    fontSize: number,
+    palette: ColorPalette,
+    tokens: SemanticTokens,
+    darkBg: boolean,
+    isQuiz: boolean,
+    twoColumns: boolean
+  ): void {
+    const rectShape = this.pres.ShapeType?.rect ?? 'rect';
+    const count = items.length;
+    if (count === 0) return;
+
+    const cardFill = darkBg ? (palette.background.toUpperCase() === '283548' ? '162032' : '283548') : tokens.cardBg;
+    const cardBorder = darkBg ? '64748B' : tokens.cardBorder;
+    const textColor =
+      darkBg && isDarkColor(palette.text)
+        ? getContrastingTextColor(cardFill)
+        : !darkBg && !isDarkColor(palette.text)
+          ? getContrastingTextColor(cardFill)
+          : palette.text;
+
+    const cardFontSize = Math.max(20, Math.min(22, fontSize));
+    const accentCycle = isQuiz
+      ? [tokens.accentAmber, tokens.accentAmber, tokens.accentAmber, tokens.accentAmber]
+      : [palette.primary, tokens.accentTeal, tokens.accentAmber, palette.primary];
+
+    const cols = twoColumns ? 2 : 1;
+    const rows = Math.ceil(count / cols);
+    const gapX = 0.2;
+    const gapY = count <= 2 ? 0.22 : count <= 4 ? 0.14 : 0.1;
+    const cardW = (rect.w - gapX * (cols - 1)) / cols;
+    const maxCardH = count <= 2 ? 1.85 : count <= 3 ? 1.48 : 1.26;
+    const minCardH = 0.72;
+    const rawCardH = (rect.h - gapY * Math.max(0, rows - 1)) / Math.max(1, rows);
+    const cardH = Math.max(minCardH, Math.min(maxCardH, rawCardH));
+    const totalUsedH = cardH * rows + gapY * Math.max(0, rows - 1);
+    const startY = rect.y + Math.max(0, Math.min(0.35, (rect.h - totalUsedH) * 0.22));
+
+    for (let i = 0; i < count; i++) {
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      const x = rect.x + c * (cardW + gapX);
+      const y = startY + r * (cardH + gapY);
+
+      const rawText = items[i].trim();
+      const isOption = isQuiz && /^[A-D][.)]\s+/.test(rawText);
+      const isSub = rawText.startsWith('- ') || rawText.startsWith('– ');
+      const displayText = isSub ? rawText.slice(2).trim() : rawText;
+      const barColor = isOption ? palette.primary : accentCycle[i % accentCycle.length];
+
+      // Card container
+      slide.addShape(rectShape, {
+        x,
+        y,
+        w: cardW,
+        h: cardH,
+        fill: { color: cardFill },
+        line: { color: cardBorder, width: 1.25 },
+      });
+
+      // Left semantic accent stripe
+      const barW = 0.09;
+      slide.addShape(rectShape, {
+        x,
+        y,
+        w: barW,
+        h: cardH,
+        fill: { color: barColor },
+        line: { color: barColor, width: 0 },
+      });
+
+      // Native OOXML bullet text inside card (editable + >=20pt + wrap:true)
+      const alreadyNumbered = /^(?:Câu\s*\d+|Q\d+|\d+[.)]|[A-D][.)])\s*/i.test(displayText);
+      const bulletOpt = alreadyNumbered
+        ? { characterCode: '25B8' }
+        : { type: 'number', numberStartAt: i + 1 };
+
+      slide.addText(
+        [
+          {
+            text: displayText,
+            options: {
+              bullet: bulletOpt,
+              indentLevel: isSub ? 1 : 0,
+              fontSize: cardFontSize,
+              bold: isQuiz && !isOption && i === 0 && count > 2,
+              color: textColor,
+              fontFace: 'Arial',
+            },
+          },
+        ],
+        {
+          x: x + barW + 0.1,
+          y: y + 0.04,
+          w: Math.max(1.0, cardW - barW - 0.18),
+          h: Math.max(0.45, cardH - 0.08),
+          valign: 'middle',
+          margin: [2, 6, 2, 6],
+          wrap: true,
+        }
+      );
+    }
+  }
+
+  /**
+   * Render `visual.kind === 'list'` / `visualSpec.list` directly as crisp native
+   * PowerPoint styled cards (matching html-builder.ts `.native-list`) with zero letterboxing.
+   */
+  private addNativeList(
+    slide: Slide,
+    listData: NativeListData,
+    position: BoxRect,
+    palette: ColorPalette,
+    tokens: SemanticTokens,
+    darkBg: boolean,
+    altText: string,
+    slideOrder: number,
+    isVietnamese: boolean
+  ): void {
+    const rectShape = this.pres.ShapeType?.rect ?? 'rect';
+    const containerName = `VisualListContainer_${slideOrder}`;
+    this.slideNativeAltTexts.set(slideOrder, {
+      ...(this.slideNativeAltTexts.get(slideOrder) || {}),
+      listContainerName: containerName,
+      listAlt: altText,
+    });
+
+    const stageFill = darkBg ? (palette.background.toUpperCase() === '283548' ? '162032' : '283548') : tokens.stageBg;
+
+    // Outer framed visual panel carrying accessible altText via objectName + OOXML descr
+    slide.addShape(rectShape, {
+      x: position.x,
+      y: position.y,
+      w: position.w,
+      h: position.h,
+      fill: { color: stageFill },
+      line: { color: tokens.stageBorder, width: 1.75 },
+      objectName: containerName,
+    });
+
+    const headerH = 0.5;
+    const headerTitle =
+      listData.title ||
+      (listData.ordered
+        ? isVietnamese ? 'TRÌNH TỰ THỰC HIỆN' : 'STEP-BY-STEP'
+        : isVietnamese ? 'ĐIỂM CHÍNH' : 'KEY POINTS');
+    const headerFg = getContrastingTextColor(palette.primary);
+
+    // Panel header bar + Signal Amber accent hairline
+    slide.addShape(rectShape, {
+      x: position.x,
+      y: position.y,
+      w: position.w,
+      h: headerH,
+      fill: { color: palette.primary },
+      line: { color: palette.primary, width: 0 },
+    });
+    slide.addShape(rectShape, {
+      x: position.x,
+      y: position.y + headerH - 0.04,
+      w: position.w,
+      h: 0.04,
+      fill: { color: tokens.accentAmber },
+      line: { color: tokens.accentAmber, width: 0 },
+    });
+    slide.addText(headerTitle, {
+      x: position.x + 0.16,
+      y: position.y + 0.03,
+      w: Math.max(1.0, position.w - 0.32),
+      h: headerH - 0.08,
+      fontSize: 15,
+      bold: true,
+      color: headerFg,
+      fontFace: 'Arial',
+      align: 'left',
+      valign: 'middle',
+      wrap: true,
+    });
+
+    // Inner styled cards for each list item
+    const innerX = position.x + 0.18;
+    const innerY = position.y + headerH + 0.16;
+    const innerW = Math.max(1.2, position.w - 0.36);
+    const innerH = Math.max(1.0, position.h - headerH - 0.3);
+
+    const visibleItems = listData.items.slice(0, 7);
+    const count = visibleItems.length;
+    const gapY = count <= 3 ? 0.18 : 0.12;
+    const maxItemH = count <= 3 ? 1.32 : count <= 4 ? 1.04 : 0.84;
+    const rawItemH = (innerH - gapY * Math.max(0, count - 1)) / Math.max(1, count);
+    const itemH = Math.max(0.56, Math.min(maxItemH, rawItemH));
+    const totalCardsH = itemH * count + gapY * Math.max(0, count - 1);
+    const startY = innerY + Math.max(0, (innerH - totalCardsH) / 2);
+
+    const itemFill = darkBg ? '0F172A' : 'FFFFFF';
+    const itemBorder = darkBg ? '64748B' : tokens.cardBorder;
+    const itemTextColor = darkBg ? 'F8FAFC' : palette.text;
+    const itemFontSize = count >= 6 ? 14 : count >= 5 ? 15 : 16.5;
+    const accentColors = [tokens.accentTeal, palette.primary, tokens.accentAmber];
+
+    visibleItems.forEach((itemText, idx) => {
+      const y = startY + idx * (itemH + gapY);
+      const accent = listData.ordered ? tokens.accentAmber : accentColors[idx % accentColors.length];
+
+      // Card body
+      slide.addShape(rectShape, {
+        x: innerX,
+        y,
+        w: innerW,
+        h: itemH,
+        fill: { color: itemFill },
+        line: { color: itemBorder, width: 1.25 },
+      });
+
+      // Left accent bar
+      slide.addShape(rectShape, {
+        x: innerX,
+        y,
+        w: 0.08,
+        h: itemH,
+        fill: { color: accent },
+        line: { color: accent, width: 0 },
+      });
+
+      // Ordered numeric badge or crisp marker badge (avoiding double-numbering unordered items!)
+      const badgeSize = 0.32;
+      const badgeX = innerX + 0.18;
+      const badgeY = y + (itemH - badgeSize) / 2;
+      if (listData.ordered) {
+        slide.addText(String(idx + 1), {
+          x: badgeX,
+          y: badgeY,
+          w: badgeSize,
+          h: badgeSize,
+          fontSize: 12,
+          bold: true,
+          color: getContrastingTextColor(accent),
+          fill: { color: accent },
+          fontFace: 'Arial',
+          align: 'center',
+          valign: 'middle',
+        });
+      } else {
+        slide.addShape(rectShape, {
+          x: badgeX + 0.08,
+          y: y + itemH / 2 - 0.07,
+          w: 0.14,
+          h: 0.14,
+          fill: { color: accent },
+          line: { color: accent, width: 0 },
+        });
+      }
+
+      const textX = listData.ordered ? badgeX + badgeSize + 0.12 : badgeX + 0.32;
+      slide.addText(itemText, {
+        x: textX,
+        y: y + 0.04,
+        w: Math.max(0.8, innerX + innerW - textX - 0.12),
+        h: Math.max(0.4, itemH - 0.08),
+        fontSize: itemFontSize,
+        color: itemTextColor,
+        fontFace: 'Arial',
+        align: 'left',
+        valign: 'middle',
+        wrap: true,
+      });
+    });
   }
 
   /**
@@ -723,8 +1545,9 @@ export class SlideBuilder {
 
     if (
       (bullets.length > 5 && longBulletCount >= 2) ||
-      totalChars > 420 ||
-      (hasCallouts && bullets.length >= 4)
+      totalChars > 380 ||
+      (hasCallouts && bullets.length >= 4) ||
+      (hasVisual && bullets.length >= 4 && totalChars > 260)
     ) {
       fontSize = Math.min(fontSize, 20);
     }
@@ -746,7 +1569,7 @@ export class SlideBuilder {
     }
 
     const gap = 0.14;
-    const charsPerLine = Math.max(26, Math.floor((body.w - 0.35) * 8.0));
+    const charsPerLine = Math.max(24, Math.floor((body.w - 0.35) * 7.8));
 
     let defHeight = 0;
     if (defBox) {
@@ -817,18 +1640,18 @@ export class SlideBuilder {
   ): void {
     const rectShape = this.pres.ShapeType?.rect ?? 'rect';
 
-    // Soft tinted fill rectangle
+    // Soft tinted fill rectangle with crisp >= 1pt border
     slide.addShape(rectShape, {
       x: rect.x,
       y: rect.y,
       w: rect.w,
       h: rect.h,
       fill: { color: style.fillColor },
-      line: { color: style.borderColor, width: 0.75 },
+      line: { color: style.borderColor, width: 1.25 },
     });
 
-    // Colored left accent bar
-    const accentWidth = 0.09;
+    // Colored left accent bar (Teal for definitionBox, Amber for rememberBox)
+    const accentWidth = 0.1;
     slide.addShape(rectShape, {
       x: rect.x,
       y: rect.y,
@@ -844,13 +1667,13 @@ export class SlideBuilder {
         : !darkBg && !isDarkColor(palette.text)
           ? getContrastingTextColor(style.fillColor)
           : palette.text;
-    const bodyFontSize = lines.length > 2 || lines.join(' ').length > 160 ? 14 : 16;
+    const bodyFontSize = lines.length > 2 || lines.join(' ').length > 150 ? 14 : 15.5;
     const runs: Array<{ text: string; options: Record<string, unknown> }> = [
       {
         text: label,
         options: {
           bold: true,
-          fontSize: 14,
+          fontSize: 13.5,
           color: style.labelColor,
           fontFace: 'Arial',
           breakLine: true,
@@ -878,19 +1701,29 @@ export class SlideBuilder {
       h: Math.max(0.4, rect.h - 0.1),
       valign: 'middle',
       margin: [2, 4, 2, 4],
+      wrap: true,
     });
   }
 
   /**
-   * Render a native editable PowerPoint table directly inside the visual zone.
+   * Render a native editable PowerPoint table with explicit >= 1pt cell borders,
+   * zebra striping, auto-contrasting headers, and accessible OOXML altText (`descr`).
    */
   private addNativeTable(
     slide: Slide,
     tableData: NativeTableData,
     position: BoxRect,
     palette: ColorPalette,
-    darkBg: boolean
+    tokens: SemanticTokens,
+    darkBg: boolean,
+    altText: string,
+    slideOrder: number
   ): void {
+    this.slideNativeAltTexts.set(slideOrder, {
+      ...(this.slideNativeAltTexts.get(slideOrder) || {}),
+      tableAlt: altText,
+    });
+
     let tableRect: BoxRect = { ...position };
 
     if (tableData.title) {
@@ -905,6 +1738,7 @@ export class SlideBuilder {
         fontFace: 'Arial',
         align: 'left',
         valign: 'middle',
+        wrap: true,
       });
       tableRect = {
         x: position.x,
@@ -938,9 +1772,9 @@ export class SlideBuilder {
     }
 
     const cellMargin: [number, number, number, number] =
-      rowCount > 8 ? [2, 4, 2, 4] : [4, 6, 4, 6];
+      rowCount > 8 ? [2, 4, 2, 4] : [5, 7, 5, 7];
 
-    const borderColor = darkBg ? '475569' : 'CBD5E1';
+    const borderColor = darkBg ? '475569' : tokens.tableBorder;
     const evenRowFill = darkBg ? '1E293B' : 'FFFFFF';
     const oddRowFill = darkBg ? '0F172A' : 'F8FAFC';
     const textColor =
@@ -1007,7 +1841,7 @@ export class SlideBuilder {
     }
 
     const totalRows = tableRows.length;
-    const rowH = Number(Math.min(0.45, Math.max(0.22, tableRect.h / totalRows)).toFixed(3));
+    const rowH = Number(Math.min(0.48, Math.max(0.22, tableRect.h / totalRows)).toFixed(3));
 
     slide.addTable(tableRows, {
       x: tableRect.x,
@@ -1015,16 +1849,16 @@ export class SlideBuilder {
       w: tableRect.w,
       colW,
       rowH,
-      border: { pt: 0.75, color: borderColor },
+      border: { pt: 1.1, color: borderColor },
       fontFace: 'Arial',
       valign: 'middle',
       autoPage: false,
+      objectName: altText.slice(0, 120),
     });
   }
 
   /**
-   * Build rich speaker notes combining `speakerNotes` and optional pedagogy sections
-   * (`guidingQuestions`, `commonMistakes`, `selfReadingNote`/`selfReadingHint`, `miniCheck`).
+   * Build rich speaker notes combining `speakerNotes` and optional pedagogy sections.
    */
   private buildRichSpeakerNotes(data: SlideItem): string {
     const sections: string[] = [];
@@ -1091,8 +1925,7 @@ export class SlideBuilder {
   }
 
   /**
-   * Gather on-slide body lines from bulletsOnSlide (excluding structured callout boxes
-   * which are rendered as distinct cards).
+   * Gather on-slide body lines from bulletsOnSlide.
    */
   private collectBodyLines(data: SlideItem, slideType: string): string[] {
     const lines: string[] = [];
@@ -1123,7 +1956,7 @@ export class SlideBuilder {
   }
 
   /**
-   * Add bullet points to slide.
+   * Add bullet points to slide with proper word-wrap (`wrap: true`).
    */
   private addBullets(
     slide: Slide,
@@ -1157,7 +1990,7 @@ export class SlideBuilder {
           color: bulletTextColor,
           fontFace: 'Arial',
           breakLine: true,
-          paraSpaceAfter: 6,
+          paraSpaceAfter: 8,
         },
       });
     }
@@ -1168,11 +2001,13 @@ export class SlideBuilder {
       w: position.w,
       h: position.h,
       valign: 'top',
+      wrap: true,
     });
   }
 
   /**
-   * Add visual to slide with real altText and aspect-ratio-preserving contain sizing.
+   * Embed visual to slide as a genuine high-DPI PNG (`image/png;base64,...`) with real altText
+   * and aspect-ratio-preserving contain sizing — NEVER passing raw SVG XML to PptxGenJS `.png`.
    */
   private async addVisual(
     slide: Slide,
@@ -1188,15 +2023,41 @@ export class SlideBuilder {
 
       if (visual.format === 'svg') {
         const svgData = await readFile(visual.path, 'utf-8');
-        const base64 = Buffer.from(svgData).toString('base64');
-        dataUri = `image/svg+xml;base64,${base64}`;
-        dims = measureImageDimensions(svgData, 'svg', visual.width, visual.height);
+        const svgDims = measureImageDimensions(svgData, 'svg', visual.width, visual.height) ?? {
+          width: 800,
+          height: 450,
+        };
+        const raster = await this.rasterizeSvgToPng(svgData, svgDims.width, svgDims.height);
+        dataUri = `image/png;base64,${raster.png.toString('base64')}`;
+        dims = { width: raster.width, height: raster.height };
       } else {
         const imgData = await readFile(visual.path);
-        const base64 = imgData.toString('base64');
-        const ext = visual.format === 'png' ? 'png' : 'jpeg';
-        dataUri = `image/${ext};base64,${base64}`;
-        dims = measureImageDimensions(imgData, 'png', visual.width, visual.height);
+        if (visual.format === 'png') {
+          if (imgData.length >= 24 && imgData.subarray(0, 8).equals(PNG_SIGNATURE)) {
+            dataUri = `image/png;base64,${imgData.toString('base64')}`;
+            dims = measureImageDimensions(imgData, 'png', visual.width, visual.height);
+          } else {
+            // Guard against mislabeled SVG bytes stored in a .png file
+            const textHead = imgData.subarray(0, 256).toString('utf-8').trim();
+            if (textHead.startsWith('<svg') || textHead.startsWith('<?xml')) {
+              const svgText = imgData.toString('utf-8');
+              const svgDims = measureImageDimensions(svgText, 'svg', visual.width, visual.height) ?? {
+                width: 800,
+                height: 450,
+              };
+              const raster = await this.rasterizeSvgToPng(svgText, svgDims.width, svgDims.height);
+              dataUri = `image/png;base64,${raster.png.toString('base64')}`;
+              dims = { width: raster.width, height: raster.height };
+            } else {
+              const fallbackPng = encodeFallbackCardPng(visual.width || 800, visual.height || 450);
+              dataUri = `image/png;base64,${fallbackPng.toString('base64')}`;
+              dims = { width: visual.width || 800, height: visual.height || 450 };
+            }
+          }
+        } else {
+          dataUri = `image/jpeg;base64,${imgData.toString('base64')}`;
+          dims = measureImageDimensions(imgData, 'png', visual.width, visual.height);
+        }
       }
 
       const intrinsicW = dims ? dims.width / 96 : position.w;
@@ -1218,7 +2079,6 @@ export class SlideBuilder {
     } catch (error) {
       console.warn(`Failed to embed visual: ${visual.path}`, error);
 
-      // Add placeholder text instead
       const darkFallbackFill = palette.background.toUpperCase() === '283548' ? '162032' : '283548';
       slide.addText('[Visual: Unable to embed]', {
         x: position.x,
@@ -1230,7 +2090,67 @@ export class SlideBuilder {
         color: darkBg ? 'CBD5E1' : '4A6572',
         fontSize: 14,
         fill: { color: darkBg ? darkFallbackFill : 'F5F5F5' },
+        wrap: true,
       });
+    }
+  }
+
+  /**
+   * Inject OOXML `descr="..."` altText onto native `<p:graphicFrame>` tables and
+   * native list container shapes (PptxGenJS only writes `descr` on `addImage`/`addChart`).
+   */
+  private async finalizePptxBuffer(): Promise<Buffer> {
+    const rawBuf = (await this.pres.write({ outputType: 'nodebuffer' })) as Buffer;
+    if (this.slideNativeAltTexts.size === 0) {
+      return rawBuf;
+    }
+
+    try {
+      const zipModName = 'jszip';
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const zipMod: any = await import(zipModName);
+      const JSZip = zipMod.default || zipMod;
+      const zip = await JSZip.loadAsync(rawBuf);
+      let modified = false;
+
+      for (const [slideOrder, record] of this.slideNativeAltTexts.entries()) {
+        const entryPath = `ppt/slides/slide${slideOrder}.xml`;
+        const fileObj = zip.file(entryPath);
+        if (!fileObj) continue;
+
+        let xml: string = await fileObj.async('string');
+        const original = xml;
+
+        if (record.tableAlt) {
+          const safeDescr = escapeXmlAttr(record.tableAlt);
+          xml = xml.replace(
+            /(<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr\b(?![^>]*\bdescr=)[^>]*?)(\/?>)/,
+            `$1 descr="${safeDescr}"$2`
+          );
+        }
+
+        if (record.listContainerName && record.listAlt) {
+          const safeName = escapeXmlAttr(record.listContainerName);
+          const safeDescr = escapeXmlAttr(record.listAlt);
+          const escapedRegexName = safeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const listRe = new RegExp(
+            `(<p:cNvPr\\b[^>]*\\bname="${escapedRegexName}"(?![^>]*\\bdescr=)[^>]*?)(\\/?>)`
+          );
+          xml = xml.replace(listRe, `$1 descr="${safeDescr}"$2`);
+        }
+
+        if (xml !== original) {
+          zip.file(entryPath, xml);
+          modified = true;
+        }
+      }
+
+      if (!modified) {
+        return rawBuf;
+      }
+      return (await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })) as Buffer;
+    } catch {
+      return rawBuf;
     }
   }
 
@@ -1238,7 +2158,9 @@ export class SlideBuilder {
    * Save presentation to file.
    */
   async save(outputPath: string): Promise<BuildResult> {
-    await this.pres.writeFile({ fileName: outputPath });
+    const finalBuf = await this.finalizePptxBuffer();
+    await mkdir(dirname(outputPath), { recursive: true });
+    await writeFile(outputPath, finalBuf);
 
     return {
       path: outputPath,
@@ -1250,16 +2172,15 @@ export class SlideBuilder {
    * Get presentation as buffer.
    */
   async toBuffer(): Promise<Buffer> {
-    const output = await this.pres.write({ outputType: 'nodebuffer' });
-    return output as Buffer;
+    return this.finalizePptxBuffer();
   }
 
   /**
    * Get presentation as base64.
    */
   async toBase64(): Promise<string> {
-    const output = await this.pres.write({ outputType: 'base64' });
-    return output as string;
+    const buf = await this.finalizePptxBuffer();
+    return buf.toString('base64');
   }
 }
 

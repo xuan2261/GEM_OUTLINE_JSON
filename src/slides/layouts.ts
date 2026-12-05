@@ -1,8 +1,22 @@
 /**
- * Slide Layouts - Layout configurations for all 25 canonical (§9) slide types
- * plus 3 legacy compatibility aliases (content, action, conclusion).
- * Coordinates target 16:9 widescreen (13.33" x 7.5" = LAYOUT_WIDE).
+ * Slide Layouts - Layout configurations & distinct visual archetypes for all 25 canonical (§9)
+ * slide types plus legacy/extended aliases.
+ * Coordinates target 16:9 widescreen (13.333" x 7.5" = LAYOUT_WIDE).
  */
+
+export type LayoutArchetype =
+  | 'hero-cover'
+  | 'visual-dominant'
+  | 'comparison-split'
+  | 'cards-grid'
+  | 'quiz-card'
+  | 'content-split';
+
+export interface LayoutIntentHint {
+  twoColumn?: boolean;
+  visualPercent?: number;
+  captionPosition?: string;
+}
 
 export interface BoxRect {
   x: number;
@@ -12,6 +26,7 @@ export interface BoxRect {
 }
 
 export interface LayoutConfig {
+  archetype: LayoutArchetype;
   title: BoxRect & {
     fontSize: number;
     bold: boolean;
@@ -23,89 +38,177 @@ export interface LayoutConfig {
   hasVisual: boolean;
 }
 
-const FULL_WIDTH_LAYOUT = (fontSize = 32, align: 'left' | 'center' = 'left'): LayoutConfig => ({
-  title: { x: 0.5, y: 0.35, w: 12.33, h: 0.85, fontSize, bold: true, color: '2E5266', align },
-  body: { x: 0.5, y: 1.35, w: 12.33, h: 5.45 },
+const CARDS_GRID_LAYOUT = (fontSize = 32, align: 'left' | 'center' = 'left'): LayoutConfig => ({
+  archetype: 'cards-grid',
+  title: { x: 0.45, y: 0.3, w: 12.43, h: 0.8, fontSize, bold: true, color: '2E5266', align },
+  body: { x: 0.45, y: 1.28, w: 12.43, h: 5.54 },
   visual: { x: 0, y: 0, w: 0, h: 0 },
   hasVisual: false,
 });
 
-const SPLIT_LAYOUT = (fontSize = 32): LayoutConfig => ({
-  title: { x: 0.5, y: 0.35, w: 12.33, h: 0.85, fontSize, bold: true, color: '2E5266', align: 'left' },
-  body: { x: 0.5, y: 1.35, w: 5.8, h: 5.45 },
-  visual: { x: 6.6, y: 1.35, w: 6.23, h: 5.45 },
+const CONTENT_SPLIT_LAYOUT = (fontSize = 32): LayoutConfig => ({
+  archetype: 'content-split',
+  title: { x: 0.45, y: 0.3, w: 12.43, h: 0.8, fontSize, bold: true, color: '2E5266', align: 'left' },
+  body: { x: 0.45, y: 1.28, w: 5.45, h: 5.54 },
+  visual: { x: 6.18, y: 1.24, w: 6.7, h: 5.6 },
   hasVisual: true,
 });
 
-const VISUAL_PRIMARY_LAYOUT = (fontSize = 32): LayoutConfig => ({
-  title: { x: 0.5, y: 0.35, w: 12.33, h: 0.85, fontSize, bold: true, color: '2E5266', align: 'left' },
-  body: { x: 0.5, y: 1.35, w: 5.0, h: 5.45 },
-  visual: { x: 5.8, y: 1.35, w: 7.03, h: 5.45 },
+const VISUAL_DOMINANT_LAYOUT = (fontSize = 32): LayoutConfig => ({
+  archetype: 'visual-dominant',
+  title: { x: 0.45, y: 0.3, w: 12.43, h: 0.8, fontSize, bold: true, color: '2E5266', align: 'left' },
+  body: { x: 0.45, y: 1.28, w: 4.45, h: 5.54 },
+  visual: { x: 5.15, y: 1.24, w: 7.73, h: 5.6 },
   hasVisual: true,
 });
 
-const DIVIDER_LAYOUT = (fontSize = 38): LayoutConfig => ({
-  title: { x: 0.5, y: 2.2, w: 12.33, h: 1.5, fontSize, bold: true, color: '2E5266', align: 'center' },
-  body: { x: 1.0, y: 3.9, w: 11.33, h: 2.4 },
+const COMPARISON_SPLIT_LAYOUT = (fontSize = 32): LayoutConfig => ({
+  archetype: 'comparison-split',
+  title: { x: 0.45, y: 0.3, w: 12.43, h: 0.8, fontSize, bold: true, color: '2E5266', align: 'left' },
+  body: { x: 0.45, y: 1.28, w: 4.65, h: 5.54 },
+  visual: { x: 5.35, y: 1.24, w: 7.53, h: 5.6 },
+  hasVisual: true,
+});
+
+const QUIZ_CARD_LAYOUT = (fontSize = 32): LayoutConfig => ({
+  archetype: 'quiz-card',
+  title: { x: 0.45, y: 0.3, w: 12.43, h: 0.8, fontSize, bold: true, color: '2E5266', align: 'left' },
+  body: { x: 0.45, y: 1.28, w: 12.43, h: 5.54 },
   visual: { x: 0, y: 0, w: 0, h: 0 },
   hasVisual: false,
 });
 
-// Layout configurations for all 25 canonical §9 slide types + 3 legacy aliases
+const HERO_COVER_LAYOUT = (fontSize = 42): LayoutConfig => ({
+  archetype: 'hero-cover',
+  title: { x: 0.65, y: 1.95, w: 12.03, h: 1.65, fontSize, bold: true, color: 'FFFFFF', align: 'center' },
+  body: { x: 1.0, y: 3.85, w: 11.33, h: 2.5 },
+  visual: { x: 0, y: 0, w: 0, h: 0 },
+  hasVisual: false,
+});
+
+// Layout configurations for all 25 canonical §9 slide types + legacy & domain aliases
 export const LAYOUTS: Record<string, LayoutConfig> = {
-  // Opening / divider slides
-  title: {
-    title: { x: 0.5, y: 2.1, w: 12.33, h: 1.6, fontSize: 40, bold: true, color: '2E5266', align: 'center' },
-    body: { x: 0.8, y: 3.95, w: 11.73, h: 2.5 },
-    visual: { x: 0, y: 0, w: 0, h: 0 },
-    hasVisual: false,
-  },
-  session_divider: DIVIDER_LAYOUT(40),
-  section: DIVIDER_LAYOUT(38),
+  // Opening / divider slides (hero-cover)
+  title: HERO_COVER_LAYOUT(42),
+  session_divider: HERO_COVER_LAYOUT(40),
+  section: HERO_COVER_LAYOUT(38),
 
-  // Session framing & review slides
-  hook: SPLIT_LAYOUT(32),
-  outcomes: FULL_WIDTH_LAYOUT(32),
-  agenda: FULL_WIDTH_LAYOUT(32),
-  purpose: FULL_WIDTH_LAYOUT(32),
-  check_previous_mcq: FULL_WIDTH_LAYOUT(32),
-  check_previous_essay: FULL_WIDTH_LAYOUT(32),
+  // Session framing & closing slides (cards-grid)
+  outcomes: CARDS_GRID_LAYOUT(32),
+  objectives: CARDS_GRID_LAYOUT(32),
+  agenda: CARDS_GRID_LAYOUT(32),
+  purpose: CARDS_GRID_LAYOUT(32),
+  recap: CARDS_GRID_LAYOUT(32),
+  conclusion_guidance: CARDS_GRID_LAYOUT(32),
+  summary: CARDS_GRID_LAYOUT(32),
+  takeaways: CARDS_GRID_LAYOUT(32),
+  references: CARDS_GRID_LAYOUT(32),
+  action: CARDS_GRID_LAYOUT(32),
+  conclusion: CARDS_GRID_LAYOUT(32),
 
-  // Core teaching slides (text + visual split)
-  concept: SPLIT_LAYOUT(32),
-  mechanism: SPLIT_LAYOUT(32),
-  example: SPLIT_LAYOUT(32),
-  application: SPLIT_LAYOUT(32),
-  tool: SPLIT_LAYOUT(32),
-  exercise: SPLIT_LAYOUT(32),
-  appendix: SPLIT_LAYOUT(32),
+  // Interactive check & practice slides (quiz-card)
+  quiz: QUIZ_CARD_LAYOUT(32),
+  check_previous_mcq: QUIZ_CARD_LAYOUT(32),
+  check_previous_essay: QUIZ_CARD_LAYOUT(32),
+  exercise: QUIZ_CARD_LAYOUT(32),
+  practice: QUIZ_CARD_LAYOUT(32),
 
-  // Visual-primary teaching slides (larger visual area)
-  diagram: VISUAL_PRIMARY_LAYOUT(32),
-  table: VISUAL_PRIMARY_LAYOUT(32),
-  comparison: VISUAL_PRIMARY_LAYOUT(32),
-  workflow: VISUAL_PRIMARY_LAYOUT(32),
+  // Core teaching slides (editorial content-split)
+  hook: CONTENT_SPLIT_LAYOUT(32),
+  concept: CONTENT_SPLIT_LAYOUT(32),
+  example: CONTENT_SPLIT_LAYOUT(32),
+  application: CONTENT_SPLIT_LAYOUT(32),
+  tool: CONTENT_SPLIT_LAYOUT(32),
+  appendix: CONTENT_SPLIT_LAYOUT(32),
+  content: CONTENT_SPLIT_LAYOUT(32),
 
-  // Interactive check & closing slides
-  quiz: {
-    title: { x: 0.5, y: 0.35, w: 12.33, h: 0.85, fontSize: 32, bold: true, color: '2E5266', align: 'left' },
-    body: { x: 0.5, y: 1.35, w: 12.33, h: 5.45 },
-    visual: { x: 0, y: 0, w: 0, h: 0 },
-    hasVisual: false,
-  },
-  recap: FULL_WIDTH_LAYOUT(32),
-  conclusion_guidance: FULL_WIDTH_LAYOUT(32),
-  summary: FULL_WIDTH_LAYOUT(32),
-  references: FULL_WIDTH_LAYOUT(32),
+  // Visual-dominant slides (~36% compact rail + ~62% dominant visual stage)
+  diagram: VISUAL_DOMINANT_LAYOUT(32),
+  mechanism: VISUAL_DOMINANT_LAYOUT(32),
+  workflow: VISUAL_DOMINANT_LAYOUT(32),
+  architecture: VISUAL_DOMINANT_LAYOUT(32),
+  chart: VISUAL_DOMINANT_LAYOUT(32),
+  timeline: VISUAL_DOMINANT_LAYOUT(32),
+  process: VISUAL_DOMINANT_LAYOUT(32),
 
-  // Legacy compatibility aliases
-  content: SPLIT_LAYOUT(32),
-  action: FULL_WIDTH_LAYOUT(32),
-  conclusion: FULL_WIDTH_LAYOUT(32),
+  // Structured comparison & tabular slides (comparison-split)
+  table: COMPARISON_SPLIT_LAYOUT(32),
+  comparison: COMPARISON_SPLIT_LAYOUT(32),
 };
 
 // Default layout for unknown types
 export const DEFAULT_LAYOUT: LayoutConfig = LAYOUTS.content;
+
+const HERO_TYPES = new Set(['title', 'session_divider', 'section']);
+const VISUAL_DOMINANT_TYPES = new Set([
+  'diagram',
+  'mechanism',
+  'workflow',
+  'architecture',
+  'chart',
+  'timeline',
+  'process',
+]);
+const COMPARISON_TYPES = new Set(['comparison', 'table']);
+const CARDS_GRID_TYPES = new Set([
+  'agenda',
+  'purpose',
+  'outcomes',
+  'objectives',
+  'summary',
+  'conclusion',
+  'conclusion_guidance',
+  'takeaways',
+  'recap',
+  'references',
+  'action',
+]);
+const QUIZ_TYPES = new Set(['quiz', 'check_previous_mcq', 'check_previous_essay', 'exercise', 'practice']);
+
+/**
+ * Resolve the visual layout archetype driven by slideType, layoutIntent, and visualKind.
+ */
+export function resolveLayoutArchetype(
+  slideType: string,
+  hasVisualContent: boolean,
+  layoutIntent?: LayoutIntentHint,
+  visualKind?: string
+): LayoutArchetype {
+  const normType = typeof slideType === 'string' ? slideType.trim().toLowerCase() : 'content';
+  const normKind = typeof visualKind === 'string' ? visualKind.trim().toLowerCase() : '';
+
+  if (HERO_TYPES.has(normType)) {
+    return 'hero-cover';
+  }
+  if (QUIZ_TYPES.has(normType)) {
+    return 'quiz-card';
+  }
+  if (CARDS_GRID_TYPES.has(normType)) {
+    // Allow explicit high-visual layoutIntent on framing slides if >= 60%
+    if (hasVisualContent && typeof layoutIntent?.visualPercent === 'number' && layoutIntent.visualPercent >= 60) {
+      return 'visual-dominant';
+    }
+    return 'cards-grid';
+  }
+  // Taxonomy trees benefit from the wide visual-dominant stage even on comparison slides (e.g. S12)
+  if (hasVisualContent && normKind === 'tree') {
+    return 'visual-dominant';
+  }
+  if (COMPARISON_TYPES.has(normType)) {
+    return 'comparison-split';
+  }
+  if (VISUAL_DOMINANT_TYPES.has(normType)) {
+    return 'visual-dominant';
+  }
+  if (
+    hasVisualContent &&
+    typeof layoutIntent?.visualPercent === 'number' &&
+    layoutIntent.visualPercent >= 60
+  ) {
+    return 'visual-dominant';
+  }
+  return 'content-split';
+}
 
 /**
  * Get layout configuration for a slide type.
@@ -126,19 +229,26 @@ export function shouldShowVisual(_slideType: string, hasVisualContent: boolean):
 }
 
 /**
- * Resolve effective non-overlapping boxes for a slide given whether a visual is embedded.
- * - If no visual is present, expands body across any unused visual area.
- * - If a visual is present on a layout with `hasVisual: false` (or no visual box),
- *   dynamically computes a clean non-overlapping right-side visual region.
+ * Resolve effective non-overlapping boxes for a slide given visual presence, layoutIntent, and visualKind.
+ * - Produces >= 5 genuinely distinct slide geometries (`hero-cover`, `visual-dominant`,
+ *   `comparison-split`, `cards-grid`, `quiz-card`, `content-split`).
+ * - If no visual is present, expands body cleanly across the full width.
  */
-export function resolveEffectiveLayout(slideType: string, hasVisualContent: boolean): LayoutConfig {
+export function resolveEffectiveLayout(
+  slideType: string,
+  hasVisualContent: boolean,
+  layoutIntent?: LayoutIntentHint,
+  visualKind?: string
+): LayoutConfig {
   const base = getLayout(slideType);
+  const archetype = resolveLayoutArchetype(slideType, hasVisualContent, layoutIntent, visualKind);
 
   if (!hasVisualContent) {
     const expandedBodyWidth =
       base.visual.w > 0 ? base.visual.x + base.visual.w - base.body.x : base.body.w;
 
     return {
+      archetype,
       title: { ...base.title },
       body: { ...base.body, w: expandedBodyWidth },
       visual: { x: 0, y: 0, w: 0, h: 0 },
@@ -146,65 +256,75 @@ export function resolveEffectiveLayout(slideType: string, hasVisualContent: bool
     };
   }
 
-  // Layout already defines a clean non-overlapping visual region
-  if (base.hasVisual && base.visual.w > 0 && base.visual.h > 0) {
+  if (archetype === 'hero-cover') {
+    const isTitle = slideType === 'title';
     return {
-      title: { ...base.title },
-      body: { ...base.body },
-      visual: { ...base.visual },
-      hasVisual: true,
-    };
-  }
-
-  // Title slide with visual: readable left-column title/subtitle + right-half visual card
-  if (slideType === 'title') {
-    return {
+      archetype: 'hero-cover',
       title: {
         ...base.title,
-        x: 0.5,
-        y: 1.05,
-        w: 6.45,
-        h: 2.0,
-        fontSize: 34,
+        x: 0.55,
+        y: isTitle ? 1.25 : 1.7,
+        w: 6.05,
+        h: isTitle ? 2.05 : 1.75,
+        fontSize: isTitle ? 38 : 36,
         align: 'left',
       },
-      body: { x: 0.5, y: 3.25, w: 6.45, h: 3.35 },
-      visual: { x: 7.3, y: 1.05, w: 5.53, h: 5.55 },
+      body: { x: 0.55, y: isTitle ? 3.5 : 3.65, w: 6.05, h: 2.95 },
+      visual: { x: 6.9, y: 0.92, w: 5.93, h: 5.66 },
       hasVisual: true,
     };
   }
 
-  // Session / section divider with visual: left title/subtitle + right visual
-  if (slideType === 'session_divider' || slideType === 'section') {
+  if (archetype === 'visual-dominant') {
+    // ~36% compact annotation rail + ~62% dominant visual stage
     return {
-      title: {
-        ...base.title,
-        x: 0.5,
-        y: 1.75,
-        w: 6.45,
-        h: 1.7,
-        fontSize: 34,
-        align: 'left',
-      },
-      body: { x: 0.5, y: 3.65, w: 6.45, h: 2.95 },
-      visual: { x: 7.3, y: 1.25, w: 5.53, h: 5.35 },
+      archetype: 'visual-dominant',
+      title: { x: 0.45, y: 0.3, w: 12.43, h: 0.8, fontSize: 32, bold: true, color: '2E5266', align: 'left' },
+      body: { x: 0.45, y: 1.28, w: 4.45, h: 5.54 },
+      visual: { x: 5.15, y: 1.24, w: 7.73, h: 5.6 },
       hasVisual: true,
     };
   }
 
-  // Dynamic split for all other full-width layouts (outcomes, purpose, quiz, summary, etc.):
-  // ~54% left content column (6.65") + 0.38" gutter + ~40% slide-width right visual (5.30")
+  if (archetype === 'comparison-split') {
+    // ~37% concise takeaway rail + ~61% prominent high-contrast table/comparison stage
+    return {
+      archetype: 'comparison-split',
+      title: { x: 0.45, y: 0.3, w: 12.43, h: 0.8, fontSize: 32, bold: true, color: '2E5266', align: 'left' },
+      body: { x: 0.45, y: 1.28, w: 4.65, h: 5.54 },
+      visual: { x: 5.35, y: 1.24, w: 7.53, h: 5.6 },
+      hasVisual: true,
+    };
+  }
+
+  if (archetype === 'quiz-card') {
+    // ~55% generous numbered question cards + ~43% reference/rubric table
+    return {
+      archetype: 'quiz-card',
+      title: { x: 0.45, y: 0.3, w: 12.43, h: 0.8, fontSize: 32, bold: true, color: '2E5266', align: 'left' },
+      body: { x: 0.45, y: 1.28, w: 6.85, h: 5.54 },
+      visual: { x: 7.55, y: 1.24, w: 5.33, h: 5.6 },
+      hasVisual: true,
+    };
+  }
+
+  if (archetype === 'cards-grid') {
+    // ~46% structured numbered cards + ~52% structured panel / list cards
+    return {
+      archetype: 'cards-grid',
+      title: { x: 0.45, y: 0.3, w: 12.43, h: 0.8, fontSize: 32, bold: true, color: '2E5266', align: 'left' },
+      body: { x: 0.45, y: 1.28, w: 5.75, h: 5.54 },
+      visual: { x: 6.45, y: 1.24, w: 6.43, h: 5.6 },
+      hasVisual: true,
+    };
+  }
+
+  // Default editorial content-split (~44% body + ~54% visual stage)
   return {
-    title: {
-      ...base.title,
-      x: 0.5,
-      y: 0.35,
-      w: 12.33,
-      h: 0.85,
-      align: 'left',
-    },
-    body: { x: 0.5, y: 1.35, w: 6.65, h: 5.45 },
-    visual: { x: 7.53, y: 1.35, w: 5.3, h: 5.45 },
+    archetype: 'content-split',
+    title: { x: 0.45, y: 0.3, w: 12.43, h: 0.8, fontSize: 32, bold: true, color: '2E5266', align: 'left' },
+    body: { x: 0.45, y: 1.28, w: 5.45, h: 5.54 },
+    visual: { x: 6.18, y: 1.24, w: 6.7, h: 5.6 },
     hasVisual: true,
   };
 }

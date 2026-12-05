@@ -35,7 +35,7 @@
       "ratio": "16:9",
       "marginPx": 30,
       "maxBullets": 6,
-      "preferredBullets": "4–6",
+      "preferredBullets": "3–6",
       "visualTextRatio": "60/40",
       "signatureOverlay": {
         "enabled": false,
@@ -78,6 +78,11 @@
         "renderDescription": "VISUAL TYPE: ordered checklist card. TITLE: Tiêu chí chấm tự luận đầu giờ. ITEMS: 1. Nêu đúng vai trò phần dư đầu tiên là LSB; 2. Giải thích đúng quy tắc nhóm 3 bit (bát phân) và 4 bit (hex); 3. Nêu hướng đệm số 0 bên trái phần nguyên. STYLE: clean academic list, primary #2E5266.",
         "altText": "Danh sách ba tiêu chí đánh giá câu trả lời tự luận về thuật toán chia liên tiếp và gom nhóm bit.",
         "caption": "Hình 2.1: Tiêu chí tự kiểm tra kiến thức chuyển đổi cơ số từ Buổi 1.",
+        "layoutIntent": {
+          "twoColumn": true,
+          "visualPercent": 45,
+          "captionPosition": "below_visual"
+        },
         "mustIncludeLabels": ["Phần dư đầu tiên (LSB)", "Gom 3 bit / 4 bit", "Đệm bit 0"],
         "mustNotInclude": ["bài giải chi tiết toàn bộ ví dụ"],
         "visualSpec": {
@@ -133,6 +138,11 @@
         "renderDescription": "DIAGRAM TYPE: table. TITLE: Đối chiếu cụm 4 bit (Nibble) cho 10110110_2. COLUMNS: Phương án, Nhóm cao (1011), Nhóm thấp (0110), Kết quả Hex. ROWS: A|A|6|A6_16; B|B|6|B6_16; C|B|5|B5_16; D|C|6|C6_16. STYLE: academic striped table, header #2E5266.",
         "altText": "Bảng đối chiếu bốn phương án trắc nghiệm A, B, C, D khi chuyển chuỗi nhị phân 10110110 sang hệ thập lục phân.",
         "caption": "Bảng 2.1: Phân tách hai cụm 4 bit của 10110110_2 trong câu hỏi trắc nghiệm đầu giờ.",
+        "layoutIntent": {
+          "twoColumn": true,
+          "visualPercent": 50,
+          "captionPosition": "below_visual"
+        },
         "mustIncludeLabels": ["1011", "0110", "A6_16", "B6_16", "B5_16", "C6_16"],
         "mustNotInclude": ["đánh dấu nổi bật đáp án đúng trên slide"],
         "visualSpec": {
@@ -183,6 +193,11 @@
         "renderDescription": "DIAGRAM TYPE: timeline. TITLE: Lộ trình tiết học 45 phút (Buổi 2). EVENTS: 00–07p Kiểm tra bài cũ (Tự luận & Trắc nghiệm); 07–10p Mục tiêu & Đặt vấn đề; 10–40p Nội dung cốt lõi (Dấu - độ lớn, Bù 1/2, Phép toán, ALU, Quiz); 40–45p Tổng kết & Hướng dẫn tự học. STYLE: academic horizontal timeline #2E5266.",
         "altText": "Sơ đồ trục thời gian phân bổ 45 phút của Buổi 2 gồm kiểm tra đầu giờ, định hướng, nội dung cốt lõi và tổng kết.",
         "caption": "Hình 2.2: Phân bổ thời lượng 45 phút (1 tiết) cho Buổi 2 Chương 1.",
+        "layoutIntent": {
+          "twoColumn": true,
+          "visualPercent": 55,
+          "captionPosition": "below_visual"
+        },
         "mustIncludeLabels": ["00–07p", "07–10p", "10–40p", "40–45p"],
         "mustNotInclude": ["nội dung buổi 3"],
         "visualSpec": {
@@ -256,6 +271,11 @@
         "renderDescription": "DIAGRAM TYPE: block diagram (LR). NODES: Thanh ghi 8 bit có dấu -> Bit b7 (MSB: 0 dương / 1 âm) + 7 bit b6..b0 (Độ lớn 0..127) -> Ví dụ +25 = 00011001 và -25 = 10011001. STYLE: academic blue #2E5266, highlight MSB block.",
         "altText": "Sơ đồ khối phân tách từ nhị phân 8 bit dấu - độ lớn gồm bit dấu b7 và 7 bit độ lớn b6 đến b0 kèm ví dụ +25 và -25.",
         "caption": "Hình 2.3: Cấu trúc 8 bit dấu - độ lớn và minh họa +25 (00011001_2) với −25 (10011001_2).",
+        "layoutIntent": {
+          "twoColumn": true,
+          "visualPercent": 55,
+          "captionPosition": "below_visual"
+        },
         "mustIncludeLabels": ["MSB b7 (Bit dấu)", "b6..b0 (Độ lớn)", "+25 = 00011001", "-25 = 10011001"],
         "mustNotInclude": ["biểu diễn dấu phẩy động IEEE 754"],
         "visualSpec": {
@@ -339,6 +359,11 @@
         "renderDescription": "DIAGRAM TYPE: flowchart (TD). NODES: Nhập số X và độ rộng n bit -> X >= 0? -> Yes: Biểu diễn nhị phân n bit (MSB=0) -> No: Biểu diễn |X| dạng n bit -> Đảo toàn bộ bit (Bù 1: 11110010) -> Cộng thêm 1 vào LSB (Bù 2: 11110011 = -13). STYLE: vertical academic flowchart #2E5266.",
         "altText": "Lưu đồ thuật toán tạo mã bù 2 trên n bit phân nhánh theo dấu của X kèm minh họa chuyển đổi số âm −13 sang 11110011.",
         "caption": "Hình 2.4: Lưu đồ tạo mã bù 1 và bù 2 trên thanh ghi 8 bit (minh họa X = −13).",
+        "layoutIntent": {
+          "twoColumn": true,
+          "visualPercent": 60,
+          "captionPosition": "below_visual"
+        },
         "mustIncludeLabels": ["X >= 0?", "Biểu diễn |X| đủ n bit", "Đảo bit (Bù 1)", "Cộng 1 (Bù 2)"],
         "mustNotInclude": ["bù 9 và bù 10 thập phân"],
         "visualSpec": {
@@ -387,10 +412,9 @@
       "objective": "Phân biệt chính xác dải giá trị, biểu diễn số 0 và cơ chế cộng bit nhớ giữa bù 1 và bù 2.",
       "selfReadingHint": false,
       "bulletsOnSlide": [
-        "Bù 1 vẫn tồn tại hai mã số 0 (+0: 00000000, −0: 11111111).",
-        "Bù 2 chỉ giữ một số 0 nên mở rộng thêm giá trị −2^(n−1).",
-        "Trên 8 bit, bù 2 phủ dải [−128, +127], rộng hơn bù 1 một giá trị.",
-        "Cộng bù 2 không cần cộng vòng bit nhớ cuối như mạch bù 1."
+        "Bù 1 có hai mã số 0 (+0 và −0), thu hẹp dải 8 bit còn [−127, +127].",
+        "Bù 2 giữ duy nhất một số 0 nên mở rộng dải 8 bit thành [−128, +127].",
+        "Cộng bù 2 bỏ bit nhớ tràn MSB, không cần cộng vòng như mạch bù 1."
       ],
       "densityLevel": 2,
       "keyTerms": ["Dải biểu diễn bất đối xứng", "Số 0 duy nhất", "Cộng vòng bit nhớ (End-around carry)", "Chuẩn CPU"],
@@ -411,6 +435,11 @@
         "renderDescription": "DIAGRAM TYPE: comparison table. TITLE: So sánh Bù 1 vs Bù 2 (n bit). COLUMNS: Tiêu chí, Bù 1 (1's Complement), Bù 2 (2's Complement). ROWS: Cách tạo số âm | Đảo toàn bộ bit | Đảo bit rồi cộng 1; Biểu diễn số 0 | Hai mã (+0 và -0) | Duy nhất một mã (00...0); Dải n bit | [-(2^(n-1)-1), +(2^(n-1)-1)] | [-2^(n-1), +(2^(n-1)-1)]; Dải 8 bit | [-127, +127] | [-128, +127]; Cộng số học | Cần cộng vòng bit nhớ cuối | Cộng thẳng, bỏ Carry Out. STYLE: academic table #2E5266.",
         "altText": "Bảng so sánh năm tiêu chí giữa mã bù 1 và mã bù 2 gồm cách tạo số âm, số 0, dải giá trị n bit, dải 8 bit và cơ chế cộng.",
         "caption": "Bảng 2.2: Đối chiếu đặc tính kỹ thuật giữa biểu diễn Bù 1 và Bù 2.",
+        "layoutIntent": {
+          "twoColumn": true,
+          "visualPercent": 65,
+          "captionPosition": "below_visual"
+        },
         "mustIncludeLabels": ["Bù 1 (1's Complement)", "Bù 2 (2's Complement)", "[-127, +127]", "[-128, +127]", "Duy nhất 00...0"],
         "mustNotInclude": ["mã quá K (Excess-K)"],
         "visualSpec": {
@@ -495,6 +524,11 @@
         "renderDescription": "DIAGRAM TYPE: table. TITLE: 4 ví dụ cộng trừ bù 2 (8 bit, dải [-128, +127]). COLUMNS: Phép tính, Biểu diễn 8 bit, Tổng 8 bit (Carry), Kết luận Overflow. ROWS: 25-13 (+25+(-13)) | 00011001 + 11110011 | 00001100 (+12, C=1) | Hợp lệ (V=0); 13-25 (+13+(-25)) | 00001101 + 11100111 | 11110100 (-12, C=0) | Hợp lệ (V=0); (+70)+(+65) | 01000110 + 01000001 | 10000111 (-121, C=0) | TRÀN DƯƠNG (V=1); (-70)+(-65) | 10111010 + 10111111 | 01111001 (+121, C=1) | TRÀN ÂM (V=1). STYLE: academic table #2E5266.",
         "altText": "Bảng bốn ví dụ phép cộng trừ 8 bit bù 2 minh họa hai trường hợp hợp lệ (+12, −12) và hai trường hợp tràn số dương và âm.",
         "caption": "Bảng 2.3: Kiểm chứng bốn trường hợp cộng trừ bù 2 trên thanh ghi 8 bit.",
+        "layoutIntent": {
+          "twoColumn": true,
+          "visualPercent": 60,
+          "captionPosition": "below_visual"
+        },
         "mustIncludeLabels": ["00001100 (+12)", "11110100 (-12)", "10000111 (-121)", "01111001 (+121)", "V=1"],
         "mustNotInclude": ["phép nhân Booth"],
         "visualSpec": {
@@ -549,6 +583,11 @@
         "renderDescription": "DIAGRAM TYPE: process (LR). STEPS: 1. Nhận A, B và bit điều khiển Sub | 2. Cổng XOR (B ⊕ Sub) giữ nguyên B hoặc đảo thành ~B | 3. Bộ cộng n bit tính A + (B ⊕ Sub) + Sub | 4. Xuất tổng S và cờ tràn V = C_(n-1) ⊕ C_n. STYLE: horizontal process blocks #2E5266.",
         "altText": "Sơ đồ quy trình bốn bước của mạch cộng trừ bù 2 trong ALU từ đầu vào A, B, Sub qua cổng XOR, bộ cộng n bit tới tổng S và cờ tràn V.",
         "caption": "Hình 2.5: Luồng xử lý tín hiệu trong mạch cộng - trừ bù 2 thống nhất của ALU.",
+        "layoutIntent": {
+          "twoColumn": true,
+          "visualPercent": 55,
+          "captionPosition": "below_visual"
+        },
         "mustIncludeLabels": ["A, B, Sub", "B ⊕ Sub (XOR)", "Full Adder n bit", "Tổng S & Cờ tràn V"],
         "mustNotInclude": ["mạch nhân mảng song song"],
         "visualSpec": {
@@ -604,6 +643,11 @@
         "renderDescription": "DIAGRAM TYPE: table. TITLE: Bốn phương án 8 bit cho −45. COLUMNS: Phương án, 4 bit cao, 4 bit thấp, Giá trị gốc +45. ROWS: A|1010|1101|0010 1101; B|1101|0010|0010 1101; C|1101|0011|0010 1101; D|1101|0100|0010 1101. STYLE: academic table #2E5266.",
         "altText": "Bảng liệt kê bốn chuỗi nhị phân 8 bit A, B, C, D chia theo hai cụm 4 bit để sinh viên chọn mã bù 2 đúng của −45.",
         "caption": "Bảng 2.4: Đối chiếu các ứng viên 8 bit cho số âm −45 trong câu hỏi kiểm tra tại lớp.",
+        "layoutIntent": {
+          "twoColumn": true,
+          "visualPercent": 50,
+          "captionPosition": "below_visual"
+        },
         "mustIncludeLabels": ["1010 1101", "1101 0010", "1101 0011", "1101 0100"],
         "mustNotInclude": ["đánh dấu đáp án đúng trên bảng"],
         "visualSpec": {
@@ -662,6 +706,11 @@
         "renderDescription": "VISUAL TYPE: ordered study checklist. TITLE: Lộ trình ôn tập & tự học sau Buổi 2. ITEMS: 1. Ôn công thức và mẹo tìm nhanh bù 2 trên 8/16 bit; 2. Luyện bài tập 1.12–1.18 kèm kiểm tra cờ tràn V; 3. Đọc trước Mục 1.3 về mã BCD 8421 và mã Gray; 4. Chuẩn bị 1 câu tự luận kiểm tra đầu giờ Buổi 3. STYLE: clean academic list #2E5266.",
         "altText": "Danh sách bốn bước ôn tập kiến thức bù 2 và hướng dẫn tự đọc Mục 1.3 chuẩn bị cho Buổi 3.",
         "caption": "Hình 2.6: Checklist ôn tập và tự học sau Buổi 2 (chuẩn bị Buổi 3).",
+        "layoutIntent": {
+          "twoColumn": true,
+          "visualPercent": 45,
+          "captionPosition": "below_visual"
+        },
         "mustIncludeLabels": ["Bù 2", "Bài tập 1.12–1.18", "Mục 1.3 BCD/Gray", "Kiểm tra đầu giờ Buổi 3"],
         "mustNotInclude": ["nội dung Chương 2 đại số Boole"],
         "visualSpec": {

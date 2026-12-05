@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Automated GEM Output Linter (v6.0.1 — 45-min default)
+ * Automated GEM Output Linter (v6.1.0 — 45-min default, 16 gates)
  *
  * Zero-dependency Node 22 ESM linter for Stage 3 Markdown prompts and
  * Stage 4A Universal JSON (batch wrapper `{ slides: [...] }` or full deck).
@@ -15,10 +15,10 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 // ---------------------------------------------------------------------------
-// Canonical v6.0.1 Shared Contract constants (45-min default)
+// Canonical v6.1.0 Shared Contract constants (45-min default)
 // ---------------------------------------------------------------------------
 
-export const LINTER_VERSION = 'v6.0.1 (45-min default)';
+export const LINTER_VERSION = 'v6.1.0 (45-min default)';
 
 export const DEFAULT_SESSION_MINUTES = 45;
 
@@ -88,6 +88,26 @@ export const CORE_CONTENT_SLIDE_TYPES = new Set([
   'content', // legacy compat
 ]);
 
+export const VISUAL_HEAVY_SLIDE_TYPES = new Set([
+  'diagram',
+  'table',
+  'comparison',
+  'architecture',
+  'chart',
+  'timeline',
+  'process',
+  'equation',
+]);
+
+const STRUCTURAL_SLIDE_TYPES = new Set([
+  'title',
+  'agenda',
+  'session_divider',
+  'section',
+  'references',
+  'appendix',
+]);
+
 export const SOURCES_EXEMPT_TYPES = new Set(['title', 'session_divider']);
 
 export const CANONICAL_VISUAL_KINDS = new Set([
@@ -126,6 +146,16 @@ export const STRUCTURED_VISUAL_KINDS = new Set([
   'circuit',
   'list',
 ]);
+
+export const SLIDE_META_TALK_PATTERNS = [
+  /(?:được\s+)?(?:dẫn|nêu|trình\s+bày|mô\s+tả)\s+(?:theo|trong)\s+giáo\s+án/iu,
+  /(?:^|[^\p{L}\p{N}_])giáo\s+án\s+(?:nêu|chỉ\s+rõ|mô\s+tả|trình\s+bày|phân\s+loại)(?=$|[^\p{L}\p{N}_])/iu,
+  /các\s+dạng\s+theo\s+giáo\s+án/iu,
+  /tái\s+dựng\s+theo\s+hình\s+nguồn/iu,
+  /không\s+phải\s+giới\s+hạn\s+chung/iu,
+  /as\s+(?:stated|described|noted)\s+in\s+the\s+(?:lesson\s+plan|syllabus)/iu,
+  /reconstructed\s+from\s+source\s+figure/iu,
+];
 
 const PLACEHOLDER_RE = /^(n\/a|none|null|undefined|-|—|tbd|\[\]|\{\})$/i;
 const QUOTE_CHARS = new Set(['"', "'", '“', '”']);
@@ -305,6 +335,126 @@ export function hasPopulatedVisualSpec(visual) {
   }
 
   return false;
+}
+
+function normalizeCompareText(value) {
+  if (typeof value !== 'string') return '';
+  return value.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function hasNonEmptyDefinitionBox(box) {
+  if (!box) return false;
+  if (typeof box === 'string') return isMeaningful(box);
+  if (typeof box === 'object' && !Array.isArray(box)) {
+    return (
+      isMeaningful(box.text) ||
+      (Array.isArray(box.items) && box.items.some(isMeaningful))
+    );
+  }
+  return false;
+}
+
+function hasNonEmptyRememberBox(box) {
+  if (!box) return false;
+  if (typeof box === 'string') return isMeaningful(box);
+  if (Array.isArray(box)) return box.some(isMeaningful);
+  if (typeof box === 'object') {
+    return (
+      (Array.isArray(box.items) && box.items.some(isMeaningful)) ||
+      isMeaningful(box.text)
+    );
+  }
+  return false;
+}
+
+export function hasNonEmptyCalloutBox(slide) {
+  return (
+    hasNonEmptyDefinitionBox(slide?.definitionBox) ||
+    hasNonEmptyRememberBox(slide?.rememberBox)
+  );
+}
+
+function extractStudentFacingEntries(slide) {
+  const entries = [];
+  const pushText = (field, val) => {
+    if (typeof val === 'string' && val.trim().length > 0) {
+      entries.push({ field, text: val.trim() });
+    }
+  };
+
+  pushText('title', slide?.title);
+  pushText('subtitle', slide?.subtitle);
+
+  if (Array.isArray(slide?.bulletsOnSlide)) {
+    slide.bulletsOnSlide.forEach((b, idx) => pushText(`bulletsOnSlide[${idx}]`, b));
+  }
+  if (Array.isArray(slide?.bullets) && slide.bullets !== slide.bulletsOnSlide) {
+    slide.bullets.forEach((b, idx) => pushText(`bullets[${idx}]`, b));
+  }
+
+  pushText('visual.caption', slide?.visual?.caption);
+
+  const defBox = slide?.definitionBox;
+  if (typeof defBox === 'string') {
+    pushText('definitionBox', defBox);
+  } else if (defBox && typeof defBox === 'object' && !Array.isArray(defBox)) {
+    pushText('definitionBox.label', defBox.label);
+    pushText('definitionBox.text', defBox.text);
+    if (Array.isArray(defBox.items)) {
+      defBox.items.forEach((item, idx) => pushText(`definitionBox.items[${idx}]`, item));
+    }
+  }
+
+  const remBox = slide?.rememberBox;
+  if (typeof remBox === 'string') {
+    pushText('rememberBox', remBox);
+  } else if (Array.isArray(remBox)) {
+    remBox.forEach((item, idx) => pushText(`rememberBox[${idx}]`, item));
+  } else if (remBox && typeof remBox === 'object') {
+    pushText('rememberBox.label', remBox.label);
+    pushText('rememberBox.text', remBox.text);
+    if (Array.isArray(remBox.items)) {
+      remBox.items.forEach((item, idx) => pushText(`rememberBox.items[${idx}]`, item));
+    }
+  }
+
+  return entries;
+}
+
+export function findSlideMetaTalk(slide) {
+  const hits = [];
+  for (const entry of extractStudentFacingEntries(slide)) {
+    for (const pattern of SLIDE_META_TALK_PATTERNS) {
+      const m = entry.text.match(pattern);
+      if (m) {
+        hits.push({
+          field: entry.field,
+          text: entry.text,
+          matched: m[0].trim(),
+        });
+        break;
+      }
+    }
+  }
+  return hits;
+}
+
+function parseVisualTextRatioPercent(ratioStr) {
+  if (typeof ratioStr !== 'string') return null;
+  const m = ratioStr.trim().match(/^(\d{1,3})\s*\/\s*(\d{1,3})$/);
+  if (!m) return null;
+  const first = Number.parseInt(m[1], 10);
+  return Number.isFinite(first) && first >= 0 && first <= 100 ? first : null;
+}
+
+function resolveSlideVisualPercent(slide, defaultStyle) {
+  const intentPct = slide?.visual?.layoutIntent?.visualPercent;
+  if (typeof intentPct === 'number' && Number.isFinite(intentPct)) {
+    return intentPct;
+  }
+  const slideRatio = parseVisualTextRatioPercent(slide?.style?.layout?.visualTextRatio);
+  if (slideRatio !== null) return slideRatio;
+  return parseVisualTextRatioPercent(defaultStyle?.layout?.visualTextRatio);
 }
 
 /**
@@ -642,8 +792,12 @@ function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
         visualObj.mode = cleanMdScalar(m[1]);
       } else if ((m = stripped.match(/^Alt\s*text\s*:\s*(.*)$/i))) {
         visualObj.altText = m[1].trim();
+      } else if ((m = stripped.match(/^Render\s*description\s*:\s*(.*)$/i))) {
+        visualObj.renderDescription = m[1].trim();
       } else if ((m = stripped.match(/^Description\s*:\s*(.*)$/i))) {
         visualObj.description = m[1].trim();
+      } else if ((m = stripped.match(/^Caption\s*:\s*(.*)$/i))) {
+        visualObj.caption = m[1].trim();
       } else if ((m = stripped.match(/^Source\s*anchor\s*:\s*(.*)$/i))) {
         visualObj.sourceAnchor = m[1].trim();
       }
@@ -707,6 +861,7 @@ export function lintDeck(parsedDeck, options = {}) {
     );
   }
   const { targetMax, hardCap } = sessionLimits;
+  const strict = Boolean(options?.strict);
 
   const slides = parsedDeck.slides || [];
   const errors = [];
@@ -747,12 +902,30 @@ export function lintDeck(parsedDeck, options = {}) {
     sources: { label: 'Sources present (non-title/divider)', passed: 0, total: 0, status: 'PASS' },
     altText: { label: 'Visual altText present', passed: 0, total: 0, status: 'PASS' },
     safeMargin: { label: 'Safe margin (marginPx = 30)', passed: 0, total: 0, status: 'PASS' },
-    bulletCount: { label: 'Bullet count (4–6 core; 0–6 L1; ≤10 max)', passed: 0, total: 0, status: 'PASS' },
+    bulletCount: { label: 'Bullet count (2–5 visual; 3–6 text; 0–6 L1)', passed: 0, total: 0, status: 'PASS' },
     bulletWords: { label: 'Bullet length (≤20 words)', passed: 0, total: 0, status: 'PASS' },
     speakerNotes: { label: 'Speaker notes (non-empty; ≥60w)', passed: 0, total: 0, status: 'PASS' },
     coveredKUs: { label: 'Covered KUs (core content)', passed: 0, total: 0, status: 'PASS' },
     sessionSlideCap: {
       label: `Session slide cap (≤${targetMax}; cap ≤${hardCap})`,
+      passed: 0,
+      total: 0,
+      status: 'N/A',
+    },
+    distinctRenderDescription: {
+      label: 'Distinct visual renderDescription',
+      passed: 0,
+      total: 0,
+      status: 'PASS',
+    },
+    noSlideMetaTalk: {
+      label: 'No slide meta-talk (student-facing)',
+      passed: 0,
+      total: 0,
+      status: 'PASS',
+    },
+    pedagogicalRichness: {
+      label: 'Pedagogical richness (callouts/captions/layout)',
       passed: 0,
       total: 0,
       status: 'N/A',
@@ -773,6 +946,7 @@ export function lintDeck(parsedDeck, options = {}) {
   // Group slides by session to verify Essay -> MCQ order and session slide cap
   const sessionSlides = new Map();
   let academicVisualCount = 0;
+  const renderCopyPasteViolations = [];
 
   for (let idx = 0; idx < slides.length; idx++) {
     const slide = slides[idx];
@@ -818,7 +992,7 @@ export function lintDeck(parsedDeck, options = {}) {
     if (!sessionSlides.has(sessionKey)) sessionSlides.set(sessionKey, []);
     sessionSlides.get(sessionKey).push({ num, type });
 
-    // 2. Visual checks (kind, altText, structured visualSpec, academic ratio)
+    // 2. Visual checks (kind, altText, structured visualSpec, academic ratio, distinct renderDescription)
     const visual = slide?.visual;
     if (visual && typeof visual === 'object') {
       const kind = typeof visual.kind === 'string' ? visual.kind.trim() : '';
@@ -864,6 +1038,40 @@ export function lintDeck(parsedDeck, options = {}) {
         );
         metrics.altText.status = 'FAIL';
       }
+
+      // Gate 14: distinctRenderDescription (anti-copy-paste visual specs)
+      const normRender = normalizeCompareText(visual.renderDescription);
+      const normDesc = normalizeCompareText(visual.description);
+      const normAlt = normalizeCompareText(visual.altText);
+
+      if (normRender.length > 0) {
+        metrics.distinctRenderDescription.total++;
+        const duplicatedFields = [];
+        if (normDesc.length > 0 && normRender === normDesc) {
+          duplicatedFields.push('visual.description');
+        }
+        if (normAlt.length > 0 && normRender === normAlt) {
+          duplicatedFields.push('visual.altText');
+        }
+        if (duplicatedFields.length > 0) {
+          renderCopyPasteViolations.push({
+            slideNumber: num,
+            message: `visual.renderDescription is verbatim identical to ${duplicatedFields.join(' and ')} — write concrete visual layout/node/axis instructions instead of copy-pasting prose.`,
+          });
+        } else {
+          metrics.distinctRenderDescription.passed++;
+        }
+      } else if (!isMarkdownInput && normDesc.length > 0 && normAlt.length > 0) {
+        metrics.distinctRenderDescription.total++;
+        if (normDesc === normAlt) {
+          renderCopyPasteViolations.push({
+            slideNumber: num,
+            message: `visual.description is verbatim identical to visual.altText (and visual.renderDescription is omitted) — write distinct description, altText, and renderDescription.`,
+          });
+        } else {
+          metrics.distinctRenderDescription.passed++;
+        }
+      }
     }
 
     // 3. Sources check (required on all slides except title and session_divider)
@@ -903,11 +1111,12 @@ export function lintDeck(parsedDeck, options = {}) {
       }
     }
 
-    // 5. Bullets count & word count
+    // 5. Bullets count & word count (2–5 visual-heavy; 3–6 text-led core/closing; 0–6 Level 1; ≤10 max)
     const bullets = Array.isArray(slide?.bulletsOnSlide)
       ? slide.bulletsOnSlide.filter((b) => typeof b === 'string' && b.trim().length > 0)
       : [];
     const isLevel1 = LEVEL1_SLIDE_TYPES.has(type);
+    const isVisualHeavy = VISUAL_HEAVY_SLIDE_TYPES.has(type);
 
     metrics.bulletCount.total++;
     if (bullets.length > 10) {
@@ -917,18 +1126,47 @@ export function lintDeck(parsedDeck, options = {}) {
         `Slide has ${bullets.length} bullets (>10 max allowed).`
       );
       metrics.bulletCount.status = 'FAIL';
+    } else if (isVisualHeavy) {
+      if (bullets.length < 2) {
+        addWarning(
+          num,
+          'bullet-count',
+          `Visual-heavy slide ("${type}") has only ${bullets.length} bullet(s) (target 2–5).`
+        );
+        if (metrics.bulletCount.status === 'PASS') metrics.bulletCount.status = 'WARN';
+      } else if (bullets.length > 5) {
+        addWarning(
+          num,
+          'bullet-count',
+          `Visual-heavy slide ("${type}") has ${bullets.length} bullets (target 2–5; trim to keep visual dominant).`
+        );
+        if (metrics.bulletCount.status === 'PASS') metrics.bulletCount.status = 'WARN';
+      } else {
+        metrics.bulletCount.passed++;
+      }
+    } else if (isLevel1) {
+      if (bullets.length > 6) {
+        addWarning(
+          num,
+          'bullet-count',
+          `Level 1 slide ("${type}") has ${bullets.length} bullets (target 0–6; >6 should be trimmed or split).`
+        );
+        if (metrics.bulletCount.status === 'PASS') metrics.bulletCount.status = 'WARN';
+      } else {
+        metrics.bulletCount.passed++;
+      }
     } else if (bullets.length > 6) {
       addWarning(
         num,
         'bullet-count',
-        `Slide has ${bullets.length} bullets (target 4–6; >6 should be trimmed or split).`
+        `Content/closing slide ("${type}") has ${bullets.length} bullets (target 3–6; >6 should be trimmed or split).`
       );
       if (metrics.bulletCount.status === 'PASS') metrics.bulletCount.status = 'WARN';
-    } else if (!isLevel1 && bullets.length < 4) {
+    } else if (bullets.length < 3) {
       addWarning(
         num,
         'bullet-count',
-        `Content/closing slide ("${type}") has only ${bullets.length} bullets (target 4–6; 0–6 allowed for Level 1 slides).`
+        `Content/closing slide ("${type}") has only ${bullets.length} bullet(s) (target 3–6; 2–5 visual-heavy; 0–6 Level 1).`
       );
       if (metrics.bulletCount.status === 'PASS') metrics.bulletCount.status = 'WARN';
     } else {
@@ -985,6 +1223,36 @@ export function lintDeck(parsedDeck, options = {}) {
         if (metrics.coveredKUs.status === 'PASS') metrics.coveredKUs.status = 'WARN';
       }
     }
+
+    // Gate 15: noSlideMetaTalk (scan student-facing slide text only; never speakerNotes)
+    metrics.noSlideMetaTalk.total++;
+    const metaTalkHits = findSlideMetaTalk(slide);
+    if (metaTalkHits.length === 0) {
+      metrics.noSlideMetaTalk.passed++;
+    } else {
+      metrics.noSlideMetaTalk.status = 'FAIL';
+      for (const hit of metaTalkHits) {
+        const preview = hit.text.length > 90 ? `${hit.text.slice(0, 87)}...` : hit.text;
+        addError(
+          num,
+          'slide-meta-talk',
+          `Student-facing field ${hit.field} contains AI/pipeline meta-talk ("${hit.matched}"): "${preview}" — move source/syllabus disclaimers to speakerNotes.`
+        );
+      }
+    }
+  }
+
+  // Finalize Gate 14 (distinctRenderDescription): error when >=2 slides copy-paste OR --strict; warning for isolated 1-slide copy-paste in default mode
+  if (renderCopyPasteViolations.length > 0) {
+    const escalateToError = strict || renderCopyPasteViolations.length >= 2;
+    for (const v of renderCopyPasteViolations) {
+      if (escalateToError) {
+        addError(v.slideNumber, 'distinct-render-description', v.message);
+      } else {
+        addWarning(v.slideNumber, 'distinct-render-description', v.message);
+      }
+    }
+    metrics.distinctRenderDescription.status = escalateToError ? 'FAIL' : 'WARN';
   }
 
   // 7b. Full-deck slideNumber contiguity & sequence gap check (e.g., [1, 2, 5])
@@ -1079,7 +1347,7 @@ export function lintDeck(parsedDeck, options = {}) {
     }
   }
 
-  // 10. Session slide cap (Metric #13 — 13 quality metrics total):
+  // 10. Session slide cap (Metric #13):
   // Default 45-min session: target <=15 (warn >15 && <=18), hard cap <=18 (error >18).
   // With --session-minutes 90: target <=30 (warn >30 && <=35), hard cap <=35 (error >35).
   // For unlabeled decks (single "__default__" bucket), check total count ONLY when > hardCap.
@@ -1118,8 +1386,130 @@ export function lintDeck(parsedDeck, options = {}) {
     }
   }
 
+  // 11. Gate 16 — Pedagogical richness (Callouts, Captions & Anti-Monotony) on multi-slide JSON decks (≥6 slides)
+  if (!isMarkdownInput && slides.length >= 6) {
+    const reportRichnessIssue = (rule, message) => {
+      if (strict) {
+        addError(null, rule, message);
+        metrics.pedagogicalRichness.status = 'FAIL';
+      } else {
+        addWarning(null, rule, message);
+        if (metrics.pedagogicalRichness.status !== 'FAIL') {
+          metrics.pedagogicalRichness.status = 'WARN';
+        }
+      }
+    };
+
+    // 16a. Callout boxes: require >= 2 slides with non-empty definitionBox or rememberBox
+    metrics.pedagogicalRichness.total++;
+    const calloutCount = slides.filter(hasNonEmptyCalloutBox).length;
+    if (calloutCount >= 2) {
+      metrics.pedagogicalRichness.passed++;
+      if (metrics.pedagogicalRichness.status === 'N/A') {
+        metrics.pedagogicalRichness.status = 'PASS';
+      }
+    } else {
+      reportRichnessIssue(
+        'pedagogical-callouts',
+        `Deck has only ${calloutCount}/${slides.length} slide(s) with definitionBox or rememberBox — require at least 2 callout boxes on multi-slide decks (≥6 slides).`
+      );
+    }
+
+    // 16b. Visual captions: require >= 50% of slides with visuals to have non-empty visual.caption
+    // (exempt legacy v4/v5 compat fixtures marked with visualSpec._purpose: "documentation-only" and no defaultStyle)
+    const slidesWithVisual = slides.filter(
+      (s) => s?.visual && typeof s.visual === 'object'
+    );
+    const isLegacyV4CompatDeck =
+      !parsedDeck.defaultStyle &&
+      slidesWithVisual.length > 0 &&
+      slidesWithVisual.every(
+        (s) =>
+          typeof s?.visual?.visualSpec?._purpose === 'string' &&
+          /documentation[- ]only/i.test(s.visual.visualSpec._purpose)
+      );
+
+    if (slidesWithVisual.length > 0 && !isLegacyV4CompatDeck) {
+      metrics.pedagogicalRichness.total++;
+      const captionedCount = slidesWithVisual.filter((s) =>
+        isMeaningful(s?.visual?.caption)
+      ).length;
+      const captionRatio = captionedCount / slidesWithVisual.length;
+      if (captionRatio >= 0.5) {
+        metrics.pedagogicalRichness.passed++;
+        if (metrics.pedagogicalRichness.status === 'N/A') {
+          metrics.pedagogicalRichness.status = 'PASS';
+        }
+      } else {
+        const pct = (captionRatio * 100).toFixed(1);
+        reportRichnessIssue(
+          'visual-captions',
+          `Only ${captionedCount}/${slidesWithVisual.length} (${pct}%) slides with visuals have a non-empty visual.caption — minimum required is 50% on decks ≥6 slides.`
+        );
+      }
+    }
+
+    // 16c. Layout variety: on full decks (>= 8 slides), flag monotony when >= 80% of content slides share identical (visualPercent, bulletCount)
+    if (parsedDeck.isFullDeck && slides.length >= 8) {
+      const contentSlides = slides.filter((s) => {
+        const t = typeof s?.type === 'string' ? s.type.trim() : '';
+        return !STRUCTURAL_SLIDE_TYPES.has(t);
+      });
+
+      if (contentSlides.length >= 4) {
+        const pairCounts = new Map();
+        let resolvedCount = 0;
+        for (const s of contentSlides) {
+          const vp = resolveSlideVisualPercent(s, parsedDeck.defaultStyle);
+          if (vp === null) continue;
+          resolvedCount++;
+          const bCount = Array.isArray(s?.bulletsOnSlide)
+            ? s.bulletsOnSlide.filter((b) => typeof b === 'string' && b.trim().length > 0).length
+            : 0;
+          const key = `${vp}|${bCount}`;
+          pairCounts.set(key, (pairCounts.get(key) || 0) + 1);
+        }
+
+        if (resolvedCount > 0) {
+          metrics.pedagogicalRichness.total++;
+          let maxPairKey = '';
+          let maxPairCount = 0;
+          for (const [k, c] of pairCounts.entries()) {
+            if (c > maxPairCount) {
+              maxPairCount = c;
+              maxPairKey = k;
+            }
+          }
+          const monotonyRatio = maxPairCount / contentSlides.length;
+          if (monotonyRatio >= 0.8) {
+            const [vpStr, bStr] = maxPairKey.split('|');
+            const pct = (monotonyRatio * 100).toFixed(1);
+            reportRichnessIssue(
+              'layout-monotony',
+              `${maxPairCount}/${contentSlides.length} (${pct}%) content slides repeat the identical layout (visualPercent=${vpStr}, bullets=${bStr}) — vary bullet counts and visual proportions across slide types (<80% identical).`
+            );
+          } else {
+            metrics.pedagogicalRichness.passed++;
+            if (metrics.pedagogicalRichness.status === 'N/A') {
+              metrics.pedagogicalRichness.status = 'PASS';
+            }
+          }
+        }
+      }
+    }
+  }
+
   // Mark empty applicable metrics as N/A
-  for (const key of ['visualKinds', 'visualSpec', 'altText', 'safeMargin', 'bulletWords', 'coveredKUs', 'sources']) {
+  for (const key of [
+    'visualKinds',
+    'visualSpec',
+    'altText',
+    'safeMargin',
+    'bulletWords',
+    'coveredKUs',
+    'sources',
+    'distinctRenderDescription',
+  ]) {
     if (metrics[key].total === 0) {
       metrics[key].status = 'N/A';
     }
@@ -1172,7 +1562,7 @@ export function formatTextReport(filePath, report, strict) {
   lines.push('');
 
   // Compliance summary table
-  const colMetric = 42;
+  const colMetric = 49;
   const colScore = 12;
   const colPct = 8;
   const colStatus = 8;
@@ -1326,7 +1716,7 @@ function main() {
     process.exit(1);
   }
 
-  const report = lintDeck(parsedDeck, { sessionMinutes });
+  const report = lintDeck(parsedDeck, { sessionMinutes, strict });
   const passed = report.errorCount === 0 && (!strict || report.warningCount === 0);
 
   if (jsonOutput) {

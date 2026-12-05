@@ -173,7 +173,7 @@ def test_golden_v6_45m_deck_full_parity(tmp_path: Path) -> None:
         assert ".; " not in s10_text
         assert "Hình 2.6: Checklist ôn tập" in s10_text
 
-        # Every bullet paragraph across all 10 slides must have sz >= 1800 (>=18pt)
+        # Every bullet paragraph across all 10 slides must have sz >= 2000 (>=20pt academic floor)
         bullet_sizes: list[int] = []
         for sf in slide_files:
             root = ET.fromstring(zf.read(sf))
@@ -187,10 +187,13 @@ def test_golden_v6_45m_deck_full_parity(tmp_path: Path) -> None:
                     assert rpr_sizes, f"Missing explicit sz on bullet in {sf}: {p_text}"
                     bullet_sizes.extend(rpr_sizes)
         assert bullet_sizes, "No bullets checked in golden v6 deck"
-        assert all(sz >= 1800 for sz in bullet_sizes), f"Found bullet <18pt: {min(bullet_sizes)}"
+        assert all(sz >= 2000 for sz in bullet_sizes), f"Found bullet <20pt: {min(bullet_sizes)}"
 
     html_text = out_html.read_text(encoding="utf-8")
     _assert_strict_sha256_csp(html_text)
+    assert "innerHTML" not in html_text
+    assert "prog-bar" in html_text
+    assert len(re.findall(r"<svg\b", html_text)) >= 4
     assert "calc((100vh - 96px) * 16 / 9)" in html_text
     assert "Escape" in html_text
     assert "blk.onclick" in html_text
@@ -526,7 +529,7 @@ def test_visual_fidelity_tree_depth2_flowchart_6nodes_kind_text_and_dense_bullet
             assert leaf in s1_text, f"Depth-2 tree label missing in PPTX: {leaf}"
         assert "ROOT" not in s1_text and "C0" not in s1_text
 
-        # Slide 2: ALL 6 flowchart nodes rendered + dense >5 bullets downscaled to 18pt (sz == 1800)
+        # Slide 2: ALL 6 flowchart nodes rendered + dense >5 bullets clamped to academic floor 20pt (sz == 2000)
         s2_xml = zf.read("ppt/slides/slide2.xml")
         s2_text = _all_text(s2_xml)
         for idx in range(1, 7):
@@ -539,7 +542,7 @@ def test_visual_fidelity_tree_depth2_flowchart_6nodes_kind_text_and_dense_bullet
             for rpr in p.findall(".//a:rPr[@sz]", NS)
         ]
         assert len(s2_bullet_sz) == 6
-        assert all(sz == 1800 for sz in s2_bullet_sz), f"Dense 6-bullet slide expected 18pt (1800): {s2_bullet_sz}"
+        assert all(sz == 2000 for sz in s2_bullet_sz), f"Dense 6-bullet slide expected 20pt (2000): {s2_bullet_sz}"
 
         # Slide 3: kind="text" must hide visual box and expand text column to full width (~12.4 in = 11338560 EMU)
         s3_xml = zf.read("ppt/slides/slide3.xml")
@@ -739,3 +742,496 @@ def test_cli_theme_override_and_default_output(tmp_path: Path) -> None:
         bg_fills = [el.attrib.get("val", "").upper() for el in s3_root.findall(".//p:bg//a:srgbClr", NS)]
         assert "1F2937" in bg_fills
         assert "CBD5E1" in s3_xml.decode("utf-8").upper()
+
+
+def test_v61_inline_svg_ooxml_arrows_archetypes_and_unordered_lists(tmp_path: Path) -> None:
+    """Verify v6.1.0 overhaul across HTML (<svg>, 0 double-numbering, multi-line quiz overlay, CSP, 0 innerHTML)
+    and PPTX (Slide 1 dark hero + visual, OOXML <a:tailEnd>, altText, depth-3 tree, table borders, core_properties)."""
+    deck = {
+        "deckName": "Bài 4. Hệ tuần tự – Buổi 1 (v6.1.0 Suite)",
+        "theme": "education",
+        "courseMetadata": {
+            "courseName": "Kỹ thuật xung – số",
+            "lectureTitle": "Bài 4. Hệ tuần tự — Buổi 1",
+        },
+        "defaultStyle": {
+            "typographyPt": {"h1": 44, "h2": 32, "bullets": 22, "caption": 16},
+        },
+        "slides": [
+            {
+                "slideNumber": 1,
+                "title": "Bài 4. Hệ tuần tự",
+                "type": "title",
+                "session": "Buổi 1",
+                "bulletsOnSlide": ["Buổi 1 · Tổng quan về hệ tuần tự", "Kỹ thuật xung – số · 45 phút"],
+                "visual": {
+                    "kind": "diagram",
+                    "altText": "Sơ đồ khối tổng quan tín hiệu vào, mạch logic có nhớ và tín hiệu ra",
+                    "visualSpec": {
+                        "diagram": {
+                            "layoutHint": "LR",
+                            "nodes": [
+                                {"id": "0", "label": "Tín hiệu vào"},
+                                {"id": "1", "label": "Mạch logic có nhớ"},
+                                {"id": "2", "label": "Tín hiệu ra"},
+                            ],
+                            "edges": [{"from": "0", "to": "1"}, {"from": "1", "to": "2"}],
+                        }
+                    },
+                },
+                "sources": ["Giáo trình Bài 4 – tr. 1"],
+            },
+            {
+                "slideNumber": 2,
+                "title": "Nội dung buổi học",
+                "type": "agenda",
+                "bulletsOnSlide": ["Ôn tập đặc điểm mạch tổ hợp", "Giới thiệu mạch tuần tự"],
+                "visual": {
+                    "kind": "list",
+                    "altText": "Ba mục nội dung buổi học",
+                    "visualSpec": {
+                        "list": {
+                            "ordered": False,
+                            "items": [
+                                "I.1. Một số khái niệm",
+                                "I.2. Phân loại hệ tuần tự",
+                                "I.3.a. Khái quát flip-flop",
+                            ],
+                        }
+                    },
+                },
+                "sources": ["Giáo trình Bài 4 – tr. 4"],
+            },
+            {
+                "slideNumber": 3,
+                "title": "Mạch tuần tự có hồi tiếp",
+                "type": "diagram",
+                "bulletsOnSlide": [
+                    "Vòng hồi tiếp đưa tín hiệu đầu ra quay lại đầu vào",
+                    "Đường hồi tiếp là cơ sở tạo khả năng nhớ trạng thái",
+                ],
+                "definitionBox": {
+                    "label": "ĐỊNH NGHĨA",
+                    "text": "Mạch tuần tự có đầu ra phụ thuộc cả đầu vào hiện tại và trạng thái trước.",
+                },
+                "rememberBox": {
+                    "label": "GHI NHỚ",
+                    "items": ["Vòng hồi tiếp giữ trạng thái logic cũ"],
+                },
+                "visual": {
+                    "kind": "diagram",
+                    "altText": "Sơ đồ khối có đường hồi tiếp từ đầu ra về cổng logic",
+                    "caption": "Hình 4.0: Mô hình vòng hồi tiếp trong mạch logic có nhớ.",
+                    "visualSpec": {
+                        "diagram": {
+                            "layoutHint": "LR",
+                            "nodes": [
+                                {"id": "0", "label": "Đầu vào"},
+                                {"id": "1", "label": "Cổng logic"},
+                                {"id": "2", "label": "Đầu ra"},
+                            ],
+                            "edges": [
+                                {"from": "0", "to": "1"},
+                                {"from": "1", "to": "2"},
+                                {"from": "2", "to": "1", "label": "Hồi tiếp"},
+                            ],
+                        }
+                    },
+                },
+                "sources": ["Giáo trình Bài 4 – tr. 6"],
+            },
+            {
+                "slideNumber": 4,
+                "title": "Phân loại các phần tử flip-flop",
+                "type": "comparison",
+                "bulletsOnSlide": [
+                    "Theo chức năng gồm RS, JK, D và T",
+                    "Theo phương thức gồm không đồng bộ và đồng bộ (thường, chính-phụ)",
+                ],
+                "visual": {
+                    "kind": "tree",
+                    "altText": "Cây phân loại flip-flop độ sâu 3",
+                    "visualSpec": {
+                        "tree": {
+                            "root": "Flip-flop",
+                            "children": [
+                                {
+                                    "label": "Chức năng",
+                                    "children": [{"label": "RS"}, {"label": "JK"}, {"label": "D"}, {"label": "T"}],
+                                },
+                                {
+                                    "label": "Phương thức",
+                                    "children": [
+                                        {"label": "Không đồng bộ"},
+                                        {
+                                            "label": "Đồng bộ",
+                                            "children": [{"label": "Thường"}, {"label": "Chính-phụ"}],
+                                        },
+                                    ],
+                                },
+                            ],
+                        }
+                    },
+                },
+                "sources": ["Giáo trình Bài 4 – tr. 7–8"],
+            },
+            {
+                "slideNumber": 5,
+                "title": "Biểu đồ tần số Clock theo công nghệ",
+                "type": "concept",
+                "bulletsOnSlide": ["So sánh mức xung nhịp minh họa theo họ mạch"],
+                "visual": {
+                    "kind": "chart",
+                    "altText": "Biểu đồ cột so sánh tần số xung nhịp",
+                    "visualSpec": {
+                        "chart": {
+                            "chartType": "bar",
+                            "title": "Tần số minh họa (MHz)",
+                            "labels": ["TTL", "CMOS", "BiCMOS"],
+                            "datasets": [{"label": "MHz", "data": [10, 25, 40]}],
+                        }
+                    },
+                },
+                "sources": ["Giáo trình Bài 4 – tr. 6"],
+            },
+            {
+                "slideNumber": 6,
+                "title": "Xu hướng số tổ hợp 2^n",
+                "type": "concept",
+                "bulletsOnSlide": ["Số tổ hợp trạng thái tăng theo hàm mũ 2^n"],
+                "visual": {
+                    "kind": "chart",
+                    "altText": "Biểu đồ đường minh họa tăng trưởng 2^n",
+                    "visualSpec": {
+                        "chart": {
+                            "chartType": "line",
+                            "title": "Tăng trưởng 2^n",
+                            "labels": ["n=1", "n=2", "n=3", "n=4"],
+                            "values": [2, 4, 8, 16],
+                        }
+                    },
+                },
+                "sources": ["Giáo trình Bài 4 – tr. 6"],
+            },
+            {
+                "slideNumber": 7,
+                "title": "Tiến trình buổi học",
+                "type": "purpose",
+                "bulletsOnSlide": ["Phân bổ thời lượng hợp lý trong 45 phút"],
+                "visual": {
+                    "kind": "timeline",
+                    "altText": "Trục thời gian 3 chặng buổi học",
+                    "visualSpec": {
+                        "timeline": {
+                            "events": [
+                                {"period": "00–05p", "items": ["Ổn định lớp & kiểm tra bài cũ"]},
+                                {"period": "05–38p", "items": ["Khái niệm, phân loại & FF"]},
+                                {"period": "38–45p", "items": ["Củng cố & hướng dẫn tự học"]},
+                            ]
+                        }
+                    },
+                },
+                "sources": ["Giáo trình Bài 4 – tr. 1"],
+            },
+            {
+                "slideNumber": 8,
+                "title": "Bảng ký hiệu tính tích cực",
+                "type": "table",
+                "bulletsOnSlide": ["Phân biệt tác động mức và tác động sườn"],
+                "visual": {
+                    "kind": "table",
+                    "altText": "Bảng bốn ký hiệu mức cao, mức thấp, sườn dương, sườn âm",
+                    "visualSpec": {
+                        "table": {
+                            "columns": ["Ký hiệu", "Tính tích cực"],
+                            "rows": [
+                                ["Đường thẳng", "Mức cao"],
+                                ["Vòng tròn nhỏ", "Mức thấp"],
+                                ["Tam giác", "Sườn dương"],
+                                ["Vòng tròn + tam giác", "Sườn âm"],
+                            ],
+                        }
+                    },
+                },
+                "sources": ["Giáo trình Bài 4 – tr. 7"],
+            },
+            {
+                "slideNumber": 9,
+                "title": "Kiểm tra củng cố",
+                "type": "quiz",
+                "bulletsOnSlide": [
+                    "Câu 1. Vì sao mạch tuần tự được gọi là mạch logic có nhớ?",
+                    "Câu 2. Mạch có 3 biến trạng thái có bao nhiêu tổ hợp?",
+                    "Câu 3. Một flip-flop nhớ được bao nhiêu bit?",
+                    "Câu 4. Tam giác kèm vòng tròn ở đầu vào biểu thị gì?",
+                ],
+                "visual": {
+                    "kind": "table",
+                    "altText": "Bảng trọng tâm 4 câu hỏi củng cố",
+                    "visualSpec": {
+                        "table": {
+                            "columns": ["Câu", "Trọng tâm"],
+                            "rows": [
+                                ["1", "Đặc điểm nhớ"],
+                                ["2", "Tổ hợp 2^n"],
+                                ["3", "Dung lượng 1 bit"],
+                                ["4", "Ký hiệu sườn âm"],
+                            ],
+                        }
+                    },
+                },
+                "miniCheck": {
+                    "question": "Đáp án 4 câu củng cố",
+                    "answer": "1. Phụ thuộc trạng thái trước. 2. 2³ = 8 tổ hợp. 3. Một bit. 4. Sườn âm.",
+                    "hint": "Dựa vào khái niệm và ký hiệu đã học.",
+                },
+                "sources": ["Giáo trình Bài 4 – tr. 5–8"],
+            },
+        ],
+    }
+
+    in_json = tmp_path / "v61_suite.json"
+    out_pptx = tmp_path / "v61_suite.pptx"
+    out_html = tmp_path / "v61_suite.html"
+    in_json.write_text(json.dumps(deck, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), str(in_json), "-o", str(out_pptx), "--html", str(out_html)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stderr: {proc.stderr}"
+
+    # --- HTML Assertions ---
+    html_text = out_html.read_text(encoding="utf-8")
+    _assert_strict_sha256_csp(html_text)
+    assert "innerHTML" not in html_text
+    assert "prog-bar" in html_text
+    assert "1. I.1." not in html_text
+    assert "<ul class='v-steps v-unordered'>" in html_text
+
+    # >= 5 valid inline <svg> graphics with unique marker IDs
+    svgs = re.findall(r"<svg\b[\s\S]*?</svg>", html_text)
+    assert len(svgs) == 6  # S1 diagram, S3 feedback diagram, S4 tree, S5 bar chart, S6 line chart, S7 timeline
+    svg_ns = {"s": "http://www.w3.org/2000/svg"}
+    seen_marker_ids: set[str] = set()
+    for svg_str in svgs:
+        svg_root = ET.fromstring(svg_str)
+        for mk in svg_root.findall(".//s:marker", svg_ns):
+            mid = mk.attrib["id"]
+            assert mid not in seen_marker_ids, f"Duplicate SVG marker id: {mid}"
+            seen_marker_ids.add(mid)
+
+    # S3 feedback diagram has curved Teal feedback arc and "Hồi tiếp" pill
+    assert "svg-feedback" in svgs[1]
+    assert "#0F766E" in svgs[1]
+    assert "Hồi tiếp" in svgs[1]
+
+    # S4 depth-3 tree puts Không đồng bộ & Đồng bộ side-by-side at same Y, with Thường & Chính-phụ below Đồng bộ
+    tree_root = ET.fromstring(svgs[2])
+    node_rects: dict[str, tuple[float, float]] = {}
+    for g in tree_root.findall(".//s:g[@class='svg-node']", svg_ns):
+        lbl = g.findtext("s:title", "", svg_ns)
+        r = g.find("s:rect", svg_ns)
+        if r is not None:
+            node_rects[lbl] = (float(r.attrib["x"]), float(r.attrib["y"]))
+    assert abs(node_rects["Không đồng bộ"][1] - node_rects["Đồng bộ"][1]) < 1.0
+    assert node_rects["Không đồng bộ"][0] < node_rects["Đồng bộ"][0]
+    assert node_rects["Thường"][1] > node_rects["Đồng bộ"][1]
+    assert node_rects["Chính-phụ"][1] > node_rects["Đồng bộ"][1]
+    assert abs(node_rects["Thường"][1] - node_rects["Chính-phụ"][1]) < 1.0
+
+    # S9 structured multi-line Answer Reveal overlay (4 separate cards, never 1-line " | " squash)
+    assert html_text.count("<div class='rev-item'>") == 4
+    assert "1. Phụ thuộc trạng thái trước." in html_text
+    assert "4. Sườn âm." in html_text
+
+    # All 5 distinct layout archetypes present
+    archs = set(re.findall(r"class='slide (arch-[a-z-]+)", html_text))
+    assert archs == {
+        "arch-hero-cover",
+        "arch-cards-grid",
+        "arch-visual-dominant",
+        "arch-comparison-table",
+        "arch-quiz-card",
+    }
+
+    # --- PPTX Assertions ---
+    dc_ns = {"dc": "http://purl.org/dc/elements/1.1/"}
+    with zipfile.ZipFile(out_pptx, "r") as zf:
+        assert zf.testzip() is None
+        core = ET.fromstring(zf.read("docProps/core.xml"))
+        assert core.findtext(".//dc:title", "", dc_ns) == "Bài 4. Hệ tuần tự – Buổi 1 (v6.1.0 Suite)"
+        assert core.findtext(".//dc:subject", "", dc_ns) == "Kỹ thuật xung – số"
+
+        # Slide 1: dark hero cover (#1B3646) + visual rendered with OOXML <a:tailEnd> arrowheads + H1 44pt
+        s1_xml = zf.read("ppt/slides/slide1.xml")
+        s1_root = ET.fromstring(s1_xml)
+        s1_bg = [el.attrib.get("val", "").upper() for el in s1_root.findall(".//p:bg//a:srgbClr", NS)]
+        assert "1B3646" in s1_bg
+        assert "Mạch logic có nhớ" in _all_text(s1_xml)
+        assert len(s1_root.findall(".//a:tailEnd", NS)) >= 2
+        assert any(int(el.attrib["sz"]) == 4400 for el in s1_root.findall(".//a:rPr[@sz]", NS))
+
+        # Slide 2: unordered list must NOT double-number "1. I.1."
+        s2_text = _all_text(zf.read("ppt/slides/slide2.xml"))
+        assert "1. I.1." not in s2_text
+        assert "• I.1. Một số khái niệm" in s2_text
+
+        # Slide 3: LR diagram with feedback connectors (<a:tailEnd>), Feedback Teal 0F766E, and "Hồi tiếp"
+        s3_xml = zf.read("ppt/slides/slide3.xml")
+        s3_root = ET.fromstring(s3_xml)
+        assert len(s3_root.findall(".//a:tailEnd", NS)) >= 3
+        assert "0F766E" in s3_xml.decode("utf-8").upper()
+        assert "Hồi tiếp" in _all_text(s3_xml)
+
+        # Slide 4: depth-3 tree in native PPTX with connectors + all leaves
+        s4_xml = zf.read("ppt/slides/slide4.xml")
+        s4_root = ET.fromstring(s4_xml)
+        assert len(s4_root.findall(".//p:cxnSp", NS)) >= 10
+        for lbl in ("Flip-flop", "Không đồng bộ", "Đồng bộ", "Thường", "Chính-phụ"):
+            assert lbl in _all_text(s4_xml)
+
+        # Slide 8: explicit OOXML table borders (<a:lnL/R/T/B>)
+        s8_root = ET.fromstring(zf.read("ppt/slides/slide8.xml"))
+        assert s8_root.findall(".//a:tcPr/a:lnL", NS)
+        assert s8_root.findall(".//a:tcPr/a:lnB", NS)
+
+        # Every slide has altText (descr), ZERO wrap="none", and footer >= 11pt
+        for i in range(1, 10):
+            sr = ET.fromstring(zf.read(f"ppt/slides/slide{i}.xml"))
+            descrs = [el.attrib.get("descr", "") for el in sr.findall(".//p:cNvPr[@descr]", NS) if el.attrib.get("descr")]
+            assert descrs, f"Slide {i} missing OOXML altText descr"
+            assert not sr.findall(".//a:bodyPr[@wrap='none']", NS), f"Slide {i} emitted wrap='none'"
+
+
+def test_v61_matplotlib_lr_feedback_arc_and_depth3_tree(monkeypatch) -> None:
+    """Verify _render_matplotlib_png honors LR layoutHint, curved FancyArrowPatch feedback arcs, depth-3 trees,
+    parse_math=False, and plt.close(fig)."""
+    mod = _load_builder_module()
+    text_kwargs_log: list[dict[str, object]] = []
+    arrow_calls: list[dict[str, object]] = []
+    closed_figs: list[object] = []
+
+    class FakeAx:
+        def set(self, **_kw: object) -> None:
+            pass
+
+        def axis(self, *_args: object) -> None:
+            pass
+
+        def add_patch(self, _patch: object) -> None:
+            pass
+
+        def text(self, *_args: object, **kwargs: object) -> None:
+            text_kwargs_log.append(dict(kwargs))
+
+        def annotate(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+    class FakeFig:
+        def __init__(self) -> None:
+            self.patch = types.SimpleNamespace(set_facecolor=lambda _c: None)
+
+        def savefig(self, buf: object, **_kwargs: object) -> None:
+            Image.new("RGB", (64, 44), (244, 247, 249)).save(buf, format="PNG")
+
+    def fake_arrow(*args: object, **kwargs: object) -> tuple[str, object, dict[str, object]]:
+        arrow_calls.append(dict(kwargs))
+        return ("arrow", args, kwargs)
+
+    fake_mpl = types.ModuleType("matplotlib")
+    fake_mpl.use = lambda _b: None  # type: ignore[attr-defined]
+    fake_plt = types.ModuleType("matplotlib.pyplot")
+    fake_plt.rcParams = {}  # type: ignore[attr-defined]
+    fake_plt.subplots = lambda **_kw: (FakeFig(), FakeAx())  # type: ignore[attr-defined]
+    fake_plt.close = lambda fig: closed_figs.append(fig)  # type: ignore[attr-defined]
+    fake_patches = types.ModuleType("matplotlib.patches")
+    fake_patches.FancyBboxPatch = lambda *a, **kw: ("box", a, kw)  # type: ignore[attr-defined]
+    fake_patches.FancyArrowPatch = fake_arrow  # type: ignore[attr-defined]
+
+    monkeypatch.setitem(sys.modules, "matplotlib", fake_mpl)
+    monkeypatch.setitem(sys.modules, "matplotlib.pyplot", fake_plt)
+    monkeypatch.setitem(sys.modules, "matplotlib.patches", fake_patches)
+
+    pal = mod.resolve_palette({"theme": "education"})
+    png_lr = mod._render_matplotlib_png(
+        "diagram",
+        [("0", "Đầu vào"), ("1", "Cổng logic"), ("2", "Đầu ra")],
+        [("0", "1", ""), ("1", "2", ""), ("2", "1", "Hồi tiếp")],
+        pal,
+        direction="LR",
+    )
+    assert png_lr is not None and png_lr[:4] == b"\x89PNG"
+    assert any(kw.get("connectionstyle") == "arc3,rad=0.35" for kw in arrow_calls)
+    assert all(kw.get("parse_math") is False for kw in text_kwargs_log)
+
+    tree_root = mod._extract_tree_structure(
+        {
+            "root": "Flip-flop",
+            "children": [
+                {"label": "Không đồng bộ"},
+                {"label": "Đồng bộ", "children": [{"label": "Thường"}, {"label": "Chính-phụ"}]},
+            ],
+        }
+    )
+    png_tree = mod._render_matplotlib_png("tree", [], [], pal, tree_root=tree_root)
+    assert png_tree is not None and png_tree[:4] == b"\x89PNG"
+    assert all(kw.get("parse_math") is False for kw in text_kwargs_log)
+    assert len(closed_figs) == 2
+
+
+def test_v61_real_bai4_buoi1_universal_deck_smoke(tmp_path: Path) -> None:
+    """Smoke-test real /home/antigravity/Bai4_Buoi1_Universal.json when present on disk."""
+    real_json = Path("/home/antigravity/Bai4_Buoi1_Universal.json")
+    if not real_json.is_file():
+        return
+
+    out_pptx = tmp_path / "bai4.pptx"
+    out_html = tmp_path / "bai4.html"
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), str(real_json), "-o", str(out_pptx), "--html", str(out_html)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stderr: {proc.stderr}"
+
+    html_text = out_html.read_text(encoding="utf-8")
+    _assert_strict_sha256_csp(html_text)
+    assert "innerHTML" not in html_text
+    assert "1. I.1." not in html_text
+    assert len(re.findall(r"<svg\b[\s\S]*?</svg>", html_text)) >= 5
+    assert html_text.count("<div class='rev-item'>") == 4
+    assert len(set(re.findall(r"class='slide (arch-[a-z-]+)", html_text))) == 5
+
+    dc_ns = {"dc": "http://purl.org/dc/elements/1.1/"}
+    with zipfile.ZipFile(out_pptx, "r") as zf:
+        assert zf.testzip() is None
+        core = ET.fromstring(zf.read("docProps/core.xml"))
+        assert core.findtext(".//dc:title", "", dc_ns) == "Bài 4. Hệ tuần tự – Buổi 1"
+        assert core.findtext(".//dc:subject", "", dc_ns) == "Kỹ thuật xung – số"
+
+        slide_files = sorted(
+            (n for n in zf.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
+            key=lambda s: int(re.search(r"(\d+)", s).group(1)),
+        )
+        assert len(slide_files) == 14
+        s1_root = ET.fromstring(zf.read("ppt/slides/slide1.xml"))
+        assert "1B3646" in [el.attrib.get("val", "").upper() for el in s1_root.findall(".//p:bg//a:srgbClr", NS)]
+        assert "Mạch logic có nhớ" in _all_text(zf.read("ppt/slides/slide1.xml"))
+
+        total_tails = 0
+        alt_slides = 0
+        for sf in slide_files:
+            raw = zf.read(sf)
+            root = ET.fromstring(raw)
+            assert "1. I.1." not in _all_text(raw)
+            assert not root.findall(".//a:bodyPr[@wrap='none']", NS)
+            total_tails += len(root.findall(".//a:tailEnd", NS))
+            if [el for el in root.findall(".//p:cNvPr[@descr]", NS) if el.attrib.get("descr", "").strip()]:
+                alt_slides += 1
+        assert alt_slides == 14
+        assert total_tails >= 20
+

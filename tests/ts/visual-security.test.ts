@@ -139,4 +139,136 @@ describe('visual security & generator fixes', () => {
     expect(resolve(result.path).startsWith(resolve(quotedDir) + sep)).toBe(true);
     await expect(access(result.path)).resolves.toBeUndefined();
   });
+
+  it('v6.1.0 MermaidGenerator: honors layoutHint LR, draws curved non-colliding Feedback Teal (#0F766E) arcs, wraps headers on word boundaries, and renders depth-3 trees', () => {
+    const gen = new MermaidGenerator('flowchart');
+
+    // 1. Honors layoutHint: "LR" in BOTH Mermaid syntax and vector SVG coordinates
+    const feedbackSpec = {
+      kind: 'diagram',
+      description: 'Sơ đồ khái niệm khối logic với một đường hồi tiếp từ đầu ra về đầu vào.',
+      diagram: {
+        layoutHint: 'LR',
+        nodes: [
+          { id: '0', label: 'Đầu vào' },
+          { id: '1', label: 'Cổng logic' },
+          { id: '2', label: 'Đầu ra' },
+        ],
+        edges: [
+          { from: '0', to: '1' },
+          { from: '1', to: '2' },
+          { from: '2', to: '1', label: 'Hồi tiếp' },
+        ],
+      },
+    };
+    const mmd = gen.buildMermaid(feedbackSpec, 'diagram');
+    expect(mmd).toMatch(/^flowchart LR\b/);
+
+    const fbSvg = gen.renderStructuredVectorSvg(feedbackSpec, 'diagram');
+    expect(fbSvg).not.toBeNull();
+    // Zero mid-word truncation ("...về đầu v" NEVER happens; full phrase preserved across <tspan>)
+    expect(fbSvg!).toContain('<tspan');
+    expect(fbSvg!).toContain('ra về đầu vào.</tspan>');
+    expect(fbSvg!).not.toContain('về đầu v<');
+    expect(fbSvg!).not.toContain('về đầu v…');
+
+    // Curved cubic Bezier feedback path in Feedback Teal (#0F766E) with dedicated teal arrowhead
+    expect(fbSvg!).toContain('class="feedback-edge"');
+    expect(fbSvg!).toContain('stroke="#0F766E"');
+    expect(fbSvg!).toContain('stroke-width="2.5"');
+    expect(fbSvg!).toContain('marker-end="url(#arrow-feedback)"');
+    expect(fbSvg!).toContain('Hồi tiếp');
+
+    // Verify LR horizontal ordering: x(Đầu vào) < x(Cổng logic) < x(Đầu ra)
+    const boxXs = [...fbSvg!.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="8"/g)].map(
+      (m) => ({ x: parseFloat(m[1]), y: parseFloat(m[2]), h: parseFloat(m[4]) })
+    );
+    expect(boxXs.length).toBe(3);
+    expect(boxXs[0].x).toBeLessThan(boxXs[1].x);
+    expect(boxXs[1].x).toBeLessThan(boxXs[2].x);
+
+    // Feedback Bezier control point sits strictly BELOW node boxes (zero collision with forward arrows!)
+    const fbPathMatch = fbSvg!.match(/class="feedback-edge" d="M [\d.]+ ([\d.]+) C [\d.]+ ([\d.]+),/);
+    expect(fbPathMatch).not.toBeNull();
+    const startY = parseFloat(fbPathMatch![1]);
+    const ctrlY = parseFloat(fbPathMatch![2]);
+    expect(ctrlY).toBeGreaterThan(startY + 30);
+
+    // 2. Long Vietnamese header on S10 wraps cleanly without mid-word truncation ("...Pr mức cao, CL ")
+    const s10Svg = gen.renderStructuredVectorSvg(
+      {
+        kind: 'diagram',
+        description:
+          'Hình 4.1: FF, các đầu vào điều khiển, CK sườn dương, Pr mức cao, CL mức thấp, Q và Q̅.',
+        diagram: {
+          layoutHint: 'LR',
+          nodes: [
+            { id: '0', label: 'CK' },
+            { id: '1', label: 'CL' },
+            { id: '2', label: 'FF' },
+          ],
+          edges: [
+            { from: '0', to: '2' },
+            { from: '1', to: '2' },
+          ],
+        },
+      },
+      'diagram'
+    );
+    expect(s10Svg).not.toBeNull();
+    expect(s10Svg!).toContain('CL mức thấp, Q và Q̅.');
+    // Semantic accents: Signal Amber (#D97706) for CK, Alert Crimson (#DC2626) for CL, Teal (#0F766E) for FF
+    expect(s10Svg!).toContain('#D97706');
+    expect(s10Svg!).toContain('#DC2626');
+    expect(s10Svg!).toContain('#0F766E');
+
+    // 3. Full depth-3 hierarchy tree (S12) with horizontal side-by-side siblings & orthogonal connectors
+    const treeSvg = gen.renderStructuredVectorSvg(
+      {
+        kind: 'tree',
+        description: 'Cây phân loại FF theo chức năng và phương thức làm việc.',
+        tree: {
+          root: 'Flip-flop',
+          children: [
+            {
+              label: 'Chức năng',
+              children: [{ label: 'RS' }, { label: 'JK' }, { label: 'D' }, { label: 'T' }],
+            },
+            {
+              label: 'Phương thức',
+              children: [
+                { label: 'Không đồng bộ' },
+                {
+                  label: 'Đồng bộ',
+                  children: [{ label: 'Thường' }, { label: 'Chính-phụ' }],
+                },
+              ],
+            },
+          ],
+        },
+      },
+      'tree'
+    );
+    expect(treeSvg).not.toBeNull();
+    // Must NEVER flatten depth-3 children into parenthetical text!
+    expect(treeSvg!).not.toContain('Đồng bộ (Thường, Chính-phụ)');
+    expect(treeSvg!).toContain('Không đồng bộ');
+    expect(treeSvg!).toContain('Đồng bộ');
+    expect(treeSvg!).toContain('Thường');
+    expect(treeSvg!).toContain('Chính-phụ');
+
+    // Verify all 4 depths (0, 1, 2, 3) exist as separate <rect class="tree-node"> boxes
+    const depth2Nodes = [...treeSvg!.matchAll(/class="tree-node" data-depth="2" x="([\d.]+)" y="([\d.]+)"/g)];
+    const depth3Nodes = [...treeSvg!.matchAll(/class="tree-node" data-depth="3" x="([\d.]+)" y="([\d.]+)"/g)];
+    expect(depth2Nodes.length).toBe(6); // RS, JK, D, T, Không đồng bộ, Đồng bộ
+    expect(depth3Nodes.length).toBe(2); // Thường, Chính-phụ
+    // Depth-2 siblings sit side-by-side on the exact same y coordinate; depth-3 sits strictly below depth-2
+    const d2Y = parseFloat(depth2Nodes[0][2]);
+    const d3Y = parseFloat(depth3Nodes[0][2]);
+    expect(depth2Nodes.every((m) => parseFloat(m[2]) === d2Y)).toBe(true);
+    expect(depth3Nodes.every((m) => parseFloat(m[2]) === d3Y)).toBe(true);
+    expect(d3Y).toBeGreaterThan(d2Y + 50);
+    // Depth-3 siblings sit horizontally side-by-side (different x coordinates)
+    expect(parseFloat(depth3Nodes[0][1])).toBeLessThan(parseFloat(depth3Nodes[1][1]));
+  });
 });

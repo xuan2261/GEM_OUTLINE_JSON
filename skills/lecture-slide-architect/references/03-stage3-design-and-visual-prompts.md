@@ -8,7 +8,7 @@
 
 Mục tiêu: slide **nghiêm túc – học thuật – trực quan**, đọc rõ từ cuối giảng đường.
 
-### 1.1 Color Palettes
+### 1.1 Color Palettes & 3 Semantic Accents (Projector-Safe v6.1.0)
 
 #### Palette mặc định: Education/Learning
 ```json
@@ -24,7 +24,16 @@ Mục tiêu: slide **nghiêm túc – học thuật – trực quan**, đọc r�
 ```
 - **Text trên nền trắng:** dùng `text` (`#2C3E50`).
 - **Text trên nền `primary`/`secondary`:** dùng `#FFFFFF` (hoặc đảm bảo đạt WCAG AA/AAA).
-- **Accent (`#9FB1BC`):** CHỈ dùng cho gạch chân, tag nền nhạt, đường kẻ, callout fill nhẹ — **TUYỆT ĐỐI KHÔNG** dùng làm chữ nhỏ trên nền trắng (dễ `< 4.5:1`).
+- **Accent (`#9FB1BC`):** CHỈ dùng cho gạch chân, đường kẻ phụ, callout fill nhẹ — **TUYỆT ĐỐI KHÔNG** dùng làm chữ nhỏ trên nền trắng (dễ `< 4.5:1`).
+- **Độ tương phản khung/viền an toàn máy chiếu (`>= 3:1`):** Mọi khung thẻ, hộp callout, viền bảng và hộp sơ đồ phải có độ tương phản hình khối/viền rõ **`>= 3:1`** (ví dụ viền `1.5–2px` dùng `#2E5266` / `#475569` hoặc dải màu nhấn bên trái `4px`). **CẤM** kiểu thẻ trắng nhợt `#F6F9FA` + viền mảnh `1px #A9BAC4` (độ tương phản `1.06:1`, lên máy chiếu phòng sáng sẽ mất hút thành trắng xóa!).
+
+#### 3 Màu Nhấn Ngữ Nghĩa Bắt Buộc (Semantic Accents — Chống đơn điệu)
+Kết hợp có kỷ luật cùng bảng màu Education để làm rõ cấu trúc kỹ thuật và trọng tâm sư phạm:
+| Semantic Accent | Mã màu | Công dụng chuẩn trên slide & sơ đồ |
+|---|---|---|
+| **Signal Amber** | **`#D97706`** | Xung đồng hồ (Clock, sườn dương/âm), điểm nhấn trọng tâm, hộp `GHI NHỚ` (`rememberBox`), nhãn kích hoạt |
+| **Feedback Teal** | **`#0F766E`** | Vòng hồi tiếp (feedback loops), trạng thái nhớ, phân biệt tích cực, hộp `ĐỊNH NGHĨA CHUẨN` (`definitionBox`) |
+| **Alert Crimson** | **`#DC2626`** | Chân tích cực thấp có vòng tròn đảo (`Pr`, `CL`), cảnh báo kỹ thuật, lỗi thường gặp (`commonMistakes`), trạng thái cấm |
 
 #### Palette tùy chọn: Education Dark Mode
 Dùng khi giảng đường tối, máy chiếu yếu hoặc quay video (user yêu cầu ghi đè):
@@ -34,25 +43,25 @@ Dùng khi giảng đường tối, máy chiếu yếu hoặc quay video (user y�
 #### Extended Visualization Palette (EVP — Đa chuỗi)
 Chỉ dùng cho biểu đồ/sơ đồ nhiều chuỗi dữ liệu — **Okabe-Ito CAT6** (an toàn mù màu):
 - `#0072B2` (Blue), `#E69F00` (Orange), `#009E73` (Bluish Green), `#D55E00` (Vermilion), `#CC79A7` (Reddish Purple), `#56B4E9` (Sky Blue).
-- Luôn đi kèm nhãn trực tiếp + chú giải (legend); không tự bịa màu ngoài Base + EVP.
+- Luôn đi kèm nhãn trực tiếp + chú giải (legend); không tự bịa màu ngoài Base + 3 Semantic Accents + EVP.
 
 ### 1.2 Quy tắc 60–30–10
-- **60% Primary:** thanh tiêu đề, khối nền lớn, shape cấu trúc chính.
-- **30% Secondary:** đường kẻ, nhãn, viền bảng, tiêu đề phụ.
-- **10% Accent:** tag/callout nhẹ, điểm nhấn tối giản.
+- **60% Primary & Neutral Canvas:** nền sáng sạch (`#FFFFFF`), thanh tiêu đề/hero header (`#2E5266`), khối cấu trúc chính.
+- **30% Secondary & Structural Contrast:** viền rõ `>= 3:1`, tiêu đề phụ, nhãn cột/bảng, khung thẻ nổi bật.
+- **10% Semantic Accents:** Signal Amber (`#D97706`), Feedback Teal (`#0F766E`), Alert Crimson (`#DC2626`) chỉ đặt đúng chỗ có nghĩa.
 
 ### 1.3 Typography (pt — Giảng đường)
 | Element | Size | Weight | Ghi chú |
 |---|---|---|---|
 | H1 | **40–46pt** | Bold 700 | `<= 10` từ, `1–2` dòng |
 | H2 | **30–34pt** | SemiBold 600 | Tiêu đề mục/cột |
-| H3 | `24–26pt` | SemiBold 600 | ALL CAPS |
+| H3 | `24–26pt` | SemiBold 600 | Tiêu đề thẻ/callout đặc thù (KHÔNG lặp `"KIẾN THỨC TRỌNG TÂM"` trên nhiều slide) |
 | Body | **>= 26pt** | Regular 400 | Đoạn văn chính |
-| Bullets | **>= 22–24pt** (`22–26pt`) | Regular 400 | Line spacing `1.15–1.35`; **KHÔNG `< 22pt`** |
-| Caption | **>= 18–20pt** | Regular 400 | Chú thích hình/bảng |
+| Bullets | **>= 22–24pt** (`22–26pt`) | Regular 400 | Line spacing `1.20–1.35`; **KHÔNG `< 22pt`** |
+| Caption | **>= 18–20pt** | Regular 400 | Chú thích hình/bảng có nội dung thực (không ghi `"tái dựng theo hình nguồn"`) |
 
 - **Font:** Sans-serif hiện đại (`Inter` / `Roboto` / `Montserrat`), tối đa 2 font (Heading/Body).
-- **Auto-fit Rule:** Không giảm bullets `< 22pt`; nếu tràn, rút về `4–6` bullets (Bullet Two-Tier) hoặc tách slide.
+- **Auto-fit Rule:** Không giảm bullets `< 22pt`; dùng **`2–4` bullets** trên slide visual-heavy (`diagram`/`table`/`comparison`/...) và **`3–5` bullets** trên slide core thiên chữ (không nhồi câu độn); nếu vẫn tràn thì đẩy chi tiết sang `speakerNotes` hoặc tách slide.
 
 ### 1.4 Layout, 16:9 Ratio, 8px Grid & Safe Zone 30px
 - **Tỷ lệ duy nhất:** **16:9 (`1920×1080`)** — tuyệt đối không dùng 1:1 hay 4:3.
@@ -60,16 +69,25 @@ Chỉ dùng cho biểu đồ/sơ đồ nhiều chuỗi dữ liệu — **Okabe-I
 - **Uniform Safe Margin (Bắt buộc):** **30px** đều cả 4 cạnh (`Top 30px | Bottom 30px | Left 30px | Right 30px`). Toàn bộ text, visual, callout box, caption nằm trọn trong vùng an toàn 30px.
 - **Signature Overlay (Tùy chọn — Opt-in):** Mặc định `signatureOverlay.enabled: false`. Chỉ bật khi giảng viên yêu cầu branding: vị trí `bottom-right` trong dải 30px dưới cùng, `heightPx: 24` (`20–24px`, 1 dòng), `overlayOnly: true` (overlay sau export, không đẩy layout chính).
 
-### 1.5 Approved Academic Layout Patterns & Density Mapping
-| Pattern | Phân bổ 16:9 | Áp dụng cho slide type |
+### 1.5 Approved Academic Layout Archetypes & Anti-Monotony Rotation (v6.1.0)
+| Layout Archetype | Phân bổ 16:9 | Áp dụng cho slide type |
 |---|---|---|
-| `two-column-40-60` (mặc định) | Text trái `40–45%` \| 1 Visual chính phải `55–60%` | `concept`, `mechanism`, `example`, `application`, `workflow`, `tool` |
-| `visual-dominant` | Visual `65–75%` trung tâm + caption + `2–4` nhãn | `diagram`, `table`, `comparison` |
-| `two-column-split` | 2 cột cân bằng `50/50` | `comparison`, `check_previous_essay`, `check_previous_mcq`, `exercise`, `quiz` |
-| `grid-2x2` | 4 ô cân đối | `outcomes`, `agenda`, `recap`, `summary` |
-| `centered-focus` (Level 1) | Tiêu đề lớn + `0–3` dòng ngữ cảnh + visual tối giản | `title`, `hook`, `section`, `session_divider`, `purpose`, `references`, `appendix` |
+| `hero-cover` | Hero header đậm (`#2E5266`) + tiêu đề lớn + `0–3` dòng ngữ cảnh + visual tối giản | `title`, `session_divider`, `section`, `hook` |
+| `visual-dominant-65` | Visual lớn `65–75%` + `visual.caption` rõ + `2–4` bullet chú thích sắc gọn | `diagram`, `table`, `circuit`, `timeline`, `process`, `tree` |
+| `split-40-60` | Text trái `40%` (`3–5` bullets + callout box) \| 1 Visual chính phải `60%` | `concept`, `mechanism`, `example`, `application`, `workflow`, `tool` |
+| `comparison-split` | 2 cột so sánh đối xứng / bảng so sánh nổi bật với màu nhấn ngữ nghĩa | `comparison`, `table` (so sánh 2 đối tượng) |
+| `cards-grid` | Lưới 2×2 / 3 thẻ ngang (viền `>= 3:1`, thanh nhấn màu trên/trái) | `outcomes`, `agenda`, `purpose`, `recap`, `conclusion_guidance`, `summary` |
+| `quiz-card` | Thẻ câu hỏi / tình huống nổi bật + vùng lựa chọn hoặc bảng rubric gọn | `check_previous_essay`, `check_previous_mcq`, `exercise`, `quiz` |
 
-- **Density Level:** Level 1 — 13 `LEVEL_1_TYPES` (`title`, `hook`, `outcomes`, `agenda`, `session_divider`, `check_previous_essay`, `check_previous_mcq`, `purpose`, `section`, `exercise`, `quiz`, `references`, `appendix`: `0–6` bullets, ưu tiên `0–3` trên `title`/`hook`/`section`/`session_divider`/`references`/`appendix` + 1 visual gọn) | Level 2 (9 Core types: `4–6` bullets + 1 visual + `1–2` boxes) | Level 3 (Closing `recap`/`conclusion_guidance`/`summary`: `4–6` bullets + bảng tổng hợp + boxes).
+- **Luật Chống Đơn Điệu (Anti-Monotony Rotation — BẮT BUỘC):**
+  - Mỗi deck học thuật `>= 6` slides phải xoay vòng **tối thiểu `4` layout archetypes** trên bảng trên.
+  - **Tối đa `2` slide liên tiếp** dùng cùng một layout archetype (CẤM lặp 50/50 từ Slide 2 đến cuối deck!).
+  - **CẤM** lặp tiêu đề phụ chung chung (như `"KIẾN THỨC TRỌNG TÂM"`) qua các slide liên tiếp — mỗi slide phải dùng tiêu đề phụ đặc thù theo chủ đề hoặc bỏ tiêu đề phụ thừa.
+- **Density Level & Pedagogical Depth:**
+  - Level 1 — 13 `LEVEL_1_TYPES` (`0–6` bullets, ưu tiên `0–3` trên `title`/`hook`/`section`/`session_divider`/`references`/`appendix` + 1 visual gọn).
+  - Level 2 — Visual-heavy (`diagram`, `table`, `comparison`, `architecture`, `chart`, `timeline`, `process`, `equation`): **`2–4` bullets** (lint `2–5`) + visual lớn + `caption`; Text-led Core (`concept`, `mechanism`, `example`, `application`, `tool`, `workflow`): **`3–5` bullets** (lint `3–6`) + `definitionBox`/`rememberBox`.
+  - Level 3 — Closing (`recap`/`conclusion_guidance`/`summary`): **`3–5` bullets** (lint `3–6`) + thẻ/bảng tổng hợp + `rememberBox`.
+  - **Ngưỡng chiều sâu bắt buộc:** `>= 25%` slide Core/Closing (tối thiểu `2` slide với deck `>= 6` slides) có `definitionBox` hoặc `rememberBox`; `>= 50%` slide có visual mang `visual.caption` thực chất; `visual.renderDescription` khác biệt rõ so với `description` và `altText`.
 
 ### 1.6 Animation & Accessibility (WCAG)
 - **Animation:** Chỉ `Appear | Fade | None` (khuyến nghị `Appear` cho bullet/label).
@@ -91,12 +109,12 @@ Chỉ dùng cho biểu đồ/sơ đồ nhiều chuỗi dữ liệu — **Okabe-I
 - **KHÔNG** đưa LaTeX thô (`\frac`, `$`), Markdown (`**`) hay gạch dưới thô (`_`) vào chữ hiển thị trên ảnh slide.
 - Dấu tiếng Việt sắc nét, định dạng ngày `DD/MM/YYYY`, số `1.000,00`.
 
-### 1.9 Zero-CDN Offline HTML Design Tokens (v6.0)
-Khi xuất bản trình chiếu HTML ngoại tuyến (từ `json2slides convert --format html|both`, `scripts/build_pptx_mini.py --html`, hoặc 1-step Gemini/Claude Web HTML):
-- **Zero-CDN & Strict CSP:** Inline toàn bộ CSS/JS trong **1 file `.html` duy nhất**, khai báo `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;">` — tuyệt đối không tải Google Fonts hay CDN ngoài.
-- **CSS Custom Properties (khớp Education/Dark palette & 16:9 Safe Zone):**
-  - Light (Education): `--bg: #FFFFFF; --surface: #F4F7F9; --callout-bg: #EEF3F7; --primary: #2E5266; --secondary: #6E8898; --accent: #9FB1BC; --text: #2C3E50;`
-  - Dark (Education Dark): `--bg: #121820; --surface: #1B2430; --callout-bg: #1E293B; --primary: #3B82F6; --secondary: #6366F1; --accent: #4ECDC4; --text: #E8E8E8;` *(không bao giờ dùng nền trắng `#FFFFFF` hay vàng nhạt cho callout box trong Dark Mode)*.
+### 1.9 Zero-CDN Offline HTML Design Tokens (v6.1.0)
+Khi xuất bản trình chiếu HTML ngoại tuyến (từ `json2slides convert --format html|both`, `scripts/build_pptx_mini.py --html` khi script có trên disk, hoặc 1-step Gemini/Claude Web HTML):
+- **Zero-CDN & Strict SHA-256 CSP:** Inline toàn bộ CSS/JS trong **1 file `.html` duy nhất**, khóa bằng **SHA-256 CSP** khớp với `04b` và `build_pptx_mini.py`: `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-<BASE64_SHA256_OF_INLINE_SCRIPT>'; img-src data:;">` — tuyệt đối không dùng `script-src 'unsafe-inline'`, không tải Google Fonts hay CDN ngoài.
+- **CSS Custom Properties (khớp Education/Dark palette, tương phản khung `>= 3:1` & 3 màu nhấn ngữ nghĩa):**
+  - Light (Education): `--bg: #FFFFFF; --surface: #F1F5F9; --callout-bg: #E8F0F4; --card-border: #475569; --primary: #2E5266; --secondary: #6E8898; --accent: #9FB1BC; --text: #2C3E50; --accent-amber: #D97706; --accent-teal: #0F766E; --accent-crimson: #DC2626;`
+  - Dark (Education Dark): `--bg: #121820; --surface: #1B2430; --callout-bg: #1E293B; --card-border: #64748B; --primary: #3B82F6; --secondary: #6366F1; --accent: #4ECDC4; --text: #E8E8E8; --accent-amber: #F59E0B; --accent-teal: #14B8A6; --accent-crimson: #F87171;` *(không bao giờ dùng nền trắng `#FFFFFF` hay vàng nhạt cho callout box trong Dark Mode)*.
   - Khung slide: `aspect-ratio: 16 / 9`, lề an toàn `padding: 30px` đều 4 cạnh, font hệ thống chuẩn dấu tiếng Việt: `'Segoe UI', 'Roboto', 'DejaVu Sans', system-ui, sans-serif`.
 - **Phím tắt giảng đường:** `←`/`→`/`Space` chuyển slide, `N` bật/tắt Speaker Notes, `F` toàn màn hình, `B` màn hình đen (blackout), `R` hiện/ẩn đáp án MCQ (`miniCheck`).
 
@@ -104,11 +122,11 @@ Khi xuất bản trình chiếu HTML ngoại tuyến (từ `json2slides convert 
 
 ## 2. Stage 3 — Structured Slide Prompts (Markdown Spec)
 
-Dùng cho team review/designer và kiểm định tự động bằng `scripts/lint-gem-output.mjs`. *(Nếu dán vào Google Slides AI / Nano Banana prose mode → dùng **Stage 3.5** ở Mục 3.)*
+Dùng cho team review/designer và kiểm định tự động bằng `scripts/lint-gem-output.mjs` (16 automated checks). *(Nếu dán vào Google Slides AI / Nano Banana prose mode → dùng **Stage 3.5** ở Mục 3.)*
 
 ### Workflow 3 pha
-1. **Phase 3.1 (Extraction Gate từ Stage 2B):** Xác nhận 25 canonical `type`, 11 canonical `visual.kind`, `bulletsOnSlide` (`4–6` max 6 cho Core/Closing Level 2–3; `0–6` [ưu tiên `0–3` mở đầu/phân cách/tham khảo/phụ lục] cho 13 Level 1 types), lược bỏ field tùy chọn không áp dụng (không `"N/A"`), `speakerNotes` `80–120` từ văn nói, `visual` (`mode`, `altText`, `renderDescription`), `sources` không rỗng.
-2. **Phase 3.2 (Design System Injection):** Khóa chặt bảng màu, typography, `16:9`, `marginPx: 30`, `signatureOverlay.enabled: false`, animation, WCAG AA `>= 4.5:1` và Subject→Style mapping.
+1. **Phase 3.1 (Extraction Gate từ Stage 2B):** Xác nhận 25 canonical `type`, 11 canonical `visual.kind`, Right-Sized Bullets (`2–4` [lint `2–5`] cho visual-heavy `diagram`/`table`/`comparison`/`architecture`/`chart`/`timeline`/`process`/`equation`; `3–5` [lint `3–6`] cho Core/Closing thiên chữ; `0–6` [ưu tiên `0–3` mở đầu/phân cách/tham khảo/phụ lục] cho 13 `LEVEL_1_TYPES`), **CẤM AI Meta-Talk** (`"theo giáo án"`, `"tái dựng theo hình nguồn"`, ...) trên mặt slide, `>= 25%` Core/Closing (tối thiểu `2` slide với deck `>= 6`) có `definitionBox`/`rememberBox`, `>= 50%` slide visual có `caption` thực chất, `renderDescription` khác biệt hoàn toàn `description`/`altText`, `speakerNotes` `80–120` từ văn nói, `sources` không rỗng.
+2. **Phase 3.2 (Design System & Anti-Monotony Injection):** Khóa chặt bảng màu Education + **3 Semantic Accents** (`#D97706` / `#0F766E` / `#DC2626`), tương phản khung/viền `>= 3:1`, xoay vòng `>= 4` layout archetypes (tối đa `2` slide liên tiếp cùng bố cục, cấm lặp `"KIẾN THỨC TRỌNG TÂM"`), typography, `16:9`, `marginPx: 30`, `signatureOverlay.enabled: false`, animation, WCAG AA `>= 4.5:1` và Subject→Style mapping.
 3. **Phase 3.3 (Output & Batching):** Xuất từng lô **`5–8` slides**, dừng chờ `CONTINUE` / `TIẾP TỤC`. Với agent có shell, chạy `node scripts/lint-gem-output.mjs <stage3.md> --strict --json [--session-minutes 45|90]` sau mỗi lô (self-repair `<= 3` vòng tới exit `0`).
 
 ### Stage 3 Prompt & Output Template (Tương thích 100% với `lint-gem-output.mjs`)
@@ -117,20 +135,20 @@ RUN STAGE 3.
 
 Input: Stage 2B Content Detail. Condition: GeneratePrompts=ON hoặc user yêu cầu. Áp dụng BATCHING PROTOCOL (5–8 slides/lô).
 
-Mỗi slide xuất đúng cấu trúc heading độc lập sau để tương thích kiểm định tự động:
+Mỗi slide xuất đúng cấu trúc heading độc lập sau để tương thích kiểm định tự động (16 checks):
 
-### SLIDE XX: [Title]
+### SLIDE XX: [Title — thuần kiến thức, KHÔNG meta-talk "theo giáo án"]
 
 **METADATA**
-- Slide: XX | Type: [1 trong 25 canonical types] | Session: Buổi # | Section: S# | Covered KUs: [KU-01, KU-02]
+- Slide: XX | Type: [1 trong 25 canonical types] | Layout archetype: [hero-cover|visual-dominant-65|split-40-60|comparison-split|cards-grid|quiz-card] | Session: Buổi # | Section: S# | Covered KUs: [KU-01, KU-02]
 - Density: Level 1|2|3 | Objective: [1 câu] | Pacing: [~3.0 phút]
 
 **CONTENT**
-- Bullets (On-slide):
-  - [4–6 bullets, max 6, 10–16 từ/bullet cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 mở đầu/phân cách) cho 13 Level 1 types]
+- Bullets (On-slide — KHÔNG câu thanh minh "theo giáo án" / "nêu trong giáo án"):
+  - [2–4 bullets (lint 2–5) trên slide visual-heavy; 3–5 bullets (lint 3–6) trên Core/Closing thiên chữ; 0–6 (0–3 pref.) cho 13 Level 1 types; 10–16 từ/bullet]
 - Notes elaboration:
   - [20–35 từ tương ứng mỗi bullet]
-- [Chỉ ghi Definition box / Remember box / Key terms / Mini-check / Guiding questions khi thực sự áp dụng — lược bỏ hoàn toàn nếu không có]
+- [Đảm bảo >=25% slide Core/Closing (min 2 với deck >=6) có Definition box hoặc Remember box; chỉ lược bỏ field thực sự không áp dụng, KHÔNG ghi "N/A"]
 
 **VISUAL**
 - Mode: [reproduce|reconstruct|conceptual]
@@ -138,21 +156,21 @@ Mỗi slide xuất đúng cấu trúc heading độc lập sau để tương th�
 - Source anchor: [Tên file – Hình/Bảng/Mục – trang …]
 - Kind: [1 trong 11 canonical kinds]
 - Description: [Mô tả rõ nội dung visual]
-- Render description: [DIAGRAM TYPE / NODES / CONNECTIONS / STYLE / LABELS]
-- Caption: [1 dòng chú thích dưới visual]
-- Layout intent: [twoColumn: true, visualPercent: 60, captionPosition: below_visual]
+- Render description: [DIAGRAM TYPE / NODES / CONNECTIONS / STYLE + 3 Semantic Accents / LABELS — PHẢI KHÁC BIỆT với Description và Alt text]
+- Caption: [1 dòng chú thích học thuật thực chất dưới visual — bắt buộc >=50% slide visual; KHÔNG ghi "tái dựng theo hình nguồn"]
+- Layout intent: [archetype, twoColumn, visualPercent: 60–75, captionPosition: below_visual]
 - Constraints: [MustInclude / MustNotInclude / AllowedSymbols]
 - VisualSpec: [Compact structured spec cho 9 structured kinds — bắt buộc cho json2slides/build_pptx_mini.py]
 - Alt text: [BẮT BUỘC — mô tả ngắn gọn, rõ ràng]
 
 **STYLE**
-- Palette: Education/Learning (#2E5266 / #6E8898 / #9FB1BC / #2C3E50 / #FFFFFF, WCAG AA >=4.5:1)
+- Palette: Education/Learning (#2E5266 / #6E8898 / #9FB1BC / #2C3E50 / #FFFFFF, khung/viền >=3:1) + Semantic Accents (Amber #D97706 / Teal #0F766E / Crimson #DC2626)
 - Typography: H1 40–46pt, H2 30–34pt, Body >=26pt, Bullets >=22–24pt, Caption >=18–20pt
 - Ratio: 16:9 (1920x1080) | Safe margin: 30px (uniform 4 sides) | signatureOverlay.enabled: false
 - Animation: Appear/Fade/None | Subject style: [theo bảng SubjectType]
 
 **SPEAKER NOTES**
-[80–120 từ văn nói tự nhiên hoàn chỉnh có câu chuyển ý Transition và câu trỏ vào visual]
+[80–120 từ văn nói tự nhiên hoàn chỉnh có câu chuyển ý Transition, câu trỏ vào visual, và mọi lưu ý phạm vi giáo án nếu có]
 
 **SOURCES**
 - [Tên file – mục/đoạn/trang — KHÔNG RỖNG trừ title/session_divider]
@@ -168,9 +186,9 @@ Tối ưu cho Google Slides **"Help me visualize → Slide"** và Nano Banana pr
 ### Quy tắc cốt lõi
 - Viết **văn liền mạch tự nhiên**: KHÔNG chèn raw JSON `visualSpec`, KHÔNG emoji trang trí, KHÔNG chuỗi mã hex kỹ thuật thừa trong thân mô tả.
 - Mở đầu mỗi slide bằng chỉ thị khóa tỷ lệ: `Create a 16:9 widescreen presentation slide image (1920x1080).`
-- Nhãn và text hiển thị dùng **tiếng Việt Unicode thuần** (KHÔNG LaTeX/Markdown/underscore thô).
-- **8 khối bắt buộc:** `16:9 Directive` → `TITLE` → `GOAL` → `TONE` → `LAYOUT` → `CONTENT (verbatim)` → `VISUAL (strict lock)` → `SAFE ZONE 30PX & VIETNAMESE TYPOGRAPHY`.
-- **Anti-artifacts:** Cấm icon trang trí, gradient nặng, ảnh nền làm mờ chữ, số trang/footer/logo tự tạo.
+- Nhãn và text hiển thị dùng **tiếng Việt Unicode thuần** (KHÔNG LaTeX/Markdown/underscore thô, KHÔNG meta-talk `"theo giáo án"` / `"tái dựng theo hình nguồn"`).
+- **8 khối bắt buộc:** `16:9 Directive` → `TITLE` → `GOAL` → `TONE` → `LAYOUT` (ghi rõ 1 trong 6 archetype xoay vòng) → `CONTENT (verbatim)` → `VISUAL (strict lock)` → `SAFE ZONE 30PX & VIETNAMESE TYPOGRAPHY`.
+- **Anti-artifacts:** Cấm icon trang trí, gradient nặng, thẻ xám mờ nhạt `< 3:1`, ảnh nền làm mờ chữ, số trang/footer/logo tự tạo.
 - **Tách Speaker Notes (`80–120` từ)** vào khối `[PRESENTER NOTES]` riêng bên dưới để không bị vẽ lên ảnh slide.
 - Áp dụng **BATCHING PROTOCOL (`5–8` slides/lô)**.
 
@@ -190,21 +208,21 @@ Create a 16:9 widescreen presentation slide image (1920x1080).
 TITLE: [Tiêu đề tiếng Việt chính xác, ngắn gọn, đậm 40–46pt, <=10 từ]
 GOAL: [1 câu mục tiêu sư phạm]
 TONE: [Academic, clear, structured, serious — tinh chỉnh nhẹ theo SubjectType]
-LAYOUT: [Bố cục đại học sạch: ưu tiên 2 cột Text trái 40–45% và đúng 1 visual chính phải 55–60%; hoặc bố cục tập trung cho Level 1. Dùng callout box gọn cho Định nghĩa/Công thức/Ghi nhớ nếu có. Không icon trang trí, không gradient nặng, không số trang/footer/logo tự tạo.]
+LAYOUT: [Chọn rõ 1 trong 6 layout archetypes xoay vòng (hero-cover / visual-dominant-65 / split-40-60 / comparison-split / cards-grid / quiz-card); khung/viền tương phản >=3:1; đặt callout box ĐỊNH NGHĨA CHUẨN (viền Teal) hoặc GHI NHỚ (viền Amber) khi có; KHÔNG lặp tiêu đề phụ "KIẾN THỨC TRỌNG TÂM", không icon trang trí, không số trang/footer/logo tự tạo.]
 
-CONTENT (On-slide Vietnamese text — keep verbatim):
-- [4–6 bullets, 10–16 từ/bullet cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 mở đầu/phân cách) cho 13 Level 1 types; thuần Unicode]
+CONTENT (On-slide Vietnamese text — keep verbatim, zero AI meta-talk):
+- [2–4 bullets trên slide visual-heavy; 3–5 bullets trên Core/Closing thiên chữ; 0–6 (0–3 pref.) cho 13 Level 1 types; 10–16 từ/bullet; thuần Unicode]
 
 VISUAL (16:9, strict lock — kind: [diagram|table|flowchart|timeline|process|image|circuit|comparison|tree|list|text]):
-Caption: [1 dòng chú thích tiếng Việt dưới visual]
-WHAT: [Mô tả ngôn ngữ tự nhiên rõ bố cục trái/giữa/phải/trên/dưới, các khối và chiều mũi tên, bám sourceAnchor]
-MUST INCLUDE: [Nhãn tiếng Việt/ký hiệu Unicode bắt buộc]
+Caption: [1 dòng chú thích học thuật tiếng Việt dưới visual — KHÔNG ghi "tái dựng theo hình nguồn"]
+WHAT: [Mô tả ngôn ngữ tự nhiên rõ bố cục trái/giữa/phải/trên/dưới, hình học chân IC/sóng/cây, các khối và chiều mũi tên, bám sourceAnchor]
+MUST INCLUDE: [Nhãn tiếng Việt/ký hiệu Unicode bắt buộc + màu nhấn ngữ nghĩa (Signal Amber cho Clock/highlight, Feedback Teal cho hồi tiếp, Alert Crimson cho chân tích cực thấp/cảnh báo)]
 MUST NOT INCLUDE: [Chi tiết cấm vẽ thêm, cấm hoạt hình, cấm chữ rác]
 
 SAFE ZONE 30PX & VIETNAMESE TYPOGRAPHY (EDU_DS_V1_MINI):
-Keep all content inside a uniform 30px safe zone on all four sides of the 16:9 canvas (8px grid). Use the Education/Learning palette: deep slate-blue primary headers/shapes, muted steel-blue secondary borders/labels, soft blue-gray accent strictly for subtle lines or callout fills (never small accent text on white), and dark charcoal body text on clean white background (use colorblind-safe Okabe-Ito distinct colors with explicit legend only for multi-series diagrams). Use clean sans-serif typography (Inter/Roboto/Montserrat): H1 40–46pt bold, H2 30–34pt, body >=26pt, bullets >=22–24pt (line spacing 1.15–1.35, never <22pt), caption >=18–20pt. Render crisp Vietnamese diacritics with zero garbled letters and WCAG AA/AAA contrast (>=4.5:1).
+Keep all content inside a uniform 30px safe zone on all four sides of the 16:9 canvas (8px grid). Use the Education/Learning palette with projector-safe card/border contrast (>=3:1, never washed-out pale gray boxes): deep slate-blue primary headers/shapes, crisp slate borders, dark charcoal body text on clean white background, and disciplined semantic accents (Signal Amber for clock/highlights, Feedback Teal for feedback/definitions, Alert Crimson for active-low bubbles/warnings; use colorblind-safe Okabe-Ito distinct colors with explicit legend only for multi-series diagrams). Use clean sans-serif typography (Inter/Roboto/Montserrat): H1 40–46pt bold, H2 30–34pt, body >=26pt, bullets >=22–24pt (line spacing 1.20–1.35, never <22pt), caption >=18–20pt. Render crisp Vietnamese diacritics with zero garbled letters and WCAG AA/AAA contrast (>=4.5:1).
 
 [PRESENTER NOTES — KHÔNG DÁN VÀO IMAGE GENERATOR]:
-[Speaker Notes Script 80–120 từ văn nói tự nhiên có chuyển ý | Sources: ...]
+[Speaker Notes Script 80–120 từ văn nói tự nhiên có chuyển ý và mọi lưu ý phạm vi giáo án | Sources: ...]
 ---
 ```

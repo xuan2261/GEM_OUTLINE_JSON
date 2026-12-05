@@ -26,6 +26,33 @@ const SYSTEM_CHROME_CANDIDATES = [
   '/usr/bin/chromium-browser',
 ];
 
+/**
+ * Resolve an available Chromium / Google Chrome executable path for Puppeteer.
+ */
+export function resolveChromiumPath(puppeteerMod?: { executablePath?: () => string }): string | undefined {
+  const envPath = process.env.PUPPETEER_EXECUTABLE_PATH?.trim();
+  if (envPath && existsSync(envPath)) {
+    return envPath;
+  }
+
+  try {
+    const bundled = puppeteerMod?.executablePath?.();
+    if (bundled && existsSync(bundled)) {
+      return bundled;
+    }
+  } catch {
+    // Bundled Chromium not installed
+  }
+
+  for (const candidate of SYSTEM_CHROME_CANDIDATES) {
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+  }
+
+  return undefined;
+}
+
 function formatCellValue(value: unknown): string {
   if (value === undefined || value === null) return '';
   if (typeof value === 'string') return value;
@@ -72,7 +99,10 @@ function wrapPlainLines(text: string, maxChars: number, maxLines: number): strin
     }
     if (token.length > maxChars) {
       if (current) {
-        if (!pushLine(current)) break;
+        if (!pushLine(current)) {
+          current = '';
+          break;
+        }
         current = '';
       }
       let offset = 0;
@@ -107,7 +137,12 @@ function wrapPlainLines(text: string, maxChars: number, maxLines: number): strin
   if (current) pushLine(current);
   if (truncated && lines.length > 0) {
     const lastIdx = lines.length - 1;
-    lines[lastIdx] = `${truncateText(lines[lastIdx], Math.max(1, maxChars - 1))}…`;
+    let last = lines[lastIdx].trim();
+    while (last.length >= maxChars && last.includes(' ')) {
+      last = last.slice(0, last.lastIndexOf(' ')).trim();
+    }
+    last = last.replace(/[,;:\-–]+$/, '').trim();
+    lines[lastIdx] = `${last || truncateText(lines[lastIdx], Math.max(1, maxChars - 1))}…`;
   }
   return lines;
 }
@@ -208,27 +243,7 @@ export class HTMLGenerator extends BaseGenerator {
   }
 
   private resolveChromeExecutablePath(puppeteerMod: { executablePath?: () => string }): string | undefined {
-    const envPath = process.env.PUPPETEER_EXECUTABLE_PATH?.trim();
-    if (envPath && existsSync(envPath)) {
-      return envPath;
-    }
-
-    try {
-      const bundled = puppeteerMod.executablePath?.();
-      if (bundled && existsSync(bundled)) {
-        return bundled;
-      }
-    } catch {
-      // Bundled Chromium not installed
-    }
-
-    for (const candidate of SYSTEM_CHROME_CANDIDATES) {
-      if (existsSync(candidate)) {
-        return candidate;
-      }
-    }
-
-    return undefined;
+    return resolveChromiumPath(puppeteerMod);
   }
 
   private async renderWithPuppeteer(
@@ -269,7 +284,7 @@ export class HTMLGenerator extends BaseGenerator {
           void req.abort();
         }
       });
-      await page.setViewport({ width: 800, height: 600 });
+      await page.setViewport({ width: 800, height: 600, deviceScaleFactor: 2 });
       await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 15000 });
 
       const rootEl = await page.$('body > .visual-root');
@@ -282,7 +297,7 @@ export class HTMLGenerator extends BaseGenerator {
         const clipHeight = Math.ceil(box.height + 20);
 
         if (clipY + clipHeight > 600) {
-          await page.setViewport({ width: 800, height: clipY + clipHeight + 20 });
+          await page.setViewport({ width: 800, height: clipY + clipHeight + 20, deviceScaleFactor: 2 });
         }
 
         await page.screenshot({
@@ -311,8 +326,9 @@ export class HTMLGenerator extends BaseGenerator {
       <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
-          font-family: 'Segoe UI', Arial, sans-serif;
-          background: white;
+          font-family: 'Segoe UI', 'DejaVu Sans', Arial, sans-serif;
+          background: #FFFFFF;
+          color: #1E293B;
           padding: 20px;
           display: flex;
           justify-content: center;
@@ -326,31 +342,56 @@ export class HTMLGenerator extends BaseGenerator {
           border-collapse: collapse;
           width: 100%;
           max-width: 760px;
-          box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+          border: 2px solid #3D5A6C;
+          border-radius: 8px;
+          overflow: hidden;
         }
         th, td {
-          border: 1px solid #e0e0e0;
+          border: 1.5px solid #7C96A6;
           padding: 12px 16px;
           text-align: left;
+          font-size: 16px;
+          line-height: 1.45;
         }
         th {
           background: #2E5266;
-          color: white;
-          font-weight: 600;
+          color: #FFFFFF;
+          font-weight: 700;
         }
-        tr:nth-child(even) { background: #f5f5f5; }
-        tr:hover { background: #e8f4fc; }
+        tr:nth-child(even) td { background: #F1F6F9; }
         ul, ol {
-          padding-left: 24px;
+          list-style: none;
+          padding: 0;
           max-width: 760px;
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
         }
         li {
-          margin: 8px 0;
-          line-height: 1.6;
+          background: #EDF3F7;
+          border: 1.5px solid #527082;
+          border-left: 6px solid #0F766E;
+          border-radius: 8px;
+          padding: 14px 18px;
+          font-size: 17px;
+          line-height: 1.5;
+          color: #1E293B;
+        }
+        ol { counter-reset: list-idx; }
+        ol li { counter-increment: list-idx; border-left-color: #D97706; }
+        ol li::before {
+          content: counter(list-idx) '. ';
+          font-weight: 700;
+          color: #2E5266;
         }
         h3 {
-          color: #2E5266;
-          margin-bottom: 16px;
+          color: #FFFFFF;
+          background: #2E5266;
+          border-bottom: 3px solid #D97706;
+          border-radius: 8px 8px 0 0;
+          padding: 12px 16px;
+          margin-bottom: 14px;
+          font-size: 18px;
         }
       </style>
     `;

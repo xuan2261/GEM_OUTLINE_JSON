@@ -1,8 +1,8 @@
 {
   "name": "lecture-slide-architect",
   "displayName": "Lecture Slide Architect",
-  "version": "6.0.1",
-  "description": "Coverage-first university lecture slide architect (45-min Fast Track default): Universal JSON with root defaultStyle, PPTX & zero-CDN offline HTML via json2slides, and ppt-master export.",
+  "version": "6.1.0",
+  "description": "Coverage-first university lecture slide architect (45-min standard, Full Stage or Fast Track): 5 Anti-Slop craft rules, External Slide Designer Handoff, Universal JSON (root defaultStyle), PPTX & zero-CDN offline HTML via json2slides, and ppt-master export.",
   "author": {
     "name": "Xuan2261",
     "url": "https://github.com/xuan2261"
