@@ -34,20 +34,21 @@ def normalize_visual(visual: Dict[str, Any]) -> Dict[str, Any]:
 
     result = deepcopy(visual)
     kind = result.get('kind', 'text')
-    spec = result.get('visualSpec', {})
+    raw_spec = result.get('visualSpec') or {}
+    spec = raw_spec if isinstance(raw_spec, dict) else {}
 
-    # Get default structure for this kind
-    default = DEFAULT_SPECS.get(kind, {})
+    # Get deep-copied default structure for this kind so DEFAULT_SPECS is never mutated
+    default = deepcopy(DEFAULT_SPECS.get(kind, {}))
 
     # Merge defaults with existing spec
     for key, default_value in default.items():
         if key not in spec:
             spec[key] = deepcopy(default_value)
-        elif isinstance(default_value, dict):
-            # Merge nested dicts
+        elif isinstance(default_value, dict) and isinstance(spec[key], dict):
+            # Merge nested dicts safely with deep copies
             for subkey, subvalue in default_value.items():
                 if subkey not in spec[key]:
-                    spec[key][subkey] = subvalue
+                    spec[key][subkey] = deepcopy(subvalue)
 
     result['visualSpec'] = spec
 
@@ -119,17 +120,17 @@ def extract_visual_specs(data: Dict[str, Any]) -> List[Dict[str, Any]]:
         data: Full JSON data dictionary
 
     Returns:
-        List of (slideNumber, visual) tuples
+        List of visual spec dictionaries
     """
     specs = []
 
     for slide in data.get('slides', []):
-        visual = slide.get('visual', {})
-        if visual and visual.get('kind') != 'text':
+        visual = slide.get('visual') or {}
+        if isinstance(visual, dict) and visual and visual.get('kind') != 'text':
             specs.append({
                 'slideNumber': slide['slideNumber'],
                 'kind': visual.get('kind'),
-                'spec': visual.get('visualSpec', {}),
+                'spec': visual.get('visualSpec') or {},
                 'description': visual.get('description', ''),
                 'mode': visual.get('mode', 'conceptual'),
             })

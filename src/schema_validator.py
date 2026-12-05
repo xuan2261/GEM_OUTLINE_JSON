@@ -157,6 +157,7 @@ def validate_strict(data: dict) -> List[str]:
     Checks:
     - Non-empty `sources` on non-opening content slides (`title` and `session_divider` exempt)
     - Non-empty `visual.altText` whenever `visual` is present
+    - Non-empty `speakerNotes` on every slide
     """
     errors = []
 
@@ -181,6 +182,12 @@ def validate_strict(data: dict) -> List[str]:
                 errors.append(
                     f"Slide {slide_num}: visual requires non-empty 'altText' in strict mode"
                 )
+
+        speaker_notes = slide.get('speakerNotes')
+        if not isinstance(speaker_notes, str) or not speaker_notes.strip():
+            errors.append(
+                f"Slide {slide_num}: strict mode requires non-empty 'speakerNotes'"
+            )
 
     return errors
 

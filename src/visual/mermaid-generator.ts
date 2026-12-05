@@ -8,6 +8,8 @@ import {
   sanitizeKind,
   sanitizeSlideNumber,
   resolveSafeOutputPath,
+  escapeXml,
+  truncateText,
   type GeneratorResult,
   type VisualSpec,
 } from './base-generator.js';
@@ -31,17 +33,27 @@ function execCommand(command: string, args: string[]): Promise<void> {
 
 type DiagramType = 'flowchart' | 'timeline' | 'mindmap' | 'graph';
 
+type StepItem =
+  | string
+  | {
+      label?: unknown;
+      name?: unknown;
+      text?: unknown;
+      title?: unknown;
+      [key: string]: unknown;
+    };
+
 interface ProcessSpec {
   process?: {
-    steps?: string[];
+    steps?: StepItem[];
     direction?: 'LR' | 'TD' | 'RL' | 'BT';
   };
 }
 
 interface DiagramSpec {
   diagram?: {
-    nodes?: Array<{ id?: string; label: string; shape?: string }>;
-    edges?: Array<{ from: string; to: string; label?: string }>;
+    nodes?: Array<{ id?: string; label: unknown; shape?: string }>;
+    edges?: Array<{ from: string; to: string; label?: unknown }>;
     layoutHint?: string;
     direction?: 'LR' | 'TD' | 'RL' | 'BT';
   };
@@ -49,9 +61,9 @@ interface DiagramSpec {
 
 interface FlowchartSpec {
   flowchart?: {
-    nodes?: Array<{ id?: string; label: string; shape?: string }>;
-    edges?: Array<{ from: string; to: string; label?: string }>;
-    steps?: string[];
+    nodes?: Array<{ id?: string; label: unknown; shape?: string }>;
+    edges?: Array<{ from: string; to: string; label?: unknown }>;
+    steps?: StepItem[];
     direction?: 'LR' | 'TD' | 'RL' | 'BT';
   };
   mermaidExport?: {
@@ -61,15 +73,15 @@ interface FlowchartSpec {
 
 interface TimelineSpec {
   timeline?: {
-    title?: string;
-    events?: Array<{ period: string; items: string[] }>;
+    title?: unknown;
+    events?: Array<{ period?: unknown; items?: unknown[] }>;
   };
 }
 
 interface TreeSpec {
   tree?: {
-    root: string;
-    children?: Array<{ label: string; children?: unknown[] }>;
+    root?: unknown;
+    children?: unknown[];
   };
 }
 
@@ -158,13 +170,32 @@ export class MermaidGenerator extends BaseGenerator {
     }
   }
 
+  private extractStepText(step: unknown, fallback = ''): string {
+    if (typeof step === 'string') return step;
+    if (step !== null && typeof step === 'object') {
+      const obj = step as Record<string, unknown>;
+      const candidate = obj.label ?? obj.name ?? obj.text ?? obj.title;
+      if (candidate !== undefined && candidate !== null) {
+        return String(candidate);
+      }
+    }
+    if (step === undefined || step === null) return fallback;
+    return String(step);
+  }
+
   private processToMermaid(spec: ProcessSpec): string {
     const process = spec.process || {};
-    const steps = process.steps && process.steps.length > 0 ? process.steps : ['Step 1', 'Step 2', 'Step 3'];
+    const steps =
+      Array.isArray(process.steps) && process.steps.length > 0
+        ? process.steps
+        : ['Step 1', 'Step 2', 'Step 3'];
     const direction = process.direction || 'LR';
 
     const nodes = steps
-      .map((step, i) => `S${i}["${this.escapeLabel(step)}"]`)
+      .map((step, i) => {
+        const text = this.extractStepText(step, `Step ${i + 1}`).trim() || `Step ${i + 1}`;
+        return `S${i}["${this.escapeLabel(text)}"]`;
+      })
       .join(' --> ');
 
     return `flowchart ${direction}\n    ${nodes}`;
@@ -207,8 +238,8 @@ export class MermaidGenerator extends BaseGenerator {
   }
 
   private renderNodesAndEdges(
-    nodes: Array<{ id?: string; label: string; shape?: string }>,
-    edges: Array<{ from: string; to: string; label?: string }>,
+    nodes: Array<{ id?: string; label: unknown; shape?: string }>,
+    edges: Array<{ from: string; to: string; label?: unknown }>,
     direction: string
   ): string {
     let mmd = `flowchart ${direction}\n`;
@@ -216,17 +247,21 @@ export class MermaidGenerator extends BaseGenerator {
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
       const id = node.id || `S${i}`;
+      const labelText = this.extractStepText(node.label, id).trim() || id;
       const shape =
         node.shape === 'diamond'
-          ? `{${this.escapeLabel(node.label)}}`
+          ? `{${this.escapeLabel(labelText)}}`
           : node.shape === 'circle'
-            ? `((${this.escapeLabel(node.label)}))`
-            : `["${this.escapeLabel(node.label)}"]`;
+            ? `((${this.escapeLabel(labelText)}))`
+            : `["${this.escapeLabel(labelText)}"]`;
       mmd += `    ${id}${shape}\n`;
     }
 
     for (const edge of edges) {
-      const label = edge.label ? `|${this.escapeLabel(edge.label)}|` : '';
+      const edgeText = edge.label !== undefined && edge.label !== null
+        ? this.extractStepText(edge.label, '').trim()
+        : '';
+      const label = edgeText ? `|${this.escapeLabel(edgeText)}|` : '';
       mmd += `    ${edge.from} -->${label} ${edge.to}\n`;
     }
 
@@ -235,15 +270,19 @@ export class MermaidGenerator extends BaseGenerator {
 
   private timelineToMermaid(spec: TimelineSpec): string {
     const timeline = spec.timeline || {};
-    const title = timeline.title || 'Timeline';
-    const events = timeline.events || [];
+    const title = this.extractStepText(timeline.title, 'Timeline').trim() || 'Timeline';
+    const events = Array.isArray(timeline.events) ? timeline.events : [];
 
     let mmd = `timeline\n    title ${this.escapeLabel(title)}\n`;
 
     for (const event of events) {
-      mmd += `    ${this.escapeLabel(event.period)}\n`;
-      for (const item of event.items || []) {
-        mmd += `        : ${this.escapeLabel(item)}\n`;
+      const period = this.extractStepText(event?.period, 'Period').trim() || 'Period';
+      mmd += `    ${this.escapeLabel(period)}\n`;
+      for (const item of event?.items || []) {
+        const itemText = this.extractStepText(item, '').trim();
+        if (itemText) {
+          mmd += `        : ${this.escapeLabel(itemText)}\n`;
+        }
       }
     }
 
@@ -252,17 +291,26 @@ export class MermaidGenerator extends BaseGenerator {
 
   private treeToMermaid(spec: TreeSpec): string {
     const tree = spec.tree || { root: 'Root' };
+    const rawRoot = this.extractStepText(tree.root, '').trim();
+    const fallbackRoot = this.extractStepText((spec as VisualSpec).description, '').trim();
+    const safeRoot = rawRoot || fallbackRoot || 'Root';
 
     let mmd = 'mindmap\n';
-    mmd += `  root((${this.escapeLabel(tree.root)}))\n`;
+    mmd += `  root((${this.escapeLabel(safeRoot)}))\n`;
 
     const addChildren = (children: unknown[], indent: number) => {
       if (!Array.isArray(children)) return;
       for (const child of children) {
-        if (typeof child === 'object' && child !== null) {
-          const c = child as { label?: string; children?: unknown[] };
-          const spaces = '  '.repeat(indent);
-          mmd += `${spaces}${this.escapeLabel(c.label || 'Node')}\n`;
+        const spaces = '  '.repeat(indent);
+        if (typeof child === 'string') {
+          const text = child.trim();
+          if (text) {
+            mmd += `${spaces}${this.escapeLabel(text)}\n`;
+          }
+        } else if (typeof child === 'object' && child !== null) {
+          const c = child as { label?: unknown; name?: unknown; text?: unknown; children?: unknown[] };
+          const childText = this.extractStepText(c, 'Node').trim() || 'Node';
+          mmd += `${spaces}${this.escapeLabel(childText)}\n`;
           if (c.children) {
             addChildren(c.children, indent + 1);
           }
@@ -281,21 +329,15 @@ export class MermaidGenerator extends BaseGenerator {
     return `flowchart TD\n    S0["${this.escapeLabel(title)}"]`;
   }
 
-  private escapeLabel(text: string): string {
-    return text
+  private escapeLabel(text: unknown): string {
+    return String(text ?? '')
       .replace(/"/g, "'")
       .replace(/\n/g, ' ')
       .substring(0, 100);
   }
 
-  private escapeXml(text: string): string {
-    return text.replace(/[<>&"']/g, (c) => (
-      { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c] || c
-    ));
-  }
-
   private createFallbackSvg(kind: string, description: string): string {
-    const escapedDesc = this.escapeXml(description.substring(0, 50));
+    const escapedDesc = escapeXml(truncateText(description, 50));
     return `<?xml version="1.0" encoding="UTF-8"?>
 <svg width="800" height="600" xmlns="http://www.w3.org/2000/svg">
   <rect width="100%" height="100%" fill="#fafafa"/>

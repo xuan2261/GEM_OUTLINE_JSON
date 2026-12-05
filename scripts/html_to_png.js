@@ -54,9 +54,19 @@ async function htmlToPng(inputPath, outputPath) {
         // Wait briefly for layout to settle
         await new Promise((resolve) => setTimeout(resolve, 100));
 
-        // Get content bounding box
-        const element = await page.$('body > *:first-child');
-        const box = element ? await element.boundingBox() : null;
+        // Get content bounding box:
+        // Prefer .visual-root wrapper; if absent, only clip single-child body so
+        // multi-child layouts (e.g. <h3> + <table>) use fullPage instead of truncating.
+        let box = null;
+        const visualRoot = await page.$('body > .visual-root');
+        if (visualRoot) {
+            box = await visualRoot.boundingBox();
+        } else {
+            const bodyChildren = await page.$$('body > *');
+            if (bodyChildren.length === 1) {
+                box = await bodyChildren[0].boundingBox();
+            }
+        }
 
         // Screenshot options
         const screenshotOptions = {
@@ -65,13 +75,26 @@ async function htmlToPng(inputPath, outputPath) {
             omitBackground: false
         };
 
-        if (box) {
+        if (box && box.width > 0 && box.height > 0) {
+            const clipX = Math.max(0, box.x - 10);
+            const clipY = Math.max(0, box.y - 10);
+            const clipWidth = box.width + 20;
+            const clipHeight = box.height + 20;
+
+            if (clipY + clipHeight > 600) {
+                await page.setViewport({
+                    width: 800,
+                    height: Math.ceil(clipY + clipHeight + 20),
+                    deviceScaleFactor: 2
+                });
+            }
+
             // Capture just the content with padding
             screenshotOptions.clip = {
-                x: Math.max(0, box.x - 10),
-                y: Math.max(0, box.y - 10),
-                width: box.width + 20,
-                height: box.height + 20
+                x: clipX,
+                y: clipY,
+                width: clipWidth,
+                height: clipHeight
             };
         } else {
             // Capture full page
@@ -83,7 +106,7 @@ async function htmlToPng(inputPath, outputPath) {
 
     } catch (error) {
         console.error(`Error: ${error.message}`);
-        process.exit(1);
+        process.exitCode = 1;
     } finally {
         await browser.close();
     }
@@ -97,4 +120,7 @@ if (args.length < 2) {
     process.exit(1);
 }
 
-htmlToPng(args[0], args[1]);
+htmlToPng(args[0], args[1]).catch((error) => {
+    console.error(`Error: ${error.message}`);
+    process.exitCode = 1;
+});

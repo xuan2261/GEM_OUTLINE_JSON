@@ -1,14 +1,14 @@
 # GEM_OUTLINE_JSON - Project Overview & PDR
 
-> **SSOT:** Canonical Agent Skill **v5.1.0** tại [`../skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) (gói phát hành `lecture-slide-architect-v5.1.0.zip`); nhánh tương thích `.edu.vn` **v4.4.0** tại [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md); runtime chuẩn tại [`../src/cli.ts`](../src/cli.ts). Xem mục lục tài liệu tại [`README.md`](README.md).
+> **SSOT:** Canonical Agent Skill **v5.1.1** tại [`../skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) (2 gói ZIP phát hành qua [`../scripts/pack-skill.mjs`](../scripts/pack-skill.mjs): `lecture-slide-architect-v5.1.1.zip` cho Gemini App Skills & `chatgpt-plugin-lecture-slide-architect-v5.1.1.zip` cho ChatGPT Web Plugin với `plugin.json` + `assets/icon.png` + `assets/logo.png`, OpenAI category `"Education & Research"`, `shortDescription` ≤ 30 chars); nhánh tương thích `.edu.vn` **v4.4.1** tại [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md); runtime chuẩn tại [`../src/cli.ts`](../src/cli.ts). Xem mục lục tài liệu tại [`README.md`](README.md).
 
 ## 1. Tổng Quan Dự Án
 
-**GEM_OUTLINE_JSON** là hệ thống tạo bài giảng trình chiếu tự động cho giảng viên đại học, kết hợp **Canonical Agent Skill (`v5.1.0`)** / **Gemini Gem Package cho `.edu.vn` (`v4.4.0`)** để sinh outline/JSON học thuật theo chuẩn **1 buổi = 1 tiết = 45 phút**, cùng TypeScript CLI **`json2slides`** để kiểm định và xuất PowerPoint (`.pptx`).
+**GEM_OUTLINE_JSON** là hệ thống tạo bài giảng trình chiếu tự động cho giảng viên đại học, kết hợp **Canonical Agent Skill (`v5.1.1`)** / **Gemini Gem Package cho `.edu.vn` (`v4.4.1`)** để sinh outline/JSON học thuật theo chuẩn **1 buổi = 1 tiết = 45 phút**, cùng TypeScript CLI **`json2slides`** để kiểm định và xuất PowerPoint (`.pptx`).
 
 ### 1.1 Mục Tiêu Chính
 
-| Mục tiêu | Quy chuẩn v5.1.0 / v4.4.0 |
+| Mục tiêu | Quy chuẩn v5.1.1 / v4.4.1 |
 |----------|---------------------------|
 | Coverage-first | Phủ trọn kiến thức tài liệu nguồn (`Pending KU = 0` tại Coverage Gate) |
 | Visual-first | ≥40% slide dùng visual học thuật (`diagram`, `table`, `flowchart`, `timeline`, `process`, `circuit`, `comparison`, `tree`) |
@@ -17,13 +17,13 @@
 
 ### 1.2 Đối Tượng Sử Dụng
 
-- **Giảng viên đại học** (primary) — soạn bài giảng chuẩn học thuật từ giáo trình (Gemini App Skills, ChatGPT Projects, hoặc `.edu.vn` Gems)
-- **AI/LLM developers** — tích hợp pipeline tự động hoá và kiểm thử chất lượng (linter + evals)
+- **Giảng viên đại học** (primary) — soạn bài giảng chuẩn học thuật từ giáo trình (Gemini App Skills, ChatGPT Plugins/Projects, hoặc `.edu.vn` Gems)
+- **AI/LLM developers** — tích hợp pipeline tự động hoá và kiểm thử chất lượng (linter 12 gates + evals)
 - **Presentation automation** — xuất PowerPoint (`.pptx`) hoặc Google Slides (Nano Banana / Stage 3.5)
 
 ## 2. Tính Năng Chính
 
-### 2.1 Staged Pipeline (v5.1.0 / v4.4.0)
+### 2.1 Staged Pipeline (v5.1.1 / v4.4.1)
 
 ```text
 STAGE 1   : Content Map + KU List + Glossary Draft + Coverage Draft + FinalN (45p/buổi mặc định)
@@ -31,7 +31,7 @@ STAGE 1.1 : Visual Inventory + Criticality (tùy chọn)
 STAGE 2A  : Skeleton Outline + Coverage Gate (Pending = 0)
 STAGE 2B  : Content Detail + Oral Speaker Notes (80–120 từ)
 STAGE 3/3.5: Slide Generation Prompts (Markdown hoặc EDU_DS_V1_MINI prose)
-STAGE 4A  : Universal JSON theo batch 3–5 slides → lint (--session-minutes 45|90) → json2slides merge/validate/convert (.pptx)
+STAGE 4A  : Universal JSON theo batch 3–5 slides → lint (12 gates, --session-minutes 45|90) → json2slides merge/validate/convert (.pptx)
 STAGE 4B  : Banana-ready JSON (per-slide) → Nano Banana / Google Slides
 ```
 
@@ -70,8 +70,8 @@ Giảm ảo giác visual bằng ràng buộc trong đối tượng `visual`:
 | FR-04 | Xuất Universal JSON Stage 4A và chuyển đổi `.pptx` qua TypeScript CLI `json2slides` | High |
 | FR-05 | Xuất Banana-ready JSON Stage 4B hoặc prompt Stage 3.5 cho Google Slides | High |
 | FR-06 | Hỗ trợ Session Template chuẩn 45 phút (2 slides `check_previous_essay` → `check_previous_mcq`, `10–15` slides, hard cap `18`; tùy chọn buổi ghép 90 phút) | High |
-| FR-07 | Tự động gộp batch (`json2slides merge`) và kiểm chuẩn (`scripts/lint-gem-output.mjs --session-minutes 45\|90`) | High |
-| FR-08 | Bộ kiểm thử Golden Eval Set ([`../evals/README.md`](../evals/README.md)) | Medium |
+| FR-07 | Tự động gộp batch (`json2slides merge`) và kiểm chuẩn **12 quality gates** ([`scripts/lint-gem-output.mjs`](../scripts/lint-gem-output.mjs), `--session-minutes 45\|90`) | High |
+| FR-08 | Bộ kiểm thử Golden Eval Set ([`../evals/README.md`](../evals/README.md)) & đóng gói xác định 2 ZIP v5.1.1 (`lecture-slide-architect-v5.1.1.zip` + `chatgpt-plugin-lecture-slide-architect-v5.1.1.zip`) qua [`../scripts/pack-skill.mjs`](../scripts/pack-skill.mjs) | Medium |
 
 ### 3.2 Non-Functional Requirements
 
@@ -92,4 +92,4 @@ Xem cấu trúc thư mục hiện hành và hướng dẫn Quick Start tại [`.
 
 - **Nguồn dữ liệu**: Chỉ dùng thông tin từ tài liệu nguồn; kiến thức bổ sung phải đánh dấu rõ.
 - **Canonical Runtime**: TypeScript CLI (`src/cli.ts`). Bản Python (`src/*.py`, `pyproject.toml`) ở chế độ maintenance/frozen.
-- **Validation**: Mọi output Stage 3 / Stage 4A cần chạy qua [`../scripts/lint-gem-output.mjs`](../scripts/lint-gem-output.mjs) (`--session-minutes 45|90`, mặc định `45`) và `json2slides validate --strict`.
+- **Validation**: Mọi output Stage 3 / Stage 4A cần chạy qua [`../scripts/lint-gem-output.mjs`](../scripts/lint-gem-output.mjs) (**12 quality gates**, `--session-minutes 45|90`, mặc định `45`) và `json2slides validate --strict`.

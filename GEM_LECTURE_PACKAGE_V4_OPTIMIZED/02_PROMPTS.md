@@ -1,10 +1,10 @@
-# PROMPT TEMPLATES — Lecture Hall EDU v4.4.0
+# PROMPT TEMPLATES — Lecture Hall EDU v4.4.1
 
-> **Summary:** Copy-paste prompts for Stage 1/1.1/2A/2B/3/3.5/4A/4B & fix commands. SSOT: `01_MASTER_SPEC.md` v4.4.0.
+> **Summary:** Copy-paste prompts for Stage 1/1.1/2A/2B/3/3.5/4A/4B & fix commands. SSOT: `01_MASTER_SPEC.md` v4.4.1.
 
-**Version:** 4.4.0 | **Updated:** 2026-12-04 | **Synced with MASTER_SPEC:** ✓
+**Version:** 4.4.1 | **Updated:** 2026-12-05 | **Synced with MASTER_SPEC:** ✓
 
-> **Quick Ref (`01_MASTER_SPEC.md`):** Pipeline A–H (§4) | Coverage Gate (§1.3) | Check-Previous Essay→MCQ 2 slides/buổi 45p (§6) | Session Cap 10–15, hard cap 18 (90p opt-in: 20–30 / 35) (§8) | 25 Canonical Types (§9) | Bullets 4–6 / 0–3 Level 1 & Oral Notes 80–120 từ (§10) | VISUAL LOCK & 11 `visual.kind` (§11) | 16:9 & Safe Margin 30px (§15) | JSON Schema (§16).
+> **Quick Ref (`01_MASTER_SPEC.md`):** Pipeline A–H (§4) | Coverage Gate (§1.3) | Check-Previous Essay→MCQ 2 slides/buổi 45p (§6) | Session Cap 10–15 [Core 6–11], hard cap 18 (90p opt-in: 20–30 / 35) & `BaseSlidesKU = ceil(KU × 1.5)` (§8) | 25 Canonical Types (§9) | Bullets 4–6 Core / 0–6 [0–3 preferred] cho 13 Level 1 types & Oral Notes 80–120 từ (§10) | VISUAL LOCK & 11 `visual.kind` (§11) | 16:9 & Safe Margin 30px (§15) | JSON Schema & 12 cổng kiểm định (§16).
 
 ---
 
@@ -29,7 +29,7 @@ Dựa trên toàn bộ tài liệu nguồn đã cung cấp, XUẤT ĐẦY ĐỦ 
 ☐ PHẦN 1 — KU LIST: KU-01…KU-n (id, title, typeTag, sources: file + mục/trang, importance: Core/Support).
 ☐ PHẦN 1.5 — GLOSSARY DRAFT: 15–40 thuật ngữ cốt lõi (term_vi, term_en, definition_short, sources, firstSlideNumber=null).
 ☐ PHẦN 2 — COVERAGE MATRIX: KU ID | Title | Type | Source | Mapped Slide(s) | Status=Planned.
-☐ SLIDE ALLOCATION (FinalN theo §8.8): KU_count, BaseSlidesKU, overhead (Buổi 1: 3 opening + 1 conclusion; Buổi 2+: 2 Check-Previous [1 Essay → 1 MCQ] + 1 Purpose + 1 Conclusion cho buổi 45p, hoặc 3–4 Check-Previous nếu override 90p; cuối bài: summary+references), CoreSlidesTime & NeedTime (tính trên coreMinutes=30p/buổi 45p §8.5), đối chiếu Session Cap 10–15 slides/buổi 45p (hard cap ≤18; tùy chọn 90p: 20–30, hard cap ≤35), FinalN + lý do.
+☐ SLIDE ALLOCATION (FinalN theo §8.8): KU_count, BaseSlidesKU = ceil(KU × 1.5), overhead (Buổi 1: 3 opening + 1 conclusion; Buổi 2+: 2 Check-Previous [1 Essay → 1 MCQ] + 1 Purpose + 1 Conclusion cho buổi 45p, hoặc 3–4 Check-Previous nếu override 90p; cuối bài: summary+references), CoreSlidesTime & NeedTime (tính trên coreMinutes=30p/buổi 45p §8.5), đối chiếu Session Cap 10–15 slides/buổi 45p [6–11 Core] (hard cap ≤18; tùy chọn 90p: 20–30, hard cap ≤35), FinalN + lý do.
 
 CHƯA XUẤT OUTLINE. CHƯA XUẤT JSON.
 ```
@@ -85,7 +85,7 @@ Dựa trên Skeleton đã chốt, sinh CONTENT DETAIL cho Slide 01…FinalN (áp
 5.  Learning objective (1 câu)
 6.  Covered KUs
 7.  Self-reading hint: true/false (nếu true kèm selfReadingNote; ≥10% slides toàn deck)
-8.  Bullets (On-slide): 4–6 bullets (tối đa 6), 10–16 từ/bullet cho layout 60/40; 0–3 bullets cho Level 1 (title, hook, section, session_divider, check_previous_mcq, quiz, exercise)
+8.  Bullets (On-slide): 4–6 bullets (tối đa 6), 10–16 từ/bullet cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 trên title/hook/section/session_divider/references/appendix) cho 13 LEVEL_1_TYPES (title, hook, outcomes, agenda, session_divider, check_previous_essay, check_previous_mcq, purpose, section, exercise, quiz, references, appendix); mỗi bullet check_previous_mcq tách gọn ≤ 20 từ
 9.  Notes elaboration: 20–35 từ/bullet tương ứng từng bullet trên slide
 10. Guiding questions (≥30% slides): 1–2 câu hỏi gợi mở (rhetorical/prediction/reflection/comparison/application/critical/connection/curiosity/deeper)
 11. Speaker Notes Script: 80–120 từ, văn nói tự nhiên (đoạn văn hoàn chỉnh có câu chuyển ý Transition; nếu self-reading thêm "📚 TỰ HỌC: ...")
@@ -117,8 +117,8 @@ Input: Stage 2B Content Detail. Condition: GeneratePrompts=ON hoặc user yêu c
 Mỗi slide gồm:
 ### SLIDE XX: [Title]
 - METADATA: Slide XX | Type (25 canonical) | Session | Section | Covered KUs | Density | Objective | Pacing
-- CONTENT: Bullets (4–6, max 6, 10–16 từ; 0–3 Level 1) | Notes elaboration (20–35 từ/bullet) | [chỉ ghi các box/terms thực sự có, lược bỏ nếu không áp dụng]
-- VISUAL (LOCK): Mode | Criticality | SourceAnchor | Kind (11 canonical) | Description | RenderDescription | Caption | LayoutIntent (60/40) | MustInclude / MustNotInclude / AllowedSymbols | VisualSpec | AltText (BẮT BUỘC)
+- CONTENT: Bullets (4–6, max 6, 10–16 từ cho Core/Closing Level 2–3; 0–6 [ưu tiên 0–3 mở đầu/phân cách] cho 13 Level 1 types) | Notes elaboration (20–35 từ/bullet) | [chỉ ghi các box/terms thực sự có, lược bỏ nếu không áp dụng]
+- VISUAL (LOCK): Mode | Criticality | SourceAnchor | Kind (11 canonical) | Description | RenderDescription | Caption | LayoutIntent (60/40) | MustInclude / MustNotInclude / AllowedSymbols | VisualSpec (tùy chọn) | AltText (BẮT BUỘC)
 - STYLE (§15): Palette Education/Learning (#2E5266/#6E8898/#9FB1BC/#2C3E50/#FFFFFF, WCAG AA >=4.5:1) | Typography H1 40–46, H2 30–34, Body >=26, Bullets >=22–24, Caption >=18–20 | 16:9 | marginPx: 30 | signatureOverlay.enabled=false | Animation Appear/Fade/None | Style mapping (§15.8)
 - SPEAKER NOTES: [80–120 từ, script văn nói tự nhiên có chuyển ý]
 - SOURCES: [file + mục/đoạn/trang — KHÔNG RỖNG]
@@ -157,9 +157,9 @@ TONE: [Academic, clear, structured, serious — tinh chỉnh nhẹ theo SubjectT
 LAYOUT: [Bố cục đại học sạch: ưu tiên 2 cột Text trái 40–45% và đúng 1 visual chính phải 55–60%; hoặc bố cục tập trung cho Level 1. Dùng callout box gọn cho Định nghĩa/Công thức/Ghi nhớ nếu có. Không icon trang trí, không gradient nặng, không số trang/footer/logo tự tạo.]
 
 CONTENT (On-slide Vietnamese text — keep verbatim):
-- [4–6 bullets, 10–16 từ/bullet cho 60/40; 0–3 bullets cho Level 1; thuần Unicode]
+- [4–6 bullets, 10–16 từ/bullet cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 mở đầu/phân cách) cho 13 Level 1 types; thuần Unicode]
 
-VISUAL (16:9, strict lock — kind: [diagram|table|flowchart|timeline|process|circuit|comparison|image]):
+VISUAL (16:9, strict lock — kind: [diagram|table|flowchart|timeline|process|image|circuit|comparison|tree|list|text]):
 Caption: [1 dòng chú thích tiếng Việt dưới visual]
 WHAT: [Mô tả ngôn ngữ tự nhiên rõ bố cục trái/giữa/phải/trên/dưới, các khối và chiều mũi tên, bám sourceAnchor]
 MUST INCLUDE: [Nhãn tiếng Việt/ký hiệu Unicode bắt buộc]
@@ -186,15 +186,15 @@ RUN STAGE 4A.
 
 Xuất UNIVERSAL JSON theo đúng schema `01_MASTER_SPEC.md` §16.1, bọc trong wrapper `{ "slides": [ ... ] }` theo BATCHING PROTOCOL (3–5 slides/lô; ghép nhiều lô thành deck bằng `json2slides merge`).
 
-⚠️ RÀNG BUỘC CỨNG MỖI SLIDE JSON:
+⚠️ RÀNG BUỘC CỨNG MỖI SLIDE JSON (khớp 12 cổng kiểm định `lint-gem-output.mjs --strict --session-minutes 45|90`):
 - `type`: 1 trong 25 canonical types (§9); `visual.kind`: 1 trong 11 canonical kinds (§11).
-- `bulletsOnSlide`: 4–6 bullets (max 6, 10–16 từ) cho 60/40; 0–3 cho Level 1; lược bỏ field tùy chọn không áp dụng (KHÔNG ghi "N/A").
-- `speakerNotes`: 80–120 từ, script văn nói tự nhiên có chuyển ý; `sources`: không rỗng; `visual.altText`: bắt buộc.
+- `bulletsOnSlide`: 4–6 bullets (max 6, 10–16 từ) cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 mở đầu/phân cách/tham khảo/phụ lục) cho 13 LEVEL_1_TYPES; lược bỏ field tùy chọn không áp dụng (KHÔNG ghi "N/A").
+- `speakerNotes`: 80–120 từ, script văn nói tự nhiên có chuyển ý; `sources`: không rỗng (trừ title/session_divider); `visual.altText`: bắt buộc; `coveredKUs`: bắt buộc trên 9 core content types.
 - Include `style` đầy đủ trong mọi slide: `ratio: "16:9"`, `marginPx: 30`, `maxBullets: 6`, `preferredBullets: "4–6"`, `typographyPt` (H1 40–46, H2 30–34, body >=26, bullets >=22–24, caption >=18–20), `signatureOverlay: { "enabled": false, "position": "bottom-right", "heightPx": 24 }`.
 
 ⚠️ SAU LÔ CUỐI, XUẤT THÊM PHẦN C (§16.2):
 1. COURSE METADATA JSON
-2. QUALITY REPORT CHECKLIST (Time/Session Cap 10–15 slides/buổi 45p [hard cap ≤18], Essay→MCQ 2 slides/buổi 45p [tùy chọn 90p: 3–4 slides, cap 20–30/35], Pending=0, Visual 100% / ≥40%, Bullets ≤6, Notes 80–120 từ, marginPx=30, AltText & Sources không rỗng).
+2. QUALITY REPORT CHECKLIST (Time/Session Cap 10–15 slides/buổi 45p [Core 6–11, hard cap ≤18], Essay→MCQ 2 slides/buổi 45p [tùy chọn 90p: 3–4 slides, cap 20–30/35], Pending=0, Visual 100% / ≥40%, Bullets ≤6, Notes 80–120 từ, marginPx=30, AltText & Sources không rỗng, đủ 12 cổng kiểm định).
 ```
 
 ---
@@ -223,7 +223,7 @@ CHỈ XUẤT 1 SLIDE DUY NHẤT.
 REGENERATE SLIDE X.
 
 GIỮ NGUYÊN: coveredKUs, objective, sources.
-SỬA: rút bulletsOnSlide về 4–6 bullets (max 6 cho 60/40; 0–3 cho Level 1), 10–16 từ/bullet, max 2 dòng, không giảm font <22pt; đẩy diễn giải sang notesElaboration (20–35 từ/bullet); giữ Speaker Notes 80–120 từ văn nói; lược bỏ field tùy chọn không áp dụng (không ghi "N/A").
+SỬA: rút bulletsOnSlide về 4–6 bullets (max 6 cho Core/Closing Level 2–3; 0–6 [ưu tiên 0–3 mở đầu/phân cách/tham khảo/phụ lục] cho 13 Level 1 types), 10–16 từ/bullet (≤ 20 max), max 2 dòng, không giảm font <22pt; đẩy diễn giải sang notesElaboration (20–35 từ/bullet); giữ Speaker Notes 80–120 từ văn nói; lược bỏ field tùy chọn không áp dụng (không ghi "N/A").
 
 Xuất lại Slide X theo đầy đủ 18 fields chuẩn (Stage 2B) hoặc JSON schema (§16.1).
 ```
@@ -242,10 +242,10 @@ Xuất lại JSON Slide X với object `visual` đầy đủ.
 CONSISTENCY CHECK.
 
 Kiểm tra & báo lỗi + đề xuất sửa (không viết lại toàn deck):
-1. Coverage & Sizing: Pending=0; 10–15 slides/buổi 45p (hard cap ≤18; tùy chọn 90p: 20–30, hard cap ≤35); 100% đúng 25 canonical types & 11 visual.kind.
-2. Session Template (từ Buổi 2, chuẩn 45p): 2 slides Check-Previous (1 check_previous_essay TRƯỚC → 1 check_previous_mcq SAU) + 1 purpose + 1 conclusion_guidance (tùy chọn 90p: 3–4 Check-Previous + 1 purpose + 1–3 conclusion_guidance).
-3. Visual & Sources: 100% slide có 1 visual chính; ≥40% diagram/table/flowchart/circuit; đủ mode/altText/renderDescription; sources không rỗng.
-4. Bullets & Notes: 4–6 (max 6) cho 60/40, 0–3 Level 1, 10–16 từ/bullet + 20–35 từ notes; Speaker Notes 80–120 từ văn nói; lược bỏ field tùy chọn (không "N/A").
+1. Coverage & Sizing: Pending=0; BaseSlidesKU=ceil(KU×1.5); 10–15 slides/buổi 45p (hard cap ≤18; tùy chọn 90p: 20–30, hard cap ≤35); 100% đúng 25 canonical types & 11 visual.kind.
+2. Session Template (từ Buổi 2, chuẩn 45p): 2 slides Check-Previous (1 check_previous_essay TRƯỚC → 1 check_previous_mcq SAU) + 1 purpose + 6–11 Core (28–32p) + 1 conclusion_guidance (tùy chọn 90p: 3–4 Check-Previous + 1 purpose + 1–3 conclusion_guidance).
+3. Visual & Sources: 100% slide có 1 visual chính; ≥40% academic visual kinds (diagram/table/flowchart/timeline/process/circuit/comparison/tree); đủ mode/altText/renderDescription; sources không rỗng (trừ title/session_divider).
+4. Bullets & Notes: 4–6 (max 6) cho Core/Closing Level 2–3, 0–6 (ưu tiên 0–3 mở đầu/phân cách/tham khảo/phụ lục) cho 13 Level 1 types, 10–16 từ/bullet (≤ 20 max) + 20–35 từ notes; Speaker Notes 80–120 từ văn nói; lược bỏ field tùy chọn (không "N/A").
 5. Glossary Lock: nhất quán thuật ngữ & đã điền firstSlideNumber.
 6. Design & Pedagogy: 16:9; marginPx=30 uniform 4 cạnh; signatureOverlay.enabled=false mặc định; H1 40–46, H2 30–34, Body ≥26, Bullets ≥22–24, Caption ≥18–20; WCAG AA ≥4.5:1; ≥10% selfReadingHint; ≥30% guidingQuestions.
 ```
@@ -277,17 +277,17 @@ Giữ nguyên format, đủ 18 fields chuẩn (Stage 2B; lược bỏ field tùy
 | Hard Constraints & Sources | `01_MASTER_SPEC.md` §2 |
 | Design Principles (Visual 100% / ≥40%) | `01_MASTER_SPEC.md` §3 |
 | Pipeline A-H | `01_MASTER_SPEC.md` §4 |
-| Session Template & Check-Previous (45p: 2 slides Essay→MCQ) | `01_MASTER_SPEC.md` §5–§6 |
-| Time Budget & Slide Count (45p: 10–15 / 18; 90p opt-in: 20–30 / 35) | `01_MASTER_SPEC.md` §7–§8 |
-| 25 Canonical Slide Types | `01_MASTER_SPEC.md` §9 |
-| Bullets (4–6; 0–3 Level 1) & Oral Notes (80–120 từ) | `01_MASTER_SPEC.md` §10 |
+| Session Template & Check-Previous (45p: 2 slides Essay→MCQ, 6–11 Core) | `01_MASTER_SPEC.md` §5–§6 |
+| Time Budget & Slide Count (`ceil(KU × 1.5)`, 45p: 10–15 / 18; 90p opt-in: 20–30 / 35) | `01_MASTER_SPEC.md` §7–§8 |
+| 25 Canonical Slide Types (13 `LEVEL_1_TYPES` + 12 Core/Closing) | `01_MASTER_SPEC.md` §9 |
+| Bullets (4–6 Core; 0–6 [0–3 preferred] 13 Level 1 types) & Oral Notes (80–120 từ) | `01_MASTER_SPEC.md` §10 |
 | VISUAL LOCK & 11 `visual.kind` | `01_MASTER_SPEC.md` §11 |
 | Glossary Lock, EDER & Guiding Questions | `01_MASTER_SPEC.md` §12–§13 |
 | Fit Check & Design System (16:9, Safe Margin 30px) | `01_MASTER_SPEC.md` §14–§15 |
-| Output Format, JSON Schema & Controls | `01_MASTER_SPEC.md` §16–§18 |
+| Output Format, JSON Schema, 12 cổng kiểm định & Controls | `01_MASTER_SPEC.md` §16–§18 |
 | Stage 3.5 (`EDU_DS_V1_MINI` Prose) | `04_SLIDE_DESIGN_AND_GEM_KB.md` §2 |
 | Banana Mapping (25 → 4 types) | `03_BANANA_MAPPING.md` |
 
 ---
 
-*PROMPT TEMPLATES v4.4.0 | 2026-12-04 | Synced with MASTER_SPEC v4.4.0*
+*PROMPT TEMPLATES v4.4.1 | 2026-12-05 | Synced with MASTER_SPEC v4.4.1*

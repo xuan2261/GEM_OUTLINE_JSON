@@ -1,8 +1,8 @@
-# UNIVERSAL JSON → BANANA-READY JSON (Mapping Guide) v4.4.0
+# UNIVERSAL JSON → BANANA-READY JSON (Mapping Guide) v4.4.1
 
 > **Summary:** Universal JSON (25 canonical types, 11 visual kinds) → Banana JSON (4 types) mapping rules.
 
-**Version:** 4.4.0 | **Updated:** 2026-12-04 | **Synced with MASTER_SPEC:** ✓
+**Version:** 4.4.1 | **Updated:** 2026-12-05 | **Synced with MASTER_SPEC:** ✓
 
 Mục tiêu: chuyển Universal JSON (Stage 4A) sang **Banana-ready JSON** (Stage 4B) cho Nano Banana JSON mode. *(Nếu dán prompt văn liền mạch vào Google Slides AI / Nano Banana prose mode → chạy **Stage 3.5** trong `02_PROMPTS.md`.)*
 
@@ -10,7 +10,7 @@ Mục tiêu: chuyển Universal JSON (Stage 4A) sang **Banana-ready JSON** (Stag
 
 ## A) Đầu vào (Universal JSON — Stage 4A)
 - Core: `slideNumber`, `title`, `type` (25 canonical §9), `session`, `section`, `coveredKUs[]`, `objective`
-- Text: `bulletsOnSlide[]` (4–6 cho 60/40; 0–3 Level 1; 10–16 từ), `notesElaboration[]` (20–35 từ/bullet), `speakerNotes` (80–120 từ văn nói), `sources[]`
+- Text: `bulletsOnSlide[]` (4–6 cho Core/Closing Level 2–3; 0–6 [ưu tiên 0–3 mở đầu/phân cách] cho 13 Level 1 types; 10–16 từ), `notesElaboration[]` (20–35 từ/bullet), `speakerNotes` (80–120 từ văn nói), `sources[]`
 - Visual: `mode`, `criticality`, `sourceAnchor`, `kind` (11 canonical §11), `description`, `renderDescription` *(ưu tiên)*, `altText`, `mustIncludeLabels`, `mustNotInclude`, `allowedSymbols`, `visualSpec` *(documentation only — không xuất ra Banana)*
 
 ---
@@ -71,7 +71,7 @@ Mục tiêu: chuyển Universal JSON (Stage 4A) sang **Banana-ready JSON** (Stag
 *(Tổng: 3 `title` + 14 `content` + 4 `quiz` + 4 `summary` = **25 canonical types**.)*
 
 ### C.1 `mainPoints`
-- Lấy từ `bulletsOnSlide[]` (4–6 bullets cho 60/40; 0–3 cho Level 1; 10–16 từ/bullet); chi tiết đưa vào `speakerNotes`.
+- Lấy từ `bulletsOnSlide[]` (4–6 bullets cho Core/Closing Level 2–3; 0–6 [ưu tiên 0–3 mở đầu/phân cách] cho 13 Level 1 types; 10–16 từ/bullet); chi tiết đưa vào `speakerNotes`.
 
 ### C.2 `visualization.type` (11 Canonical `visual.kind` → 6 Banana types)
 - `diagram`, `circuit`, `tree` → `diagram`
@@ -130,4 +130,4 @@ Mục tiêu: chuyển Universal JSON (Stage 4A) sang **Banana-ready JSON** (Stag
 
 ---
 
-*UNIVERSAL JSON → BANANA-READY JSON v4.4.0 | 2026-12-04 | Synced with MASTER_SPEC v4.4.0*
+*UNIVERSAL JSON → BANANA-READY JSON v4.4.1 | 2026-12-05 | Synced with MASTER_SPEC v4.4.1*

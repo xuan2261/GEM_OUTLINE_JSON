@@ -11,7 +11,7 @@
 - **Ràng buộc cứng mỗi slide:**
   - `type`: đúng 1 trong 25 canonical §9 types (KHÔNG bịa type, KHÔNG thêm hậu tố `_2`, tránh legacy `content`/`action`/`conclusion`).
   - `visual.kind`: đúng 1 trong 11 canonical kinds (`diagram`, `table`, `flowchart`, `timeline`, `process`, `image`, `circuit`, `comparison`, `tree`, `list`, `text`; NEVER `icon`); `visual.altText` bắt buộc không rỗng; `>= 40%` academic visual kinds cho deck `>= 5` slides.
-  - `bulletsOnSlide`: `4–6` bullets (max `6`, `10–16` từ, `<= 20` từ max) cho 60/40; `0–3` cho Level 1 (`title`, `hook`, `section`, `session_divider`, `check_previous_mcq`, `quiz`, `exercise`).
+  - `bulletsOnSlide`: `4–6` bullets (max `6`, `10–16` từ, `<= 20` từ max) cho Core/Closing Level 2–3; `0–6` (ưu tiên `0–3` trên `title`/`hook`/`section`/`session_divider`/`references`/`appendix`) cho 13 `LEVEL_1_TYPES` (`title`, `hook`, `outcomes`, `agenda`, `session_divider`, `check_previous_essay`, `check_previous_mcq`, `purpose`, `section`, `exercise`, `quiz`, `references`, `appendix`).
   - `speakerNotes`: `80–120` từ văn nói tự nhiên có chuyển ý (không rỗng, tối thiểu `>= 60` từ).
   - `sources`: mảng không rỗng cho mọi slide trừ `title` và `session_divider`.
   - `coveredKUs`: bắt buộc không rỗng trên mọi core content slide (`concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`).
@@ -37,7 +37,7 @@ Khớp 100% với machine-readable schema tại `assets/slide-schema.json`. Mỗ
       "objective": "...",
       "selfReadingHint": false,
       "selfReadingNote": "(CHỈ ghi khi selfReadingHint=true; lược bỏ khi false)",
-      "bulletsOnSlide": ["... (10–16 từ; 4–6 cho 60/40; 0–3 cho Level 1)"],
+      "bulletsOnSlide": ["... (10–16 từ; 4–6 cho Core/Closing Level 2–3; 0–6 [ưu tiên 0–3 mở đầu/phân cách] cho 13 Level 1 types)"],
       "notesElaboration": ["... (20–35 từ diễn giải cho bullet 1)"],
       "densityLevel": 2,
       "definitionBox": { "label": "ĐỊNH NGHĨA CHUẨN", "text": "..." },
@@ -177,7 +177,7 @@ Xuất sau lô cuối cùng của **Stage 4A** (hoặc ở cuối **Stage 2B** n
   "glossaryLock": { "enabled": true, "glossaryIncluded": true },
   "framework": { "opening": "Hook+Outcomes", "core": "EDER" },
   "coveragePolicy": { "kuList": true, "coverageMatrix": true, "gatePendingMustBeZeroBeforeJSON": true },
-  "densityPolicy": { "densityLadder": true, "noLargeBlankAreas": true, "visualDominant": true, "maxBullets": 6, "preferredBullets": "4–6", "level1Bullets": "0–3" },
+  "densityPolicy": { "densityLadder": true, "noLargeBlankAreas": true, "visualDominant": true, "maxBullets": 6, "preferredBullets": "4–6", "level1Bullets": "0–6 (0–3 preferred)" },
   "selfReadingPolicy": { "enabled": true, "minRatio": ">=10%", "requiresSpeakerNotes": true },
   "guidingQuestionsPolicy": { "enabled": true, "minRatio": ">=30%", "types": ["rhetorical", "prediction", "reflection", "comparison", "application", "critical", "connection", "curiosity", "deeper"] }
 }
@@ -188,19 +188,19 @@ Xuất sau lô cuối cùng của **Stage 4A** (hoặc ở cuối **Stage 2B** n
 - [ ] Time extraction: có/không? (nêu totalPeriods, periodMinutes=45, periodsPerSession=1, sessionsCount nếu có)
 - [ ] Pacing assumptions present (~3.0 phút/slide mặc định + overrides): OK?
 - [ ] Session slide cap: 10–15 slides/buổi 45 phút (1 tiết, hard cap <= 18/buổi; ghi đè 90p: 20–30, cap <= 35): OK?
-- [ ] Session template: mỗi buổi 45p (từ Buổi 2) có 2 slides Check-Previous (1 Essay TRƯỚC 4–5p → 1 MCQ SAU 2–3p) + 1 purpose (2–3p) + 8–11 Core (28–32p) + 1 conclusion_guidance (4–5p)?
+- [ ] Session template: mỗi buổi 45p (từ Buổi 2) có 2 slides Check-Previous (1 Essay TRƯỚC 4–5p → 1 MCQ SAU 2–3p) + 1 purpose (2–3p) + 6–11 Core (28–32p) + 1 conclusion_guidance (4–5p)?
 - [ ] Canonical types: 100% slide dùng đúng 25 types (§9) và 11 visual.kind?
 - [ ] Session time budget shown per session (tổng 45 phút/buổi): OK?
 - [ ] Slide sizing: UserTarget vs NeedKU vs NeedTime vs FinalN
 - [ ] Coverage Gate: Pending KU = 0?
 - [ ] 1 idea/slide: OK?
 - [ ] Visual coverage: 100% slide có 1 visual chính; >= 40% academic visual kinds (diagram/table/flowchart/timeline/process/circuit/comparison/tree): OK?
-- [ ] Bullets/slide: 4–6 (max 6) cho 60/40; 0–3 cho Level 1; lược bỏ field tùy chọn (không "N/A"): OK?
+- [ ] Bullets/slide: 4–6 (max 6) cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 mở đầu/phân cách/tham khảo/phụ lục) cho 13 Level 1 types; lược bỏ field tùy chọn (không "N/A"): OK?
 - [ ] Bullet Two-tier: on-slide 10–16 từ (<=20 max) + notes 20–35 từ: OK?
 - [ ] Speaker notes: 80–120 từ văn nói tự nhiên có chuyển ý (>=60w min): OK?
 - [ ] Font min: H1 40–46, H2 30–34, Body>=26, Bullets>=22–24, Caption>=18–20: OK?
 - [ ] Accent usage (không làm chữ nhỏ) & WCAG AA (>=4.5:1): OK?
-- [ ] AltText + visualSpec present cho mọi visual: OK?
+- [ ] AltText (BẮT BUỘC) cho mọi visual; visualSpec (tùy chọn/khuyến nghị, documentation-only) khi cần kiểm chứng cấu trúc: OK?
 - [ ] Sources present (không rỗng) cho mọi slide trừ title/session_divider: OK?
 - [ ] Glossary lock consistency: OK?
 - [ ] Safe Zone: uniform margin 30px all sides; signatureOverlay.enabled=false mặc định: OK?
@@ -221,7 +221,7 @@ Xuất UNIVERSAL JSON theo đúng schema §16.1 (assets/slide-schema.json), bọ
 
 RÀNG BUỘC CỨNG MỖI SLIDE JSON:
 - `type`: 1 trong 25 canonical types; `visual.kind`: 1 trong 11 canonical kinds.
-- `bulletsOnSlide`: 4–6 bullets (max 6, 10–16 từ) cho 60/40; 0–3 cho Level 1; lược bỏ field tùy chọn không áp dụng (KHÔNG ghi "N/A").
+- `bulletsOnSlide`: 4–6 bullets (max 6, 10–16 từ) cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 mở đầu/phân cách/tham khảo/phụ lục) cho 13 Level 1 types; lược bỏ field tùy chọn không áp dụng (KHÔNG ghi "N/A").
 - `speakerNotes`: 80–120 từ văn nói tự nhiên có chuyển ý; `sources`: không rỗng (trừ title/session_divider); `visual.altText`: bắt buộc; `coveredKUs`: bắt buộc trên core content slides.
 - Include `style` đầy đủ trong mọi slide: `ratio: "16:9"`, `marginPx: 30`, `maxBullets: 6`, `preferredBullets: "4–6"`, `typographyPt` (H1 40–46, H2 30–34, body >=26, bullets >=22–24, caption >=18–20), `signatureOverlay: { "enabled": false, "position": "bottom-right", "heightPx": 24 }`.
 
@@ -238,9 +238,9 @@ Khi chạy trong môi trường agent có shell và Node 22 (Claude Code, Codex 
 
 1. **Strict Lint & Self-Repair (`<= 3` vòng tới exit `0`):**
    ```bash
-   node scripts/lint-gem-output.mjs batch-01.json --strict --json
+   node scripts/lint-gem-output.mjs batch-01.json --strict --json [--session-minutes 45|90]
    ```
-   Kiểm tra đủ 11 cổng: canonical `type`, canonical `visual.kind`, `>= 40%` academic visual ratio (deck `>= 5` slides), thứ tự `check_previous_essay` → `check_previous_mcq`, `sources` không rỗng, `visual.altText` không rỗng, `marginPx === 30`, số lượng & độ dài bullet (`<= 20` từ), `speakerNotes` (`>= 60` từ, mục tiêu `80–120`), `coveredKUs` trên core content, và tính duy nhất/tuần tự của `slideNumber`.
+   Kiểm tra đủ **12 cổng**: (1) canonical `type`, (2) canonical `visual.kind`, (3) `>= 40%` academic visual ratio (deck `>= 5` slides), (4) thứ tự `check_previous_essay` → `check_previous_mcq`, (5) `sources` không rỗng (trừ `title`/`session_divider`), (6) `visual.altText` không rỗng, (7) `marginPx === 30`, (8) số lượng bullet (`4–6` Core/Closing Level 2–3; `0–6` cho 13 `LEVEL_1_TYPES`, tối đa `<= 10`), (9) độ dài bullet (`<= 20` từ), (10) `speakerNotes` (`>= 60` từ, mục tiêu `80–120`), (11) `coveredKUs` trên 9 core content types, và (12) `session-slide-cap` (`<= 15` mục tiêu, `<= 18` hard cap cho 45 phút mặc định; `<= 30` / `<= 35` với `--session-minutes 90`) — kèm tính duy nhất/tuần tự của `slideNumber`.
 2. **Merge các batch Stage 4A thành 1 deck thống nhất:**
    ```bash
    node dist/cli.js merge batch-01.json batch-02.json batch-03.json -o deck.json --name "Tên Bài Giảng" --strict
@@ -255,4 +255,4 @@ Khi chạy trong môi trường agent có shell và Node 22 (Claude Code, Codex 
    node dist/cli.js convert deck.json --strict -o output.pptx
    ```
    - Tùy chọn hữu ích: `-t <theme>` (xem danh sách qua `node dist/cli.js themes`), `--skip-visuals`, `--cache <dir>`, `-v`, xem thống kê deck qua `node dist/cli.js info deck.json`.
-   - Sau khi merge `deck.json`, chạy lại `node scripts/lint-gem-output.mjs deck.json --strict --json` để xác nhận deck hoàn chỉnh đạt `0 errors, 0 warnings` (bao gồm tỷ lệ visual học thuật `>= 40%` toàn bài và thứ tự Essay→MCQ theo từng buổi).
+   - Sau khi merge `deck.json`, chạy lại `node scripts/lint-gem-output.mjs deck.json --strict --json [--session-minutes 45|90]` để xác nhận deck hoàn chỉnh đạt `0 errors, 0 warnings` (bao gồm tỷ lệ visual học thuật `>= 40%`, thứ tự Essay→MCQ và `session-slide-cap` theo từng buổi).

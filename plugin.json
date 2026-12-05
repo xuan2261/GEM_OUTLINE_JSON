@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "lecture-slide-architect",
-  "version": "5.1.0",
+  "version": "5.1.1",
   "description": "Coverage-first university lecture slide architect (Vietnamese & English, 45-min single-period default): outlines, EDU_DS_V1_MINI Google Slides AI prompts, and Stage 4A JSON for json2slides PPTX.",
   "author": {
     "name": "Xuan2261",
@@ -22,10 +22,10 @@
     "com.openai": {
       "interface": {
         "displayName": "Lecture Slide Architect",
-        "shortDescription": "Soạn slide bài giảng đại học 45 phút (1 tiết) từ giáo trình",
+        "shortDescription": "Soạn slide bài giảng 45 phút",
         "longDescription": "Chuyển giáo trình PDF/DOCX/MD thành dàn ý phủ 100% kiến thức (Coverage-First), buổi chuẩn 45 phút (10–15 slide, kiểm tra bài cũ Essay→MCQ), prompt Google Slides AI (EDU_DS_V1_MINI) hoặc Universal JSON cho json2slides PowerPoint.",
         "developerName": "Xuan2261",
-        "category": "Education",
+        "category": "Education & Research",
         "capabilities": [
           "Read"
         ],

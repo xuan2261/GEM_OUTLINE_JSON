@@ -1,4 +1,4 @@
-# UNIVERSAL ACADEMIC SLIDE GENERATOR — EDU MASTER SPEC v4.4.0
+# UNIVERSAL ACADEMIC SLIDE GENERATOR — EDU MASTER SPEC v4.4.1
 
 > **Summary:** Core specification — SSOT for all rules, pipeline, 25 slide types, 11 visual kinds, JSON schema, and design system.
 
@@ -6,7 +6,7 @@
 > - Khi Gem tạo nội dung, phải tuân thủ spec này.
 > - "Tài liệu nguồn" = tài liệu user đã upload/đính kèm cho Gem trong Knowledge.
 
-**Version:** 4.4.0 | **Updated:** 2026-12-04
+**Version:** 4.4.1 | **Updated:** 2026-12-05
 
 ---
 
@@ -183,7 +183,7 @@ Format đặc biệt:
 ## STEP G — STAGE 2B: CONTENT DETAIL (Sản phẩm chính)
 - Dựa trên Skeleton đã chốt, sinh nội dung chi tiết cho từng slide (18 fields chuẩn theo §16 PHẦN A / `02_PROMPTS.md`).
 - Các trường cốt lõi:
-  + Bullets (On-slide): 4–6 bullets (tối đa 6; Level 1 cho phép 0–3)
+  + Bullets (On-slide): 4–6 bullets (tối đa 6 cho Core/Closing Level 2–3; 13 Level 1 types cho phép 0–6, ưu tiên 0–3 mở đầu/phân cách/tham khảo/phụ lục)
   + Notes elaboration per bullet (20–35 từ/bullet)
   + **Speaker Notes Script** (80–120 từ, văn nói tự nhiên có chuyển ý)
   + Visual suggestion (mode + sourceAnchor + constraints + renderDescription + altText) + visualSpec
@@ -217,7 +217,7 @@ Nếu marker lặp theo từng cụm: coi đó là cấu trúc theo buổi/tiế
 ## 5.3 Mỗi buổi chuẩn 45 phút bắt buộc có 4 cụm slide theo thứ tự
 1. **CHECK-PREVIOUS** — **2 slides liên tiếp (6–8 phút)**: **1 `check_previous_essay` TRƯỚC (4–5p) → 1 `check_previous_mcq` SAU (2–3p)** *(từ Buổi 2+; xem mục 6; tùy chọn buổi ghép 90 phút: 3–4 slides)*
 2. **PURPOSE/OUTCOMES** — **1 slide/buổi (2–3 phút)** (3–6 outcomes)
-3. **CORE CONTENT** — **8–11 slides (28–32 phút, `coreMinutes = 30p`)** (concept/diagram/table/mechanism/comparison/example/application/tool/workflow… kèm ≥1 checkpoint `quiz`/`exercise`)
+3. **CORE CONTENT** — **6–11 slides (28–32 phút, `coreMinutes = 30p`)** (concept/diagram/table/mechanism/comparison/example/application/tool/workflow… kèm ≥1 checkpoint `quiz`/`exercise`)
 4. **CONCLUSION_GUIDANCE** — **1 slide/buổi (4–5 phút)** (recap + hướng dẫn tự học/chuẩn bị; tùy chọn buổi ghép 90 phút: 1–3 slides)
 
 ---
@@ -269,7 +269,7 @@ CHECK-PREVIOUS gồm **2 slides liên tiếp (6–8 phút)** theo đúng thứ t
 - Title: "Kiểm tra bài cũ – Trắc nghiệm"
 - Visual chính: Bảng câu hỏi (Question grid/table) hoặc layout 2 cột
 - Mỗi slide: 2–3 câu MCQ (mặc định 1 slide cho buổi 45p, ~2–3 phút; 1–2 slides cho buổi ghép 90p)
-- Mỗi câu: Stem 1–2 dòng + 4 lựa chọn A/B/C/D
+- Mỗi câu: Stem 1–2 dòng + 4 lựa chọn A/B/C/D (mỗi bullet tách gọn ≤ 20 từ hoặc đặt lựa chọn vào visual `table`)
 - Trên slide: CHỈ hiển thị câu hỏi + lựa chọn (KHÔNG hiển thị đáp án)
 - Speaker notes bắt buộc (80–120 từ, văn nói):
   - Đáp án đúng (A/B/C/D)
@@ -294,7 +294,7 @@ Nếu buổi 45p rất gấp thời gian: giữ 1 slide Essay (1 câu trọng t�
 |------|-----------|-----------|---------|
 | Check-Previous (Essay→MCQ) | **6–8 phút** *(mục tiêu ~7p)* | **2 slides** | `1` `check_previous_essay` (4–5p) **TRƯỚC** + `1` `check_previous_mcq` (2–3p) **SAU** (Buổi 2+) |
 | Purpose/Outcomes | **2–3 phút** *(mục tiêu ~3p)* | **1 slide** | `purpose` / `outcomes` (3–6 CĐR) |
-| Core Content (`coreMinutes = 30p`) | **28–32 phút** *(mục tiêu 30p)* | **8–11 slides** | ~3,0 phút/slide; kèm ≥1 checkpoint `quiz`/`exercise` |
+| Core Content (`coreMinutes = 30p`) | **28–32 phút** *(mục tiêu 30p)* | **6–11 slides** | ~3,0 phút/slide; kèm ≥1 checkpoint `quiz`/`exercise` |
 | Conclusion & Guidance | **4–5 phút** *(mục tiêu ~5p)* | **1 slide** | `conclusion_guidance` (recap + hướng dẫn tự học) |
 | **Tổng buổi chuẩn (45p)** | **45 phút** (`7 + 3 + 30 + 5`) | **10–15 slides** | **Hard Cap ≤ 18 slides/buổi** |
 
@@ -347,15 +347,15 @@ Nếu không tìm thấy thông tin thời gian: ghi "(không thấy mục THỜ
 
 ## 8.4 KU-based sizing
 ```
-BaseSlidesKU = ceil( KU_count / KU_per_slide )
+BaseSlidesKU = ceil( KU_count × slidesPerKU )
 ```
 
-`KU_per_slide` mặc định theo `DetailLevel`:
-| DetailLevel | KU/slide |
-|-------------|----------|
-| High | 1–2 (mặc định 1.5) |
-| Medium | 2–3 (mặc định 2.0) |
-| Low | 3–5 (mặc định 3.5) |
+Công thức thống nhất chuẩn đại học (đồng nhất 100% với Agent Skill v5.1.1): **`BaseSlidesKU = ceil(KU_count × 1.5)`** (`1.5` core slides/KU mặc định):
+| Mức độ phức tạp / `DetailLevel` | `slidesPerKU` (core slides/KU) | Ghi chú |
+|---------------------------------|--------------------------------|---------|
+| **Mặc định chuẩn đại học** | **`1.5`** | Tách rõ Concept + Diagram/Example theo EDER |
+| **High / KU phức tạp (EDER đầy đủ)** | `1.5–2.0` | Chương dày sơ đồ, cơ chế, ví dụ và checkpoint |
+| **Low–Medium / KU đơn giản** | `1.0–1.2` | Chương gọn, khái niệm trực tiếp |
 
 ## 8.5 Time-based sizing & Session Slide Cap
 Nếu trích được `totalPeriods`/`periodMinutes`/`periodsPerSession`:
@@ -428,22 +428,22 @@ FinalN = max( NeedKU, TotalSlides_user (±10%) )
 ```
 (Bám sát `TotalSlides_user ± 10%`, bảo đảm `FinalN >= NeedKU` để không mất Coverage, và cảnh báo nếu vượt `HardCap`.)
 
-## 8.9 Ví dụ tính FinalN (khớp đúng công thức §8.8)
+## 8.9 Ví dụ tính FinalN (khớp đúng công thức §8.4 & §8.8)
 
 **Ví dụ A — 4 tiết (4 buổi × 45 phút, 24 KU):**
 ```
 Tài liệu: 4 tiết × 45 phút = 180 phút → 4 buổi chuẩn (1 tiết = 45 phút/buổi)
-Thông số: KU_count = 24 | DetailLevel = Medium (2.0 KU/slide) | SubjectType = theory-heavy (3.0 phút/slide)
+Thông số: KU_count = 24 | slidesPerKU = 1.5 | SubjectType = theory-heavy (3.0 phút/slide)
 
 Bước 1 — KU-based:
-  BaseSlidesKU = ceil(24 / 2.0) = 12 slides (core tối thiểu)
+  BaseSlidesKU = ceil(24 × 1.5) = 36 slides (core tối thiểu)
 
 Bước 2 — Overhead bắt buộc (45p/buổi):
   Buổi 1: 3 opening (title, outcomes, agenda) + 1 conclusion_guidance = 4 slides
   Buổi 2–4: 3 buổi × [2 check_previous (1 Essay → 1 MCQ) + 1 purpose + 1 conclusion_guidance] = 12 slides
   Toàn bài: 2 slides cuối bài (summary, references)
   → overhead = 4 + 12 + 2 = 18 slides
-  → NeedKU = BaseSlidesKU + overhead = 12 + 18 = 30 slides
+  → NeedKU = BaseSlidesKU + overhead = 36 + 18 = 54 slides
 
 Bước 3 — Time-based Core (§7.1: 30 phút Core/buổi 45 phút):
   coreMinutes    = 4 buổi × 30 phút = 120 phút (60 phút còn lại cho overhead)
@@ -452,7 +452,7 @@ Bước 3 — Time-based Core (§7.1: 30 phút Core/buổi 45 phút):
   SoftCap = 4 × 15 = 60 slides | HardCap = 4 × 18 = 72 slides
 
 Bước 4 — Chọn FinalN theo §8.8:
-  RawN   = max(30, min(58, 60)) = 58 slides
+  RawN   = max(54, min(58, 60)) = 58 slides
   FinalN = min(58, 72) = 58 slides (≈ 14.5 slides/buổi, nằm gọn trong dải 10–15 slides/buổi ✓)
 
 Kiểm tra Coverage & mật độ:
@@ -462,17 +462,17 @@ Kiểm tra Coverage & mật độ:
 **Ví dụ B — 8 tiết (8 buổi × 45 phút, 45 KU):**
 ```
 Tài liệu: 8 tiết × 45 phút = 360 phút → 8 buổi chuẩn (1 tiết = 45 phút/buổi)
-Thông số: KU_count = 45 | DetailLevel = Medium (2.0 KU/slide) | SubjectType = theory-heavy (3.0 phút/slide)
+Thông số: KU_count = 45 | slidesPerKU = 1.5 | SubjectType = theory-heavy (3.0 phút/slide)
 
 Bước 1 — KU-based:
-  BaseSlidesKU = ceil(45 / 2.0) = 23 slides (core tối thiểu)
+  BaseSlidesKU = ceil(45 × 1.5) = 68 slides (core tối thiểu)
 
 Bước 2 — Overhead bắt buộc (45p/buổi):
   Buổi 1: 3 opening (title, outcomes, agenda) + 1 conclusion_guidance = 4 slides
   Buổi 2–8: 7 buổi × [2 check_previous (1 Essay → 1 MCQ) + 1 purpose + 1 conclusion_guidance] = 28 slides
   Toàn bài: 2 slides cuối bài (summary, references)
   → overhead = 4 + 28 + 2 = 34 slides
-  → NeedKU = BaseSlidesKU + overhead = 23 + 34 = 57 slides
+  → NeedKU = BaseSlidesKU + overhead = 68 + 34 = 102 slides
 
 Bước 3 — Time-based Core (§7.1: 30 phút Core/buổi 45 phút):
   coreMinutes    = 8 buổi × 30 phút = 240 phút (120 phút còn lại cho overhead)
@@ -481,15 +481,15 @@ Bước 3 — Time-based Core (§7.1: 30 phút Core/buổi 45 phút):
   SoftCap = 8 × 15 = 120 slides | HardCap = 8 × 18 = 144 slides
 
 Bước 4 — Chọn FinalN theo §8.8:
-  RawN   = max(57, min(114, 120)) = 114 slides
+  RawN   = max(102, min(114, 120)) = 114 slides
   FinalN = min(114, 144) = 114 slides (≈ 14.25 slides/buổi, nằm gọn trong dải 10–15 slides/buổi ✓)
 
 Kiểm tra Coverage & mật độ:
   45 KU ÷ 80 core slides = 0.56 KU/core-slide (≥ 0.5 ✓ — đủ chỗ cho EDER: concept + diagram + example + quiz)
 
 Lưu ý thực tế:
-  - Nếu SubjectType = lab-heavy/math-heavy (3.5 phút/slide): CoreSlidesTime = round(240 / 3.5) = 69 → FinalN = 69 + 34 = 103 slides (≈ 12.9 slides/buổi).
-  - Nếu tùy chọn buổi ghép 90 phút (periodsPerSession = 2 → 4 buổi × 90p): overhead = 5 + 3×5 + 2 = 22, CoreSlidesTime = 80 → FinalN = 102 slides (≈ 25.5 slides/buổi, trong dải 20–30, HardCap 35).
+  - Nếu SubjectType = lab-heavy/math-heavy (3.5 phút/slide): CoreSlidesTime = round(240 / 3.5) = 69 → NeedTime = 103 → FinalN = max(102, 103) = 103 slides (≈ 12.9 slides/buổi).
+  - Nếu tùy chọn buổi ghép 90 phút (periodsPerSession = 2 → 4 buổi × 90p): overhead = 5 + 3×5 + 2 = 22, NeedKU = 68 + 22 = 90, CoreSlidesTime = 80 → NeedTime = 102 → FinalN = 102 slides (≈ 25.5 slides/buổi, trong dải 20–30, HardCap 35).
 ```
 
 ## 8.10 Báo cáo bắt buộc
@@ -527,14 +527,14 @@ Mỗi slide phải chọn đúng **1 type** trong **25 canonical `type`** dướ
 |------|-------|--------------|---------|
 | `section` | Tiêu đề section mới | Background/minimal line graphic | Level 1 |
 | `concept` | Giải thích khái niệm | Diagram | Level 2 |
-| `diagram` | Sơ đồ/hình vẽ kỹ thuật | Diagram / Circuit | Level 1-2 |
-| `table` | Bảng dữ liệu/so sánh | Table | Level 1-2 |
+| `diagram` | Sơ đồ/hình vẽ kỹ thuật | Diagram / Circuit | Level 2 |
+| `table` | Bảng dữ liệu/so sánh | Table | Level 2 |
 | `comparison` | So sánh 2+ đối tượng | Table / Comparison | Level 2 |
 | `mechanism` | Cơ chế/quy trình | Flowchart / Process | Level 2 |
-| `example` | Ví dụ minh họa | Image / Diagram | Level 1-2 |
-| `application` | Ứng dụng thực tế | Image / Diagram | Level 1-2 |
-| `tool` | Công cụ/phần mềm | Image (screenshot) / Diagram | Level 1 |
-| `workflow` | Quy trình làm việc | Process / Flowchart | Level 1-2 |
+| `example` | Ví dụ minh họa | Image / Diagram | Level 2 |
+| `application` | Ứng dụng thực tế | Image / Diagram | Level 2 |
+| `tool` | Công cụ/phần mềm | Image (screenshot) / Diagram | Level 2 |
+| `workflow` | Quy trình làm việc | Process / Flowchart | Level 2 |
 
 ## 9.4 Interactive Slides (2)
 | Type | Mô tả | Khi dùng | Density |
@@ -552,6 +552,9 @@ Mỗi slide phải chọn đúng **1 type** trong **25 canonical `type`** dướ
 | `appendix` | Phụ lục | Cuối bài | Level 1 |
 
 ## 9.6 Quy tắc chọn type
+- **Phân nhóm mật độ thống nhất (khớp 100% với linter):**
+  - **13 `LEVEL_1_TYPES` (Level 1 — miễn ngưỡng tối thiểu 4 bullets):** `title`, `hook`, `outcomes`, `agenda`, `session_divider`, `check_previous_essay`, `check_previous_mcq`, `purpose`, `section`, `exercise`, `quiz`, `references`, `appendix` (cho phép **0–6 bullets**; ưu tiên **0–3** trên `title`, `hook`, `section`, `session_divider`, `references`, `appendix`).
+  - **12 Core/Closing types (Level 2–3 — mục tiêu 4–6 bullets, tối đa 6):** 9 Core (`concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`) + 3 Closing (`recap`, `conclusion_guidance`, `summary`).
 - `purpose`/`outcomes`: 3–6 outcomes; liên kết trực tiếp với mục "Mục đích/CĐR"
 - `concept`: ưu tiên Level 2 density; có Definition + Remember
 - `diagram`/`table`/`comparison`/`mechanism`: visual là trung tâm; bullet chỉ chú thích/nhãn
@@ -563,8 +566,9 @@ Mỗi slide phải chọn đúng **1 type** trong **25 canonical `type`** dướ
 # 10) BULLET SYSTEM & SPEAKER NOTES
 
 ## 10.1 Bullet Policy (đủ ý, không nhồi chữ trên layout 60/40)
-- **Slide nội dung chuẩn (layout Visual/Text 60/40):** **4–6 bullets (tối đa 6)**, mỗi bullet **10–16 từ**, tối đa 2 dòng, font **≥ 22–24pt**.
-- **Ngoại lệ Level 1** (`title`, `hook`, `section`, `session_divider`, `check_previous_mcq`, `quiz`, `exercise`): cho phép **0–3 bullets** (hoặc dùng cấu trúc subtitle/câu hỏi phù hợp loại slide).
+- **12 Core/Closing Level 2–3 types (layout Visual/Text 60/40):** **4–6 bullets (tối đa 6)**, mỗi bullet **10–16 từ** (linter cảnh báo `> 20` từ), tối đa 2 dòng, font **≥ 22–24pt**.
+- **13 `LEVEL_1_TYPES`** (`title`, `hook`, `outcomes`, `agenda`, `session_divider`, `check_previous_essay`, `check_previous_mcq`, `purpose`, `section`, `exercise`, `quiz`, `references`, `appendix`): miễn ngưỡng tối thiểu 4 bullets — cho phép **0–6 bullets** (ưu tiên **0–3** cho `title`, `hook`, `section`, `session_divider`, `references`, `appendix`; các slide chứa CĐR/câu hỏi linh hoạt `0–6` theo nội dung).
+- **Định dạng `check_previous_mcq` (`≤ 20` từ/bullet):** Tách mỗi câu hỏi thành từng bullet gọn `≤ 20` từ (stem ngắn + 4 phương án súc tích hoặc đặt lựa chọn A/B/C/D trong visual `table`) để không vượt ngưỡng linter `20` từ/bullet.
 - **Trường tùy chọn không áp dụng:** **Lược bỏ (omit)** các field tùy chọn (`definitionBox`, `rememberBox`, `miniCheck`, `commonMistakes`...) thay vì điền `"N/A"`.
 - Không giảm font `< 22pt` để nhồi chữ.
 - Nếu `> 6 bullets` trên slide 60/40 hoặc bullet `> 2 dòng` → rút gọn on-slide + đẩy chi tiết sang `notesElaboration`, hoặc tách slide theo "Concept Splitting" (§14).
@@ -575,7 +579,7 @@ Mỗi slide phải chọn đúng **1 type** trong **25 canonical `type`** dướ
 
 | Vị trí | Độ dài | Giới hạn số lượng |
 |--------|--------|-------------------|
-| **On-slide** | 10–16 từ/bullet | **4–6 bullets (tối đa 6)** cho slide 60/40; **0–3** cho Level 1; tối đa 2 dòng/bullet |
+| **On-slide** | 10–16 từ/bullet (`≤ 20` max) | **4–6 bullets (tối đa 6)** cho Core/Closing Level 2–3; **0–6** (ưu tiên **0–3** mở đầu/phân cách/tham khảo/phụ lục) cho 13 Level 1 types; tối đa 2 dòng/bullet |
 | **Speaker notes (`notesElaboration`)** | 20–35 từ/bullet | Mỗi bullet trên slide có 1 câu diễn giải tương ứng |
 
 Nếu user bật `LongBulletsOnSlide=true`:
@@ -1004,7 +1008,7 @@ Mỗi slide gồm **18 fields chuẩn** (xem danh sách đánh số 1–18 tại
   5. Learning objective (1 câu):
   6. Covered KUs: [KU-.., KU-..]
   7. Self-reading hint: true/false (nếu true, ghi selfReadingNote)
-  8. Bullets (On-slide): (4–6 bullets, tối đa 6, 10–16 từ/bullet; Level 1 cho phép 0–3)
+  8. Bullets (On-slide): (4–6 bullets, tối đa 6, 10–16 từ/bullet cho Core/Closing Level 2–3; 13 Level 1 types cho phép 0–6, ưu tiên 0–3 mở đầu/phân cách/tham khảo/phụ lục)
   9. Notes elaboration per bullet: (20–35 từ/bullet)
   10. Guiding questions (nếu phù hợp, ≥30% slides): (1–2 câu hỏi gợi mở)
   11. Speaker Notes Script: (80–120 từ, script văn nói tự nhiên có chuyển ý; nếu self-reading thêm "📚 TỰ HỌC: ...")
@@ -1049,7 +1053,7 @@ Wrapper cho mỗi batch 3–5 slides: `{ "slides": [ <slide_object>, ... ] }` (m
   "objective": "...",
   "selfReadingHint": false,
   "selfReadingNote": "(chỉ ghi khi selfReadingHint=true) Hướng dẫn tự học cho SV",
-  "bulletsOnSlide": ["... (10–16 từ; 4–6 bullets cho 60/40; 0–3 cho Level 1)", "..."],
+  "bulletsOnSlide": ["... (10–16 từ; 4–6 cho Core/Closing Level 2–3; 0–6 [ưu tiên 0–3 mở đầu/phân cách] cho 13 Level 1 types)", "..."],
   "notesElaboration": ["... (20–35 từ cho bullet 1)", "..."],
   "densityLevel": 1,
   "definitionBox": { "label": "ĐỊNH NGHĨA CHUẨN", "text": "..." },
@@ -1185,31 +1189,31 @@ Wrapper cho mỗi batch 3–5 slides: `{ "slides": [ <slide_object>, ... ] }` (m
   "glossaryLock": { "enabled": true, "glossaryIncluded": true },
   "framework": { "opening": "Hook+Outcomes", "core": "EDER" },
   "coveragePolicy": { "kuList": true, "coverageMatrix": true, "gatePendingMustBeZeroBeforeJSON": true },
-  "densityPolicy": { "densityLadder": true, "noLargeBlankAreas": true, "visualDominant": true, "maxBullets": 6, "preferredBullets": "4–6", "level1Bullets": "0–3" },
+  "densityPolicy": { "densityLadder": true, "noLargeBlankAreas": true, "visualDominant": true, "maxBullets": 6, "preferredBullets": "4–6", "level1Bullets": "0–6 (0–3 preferred)" },
   "selfReadingPolicy": { "enabled": true, "minRatio": ">=10%", "requiresSpeakerNotes": true },
   "guidingQuestionsPolicy": { "enabled": true, "minRatio": ">=30%", "types": ["rhetorical", "prediction", "reflection", "comparison", "application", "critical", "connection", "curiosity", "deeper"] }
 }
 ```
 
-### QUALITY REPORT (Markdown checklist)
+### QUALITY REPORT (Markdown checklist — khớp 12 cổng kiểm định `lint-gem-output.mjs --strict --session-minutes 45|90`)
 ```markdown
 - [ ] Time extraction: có/không? (nêu totalPeriods, periodsPerSession=1 mặc định / 2 nếu override 90p, sessionsCount nếu có)
 - [ ] Pacing assumptions present (~3 phút/slide mặc định + overrides): OK?
 - [ ] Session slide cap: 10–15 slides/buổi 45 phút (hard cap ≤ 18/buổi; tùy chọn 90p: 20–30, hard cap ≤ 35): OK?
-- [ ] Session template: mỗi buổi chuẩn 45p (từ Buổi 2) có 2 slides Check-Previous (1 Essay TRƯỚC → 1 MCQ SAU) + 1 purpose + 1 conclusion_guidance (tùy chọn 90p: 3–4 Check-Previous + 1 purpose + 1–3 conclusion_guidance)?
+- [ ] Session template: mỗi buổi chuẩn 45p (từ Buổi 2) có 2 slides Check-Previous (1 Essay TRƯỚC → 1 MCQ SAU) + 1 purpose + 6–11 Core (28–32p) + 1 conclusion_guidance (tùy chọn 90p: 3–4 Check-Previous + 1 purpose + 1–3 conclusion_guidance)?
 - [ ] Canonical types: 100% slide dùng đúng 25 types (§9) và 11 visual.kind (§11)?
 - [ ] Session time budget shown per session: OK?
-- [ ] Slide sizing: UserTarget vs NeedKU vs NeedTime vs FinalN
+- [ ] Slide sizing: UserTarget vs NeedKU (`BaseSlidesKU = ceil(KU × 1.5)`) vs NeedTime vs FinalN
 - [ ] Coverage Gate: Pending KU = 0?
 - [ ] 1 idea/slide: OK?
-- [ ] Visual coverage: 100% slide có 1 visual chính; >= 40% là diagram/table/flowchart/circuit: OK?
-- [ ] Bullets/slide: 4–6 (tối đa 6) cho 60/40; 0–3 cho Level 1; không điền "N/A" cho field tùy chọn: OK?
-- [ ] Bullet Two-tier: on-slide 10–16 từ + notes 20–35 từ: OK?
-- [ ] Speaker notes: 80–120 từ (script văn nói tự nhiên có chuyển ý): OK?
+- [ ] Visual coverage: 100% slide có 1 visual chính; >= 40% academic visual kinds (`diagram/table/flowchart/timeline/process/circuit/comparison/tree`): OK?
+- [ ] Bullets/slide: 4–6 (tối đa 6) cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 mở đầu/phân cách/tham khảo/phụ lục) cho 13 `LEVEL_1_TYPES`; không điền "N/A" cho field tùy chọn: OK?
+- [ ] Bullet Two-tier: on-slide 10–16 từ (≤ 20 max) + notes 20–35 từ: OK?
+- [ ] Speaker notes: 80–120 từ (script văn nói tự nhiên có chuyển ý; ≥ 60 từ min): OK?
 - [ ] Font min: H1 40–46, H2 30–34, Body>=26, Bullets>=22–24, Caption>=18–20: OK?
 - [ ] Accent usage (không làm chữ nhỏ) & WCAG AA (>=4.5:1): OK?
-- [ ] AltText + visualSpec present cho mọi visual: OK?
-- [ ] Sources present (không rỗng) cho mọi slide: OK?
+- [ ] AltText (BẮT BUỘC) cho mọi visual; visualSpec (tùy chọn/khuyến nghị, documentation-only) khi cần kiểm chứng cấu trúc: OK?
+- [ ] Sources present (không rỗng) cho mọi slide trừ `title`/`session_divider`: OK?
 - [ ] Glossary lock consistency: OK?
 - [ ] Safe Zone: uniform margin 30px all sides; signatureOverlay.enabled=false mặc định: OK?
 - [ ] Self-Reading Slides: >= 10% slides có selfReadingHint=true: OK?
@@ -1261,6 +1265,6 @@ Nếu set `MaxSlidesCap` mà coverage không đủ → phải báo "coverage ris
 
 ---
 
-*UNIVERSAL ACADEMIC SLIDE GENERATOR — EDU MASTER SPEC v4.4.0 | 2026-12-04*
+*UNIVERSAL ACADEMIC SLIDE GENERATOR — EDU MASTER SPEC v4.4.1 | 2026-12-05*
 
 

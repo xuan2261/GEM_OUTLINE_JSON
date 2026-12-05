@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 // @ts-expect-error ESM script module without companion .d.ts
@@ -9,6 +9,7 @@ import {
   validateSkillDir,
   validateManifests,
   packSkillZip,
+  packChatGptPluginZip,
   runPack,
   parseFrontmatter,
 } from '../../scripts/pack-skill.mjs';
@@ -130,16 +131,23 @@ afterEach(async () => {
 });
 
 describe('validateManifests', () => {
-  it('passes against the real repository v5.1.0 manifests', () => {
+  it('passes against the real repository v5.1.1 manifests', () => {
     const result = validateManifests(REPO_ROOT);
     expect(result.errors).toEqual([]);
     expect(result.valid).toBe(true);
-    expect(result.version).toBe('5.1.0');
+    expect(result.version).toBe('5.1.1');
     expect(result.manifests.plugin?.name).toBe('lecture-slide-architect');
-    expect(result.manifests.plugin?.version).toBe('5.1.0');
-    expect(result.manifests.claudePlugin?.version).toBe('5.1.0');
+    expect(result.manifests.plugin?.version).toBe('5.1.1');
+    expect(result.manifests.plugin?.extensions?.['com.openai']?.interface?.category).toBe(
+      'Education & Research'
+    );
+    expect(
+      result.manifests.plugin?.extensions?.['com.openai']?.interface?.shortDescription?.length
+    ).toBeLessThanOrEqual(30);
+    expect(result.manifests.claudePlugin?.version).toBe('5.1.1');
     expect(result.manifests.claudePlugin?.skills).toContain('./skills/');
     expect(result.manifests.marketplace?.plugins?.[0]?.source?.path).toBe('./');
+    expect(result.manifests.marketplace?.plugins?.[0]?.category).toBe('Education & Research');
   });
 
   it('fails if .claude-plugin/plugin.json version mismatches plugin.json', async () => {
@@ -199,6 +207,68 @@ describe('validateManifests', () => {
     expect(result.valid).toBe(false);
     expect(result.errors.some((e: string) => e.includes('./skills/'))).toBe(true);
   });
+
+  it('rejects non-official OpenAI category ("Education") in plugin.json and marketplace.json', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    const pluginPath = join(tempRepo, 'plugin.json');
+    const pluginJson = JSON.parse(await readFile(pluginPath, 'utf-8'));
+    pluginJson.extensions['com.openai'].interface.category = 'Education';
+    await writeFile(pluginPath, JSON.stringify(pluginJson, null, 2), 'utf-8');
+
+    const pluginResult = validateManifests(tempRepo);
+    expect(pluginResult.valid).toBe(false);
+    expect(
+      pluginResult.errors.some(
+        (e: string) => e.includes('category') && e.includes('Education')
+      )
+    ).toBe(true);
+
+    // Fix plugin.json and test bare "Education" in marketplace.json
+    pluginJson.extensions['com.openai'].interface.category = 'Education & Research';
+    await writeFile(pluginPath, JSON.stringify(pluginJson, null, 2), 'utf-8');
+
+    const mpPath = join(tempRepo, '.agents', 'plugins', 'marketplace.json');
+    const mpJson = JSON.parse(await readFile(mpPath, 'utf-8'));
+    mpJson.plugins[0].category = 'Education';
+    await writeFile(mpPath, JSON.stringify(mpJson, null, 2), 'utf-8');
+
+    const mpResult = validateManifests(tempRepo);
+    expect(mpResult.valid).toBe(false);
+    expect(
+      mpResult.errors.some(
+        (e: string) => e.includes('marketplace.json') && e.includes('category')
+      )
+    ).toBe(true);
+  });
+
+  it('rejects OpenAI shortDescription > 30 chars and displayName > 30 chars', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    const pluginPath = join(tempRepo, 'plugin.json');
+    const pluginJson = JSON.parse(await readFile(pluginPath, 'utf-8'));
+    pluginJson.extensions['com.openai'].interface.shortDescription = 'A'.repeat(31);
+    pluginJson.extensions['com.openai'].interface.displayName = 'B'.repeat(31);
+    await writeFile(pluginPath, JSON.stringify(pluginJson, null, 2), 'utf-8');
+
+    const result = validateManifests(tempRepo);
+    expect(result.valid).toBe(false);
+    expect(
+      result.errors.some((e: string) => e.includes('shortDescription') && e.includes('30'))
+    ).toBe(true);
+    expect(
+      result.errors.some((e: string) => e.includes('displayName') && e.includes('30'))
+    ).toBe(true);
+  });
+
+  it('rejects symlinked composerIcon in validateManifests', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    const iconPath = join(tempRepo, 'assets', 'icon.png');
+    await rm(iconPath, { force: true });
+    await symlink('/etc/hostname', iconPath);
+
+    const result = validateManifests(tempRepo);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e: string) => e.includes('symlink'))).toBe(true);
+  });
 });
 
 describe('validateSkillDir', () => {
@@ -222,7 +292,7 @@ describe('validateSkillDir', () => {
       '  Coverage-first university lecture slide architect',
       '  supporting Vietnamese and English workflows.',
       'metadata:',
-      '  version: "5.1.0"',
+      '  version: "5.1.1"',
       '  name: nested-should-not-overwrite-top-level',
       '---',
       '',
@@ -465,5 +535,65 @@ describe('packSkillZip and runPack', () => {
     expect(inspectedPlugin.entries).toContain('assets/icon.png');
     expect(inspectedPlugin.entries).toContain('assets/logo.png');
     expect(inspectedPlugin.entries).toContain('skills/lecture-slide-architect/SKILL.md');
+  });
+
+  it('packChatGptPluginZip rejects Zip-Slip traversal (POSIX, Windows backslashes, and absolute paths)', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    const { skillDir } = await createSkillFixture();
+    const pluginPath = join(tempRepo, 'plugin.json');
+    const outZip = join(tempRepo, 'dist', 'releases', 'evil.zip');
+
+    for (const maliciousPath of [
+      'assets/../../../etc/hostname',
+      'assets\\..\\..\\..\\etc\\hostname',
+      '/etc/hostname',
+    ]) {
+      const pluginJson = JSON.parse(await readFile(pluginPath, 'utf-8'));
+      pluginJson.extensions['com.openai'].interface.composerIcon = maliciousPath;
+      await writeFile(pluginPath, JSON.stringify(pluginJson, null, 2), 'utf-8');
+
+      expect(() => packChatGptPluginZip(tempRepo, skillDir, outZip)).toThrow(
+        /path traversal|absolute path/i
+      );
+      expect(existsSync(outZip)).toBe(false);
+    }
+  });
+
+  it('packChatGptPluginZip rejects symlinked icon files and symlinked asset directories', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    const { skillDir } = await createSkillFixture();
+    const outZip = join(tempRepo, 'dist', 'releases', 'symlink-icon.zip');
+
+    // 1. Symlinked icon file
+    const iconPath = join(tempRepo, 'assets', 'icon.png');
+    await rm(iconPath, { force: true });
+    await symlink('/etc/hostname', iconPath);
+
+    expect(() => packChatGptPluginZip(tempRepo, skillDir, outZip)).toThrow(/symlink/i);
+    expect(existsSync(outZip)).toBe(false);
+
+    // 2. Symlinked parent directory (assets -> external dir)
+    const externalDir = await makeTempDir('pack-external-assets-');
+    await writeFile(join(externalDir, 'icon.png'), 'fake-png', 'utf-8');
+    await writeFile(join(externalDir, 'logo.png'), 'fake-png', 'utf-8');
+    await rm(join(tempRepo, 'assets'), { recursive: true, force: true });
+    await symlink(externalDir, join(tempRepo, 'assets'));
+
+    expect(() => packChatGptPluginZip(tempRepo, skillDir, outZip)).toThrow(/symlink/i);
+    expect(existsSync(outZip)).toBe(false);
+  });
+
+  it('packChatGptPluginZip rejects uncompressed payload >= 1 MB even when ZIP is highly compressible', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    const { skillDir } = await createSkillFixture();
+    const outZip = join(tempRepo, 'dist', 'releases', 'oversized.zip');
+
+    // 1.05 MB of repeated 'A' compresses to ~2 KB, but exceeds uncompressed 1 MB cap
+    await writeFile(join(tempRepo, 'assets', 'logo.png'), 'A'.repeat(1024 * 1024 + 50_000), 'utf-8');
+
+    expect(() => packChatGptPluginZip(tempRepo, skillDir, outZip)).toThrow(
+      /uncompressed size.*1 MB/i
+    );
+    expect(existsSync(outZip)).toBe(false);
   });
 });

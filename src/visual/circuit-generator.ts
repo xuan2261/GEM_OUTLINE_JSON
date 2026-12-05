@@ -8,6 +8,8 @@ import {
   BaseGenerator,
   sanitizeSlideNumber,
   resolveSafeOutputPath,
+  escapeXml,
+  truncateText,
   type GeneratorResult,
   type VisualSpec,
 } from './base-generator.js';
@@ -278,24 +280,18 @@ with schemdraw.Drawing() as d:
 </svg>`;
   }
 
-  private escapeXml(text: string): string {
-    return text.replace(/[<>&"']/g, (c) => (
-      { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c] || c
-    ));
-  }
-
   private createGenericCircuitSvg(description: string, components: CircuitComponent[]): string {
-    const componentList = this.escapeXml(
-      components.map((c) => c.kind).join(', ') || 'circuit components'
+    const componentList = escapeXml(
+      truncateText(components.map((c) => c.kind).join(', ') || 'circuit components', 80)
     );
-    const escapedDesc = this.escapeXml(description);
+    const escapedDesc = escapeXml(truncateText(description, 60));
 
     return `<?xml version="1.0" encoding="UTF-8"?>
 <svg width="800" height="600" xmlns="http://www.w3.org/2000/svg">
   <rect width="100%" height="100%" fill="#fafafa"/>
   <rect x="50" y="50" width="700" height="500" rx="10" fill="none" stroke="#3498db" stroke-width="2" stroke-dasharray="10,5"/>
   <text x="400" y="280" text-anchor="middle" font-family="Arial" font-size="20" fill="#3498db">[CIRCUIT]</text>
-  <text x="400" y="310" text-anchor="middle" font-family="Arial" font-size="14" fill="#666">${escapedDesc.substring(0, 60)}</text>
+  <text x="400" y="310" text-anchor="middle" font-family="Arial" font-size="14" fill="#666">${escapedDesc}</text>
   <text x="400" y="340" text-anchor="middle" font-family="Arial" font-size="12" fill="#999">Components: ${componentList}</text>
 </svg>`;
   }

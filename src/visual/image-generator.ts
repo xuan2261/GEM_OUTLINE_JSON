@@ -7,6 +7,8 @@ import {
   BaseGenerator,
   sanitizeSlideNumber,
   resolveSafeOutputPath,
+  escapeXml,
+  truncateText,
   type GeneratorResult,
   type VisualSpec,
 } from './base-generator.js';
@@ -56,15 +58,8 @@ export class ImageGenerator extends BaseGenerator {
   }
 
   private createImagePlaceholder(subject: string, style: string): string {
-    const escapedSubject = subject
-      .replace(/[<>&"']/g, (c) => (
-        { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c] || c
-      ))
-      .substring(0, 80);
-
-    const escapedStyle = style.replace(/[<>&"']/g, (c) => (
-      { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c] || c
-    ));
+    const escapedSubject = escapeXml(truncateText(subject, 80));
+    const escapedStyle = escapeXml(truncateText(style, 60));
 
     return `<?xml version="1.0" encoding="UTF-8"?>
 <svg width="800" height="600" xmlns="http://www.w3.org/2000/svg">

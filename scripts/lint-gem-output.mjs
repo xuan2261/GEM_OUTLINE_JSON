@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Automated GEM Output Linter (v5.1.0 — 45-min default)
+ * Automated GEM Output Linter (v5.1.1 — 45-min default)
  *
  * Zero-dependency Node 22 ESM linter for Stage 3 Markdown prompts and
  * Stage 4A Universal JSON (batch wrapper `{ slides: [...] }` or full deck).
@@ -15,10 +15,10 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 // ---------------------------------------------------------------------------
-// Canonical v5.1.0 Shared Contract constants (45-min default)
+// Canonical v5.1.1 Shared Contract constants (45-min default)
 // ---------------------------------------------------------------------------
 
-export const LINTER_VERSION = 'v5.1.0 (45-min default)';
+export const LINTER_VERSION = 'v5.1.1 (45-min default)';
 
 export const DEFAULT_SESSION_MINUTES = 45;
 
@@ -60,12 +60,20 @@ export const LEGACY_SLIDE_TYPES = new Set(['content', 'action', 'conclusion']);
 export const LEVEL1_SLIDE_TYPES = new Set([
   'title',
   'hook',
-  'section',
+  'outcomes',
+  'agenda',
   'session_divider',
+  'check_previous_essay',
   'check_previous_mcq',
-  'quiz',
+  'purpose',
+  'section',
   'exercise',
+  'quiz',
+  'references',
+  'appendix',
 ]);
+
+export const LEVEL_1_TYPES = LEVEL1_SLIDE_TYPES;
 
 export const CORE_CONTENT_SLIDE_TYPES = new Set([
   'concept',
@@ -108,6 +116,7 @@ export const ACADEMIC_VISUAL_KINDS = new Set([
 ]);
 
 const PLACEHOLDER_RE = /^(n\/a|none|null|undefined|-|—|tbd|\[\]|\{\})$/i;
+const QUOTE_CHARS = new Set(['"', "'", '“', '”']);
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -119,11 +128,20 @@ function isMeaningful(value) {
   return s.length > 0 && !PLACEHOLDER_RE.test(s);
 }
 
-function countWords(text) {
+/**
+ * Count whitespace-delimited words using strictly linear O(n) boundary quote trimming
+ * (avoids catastrophic regex backtracking on long runs of quote characters).
+ *
+ * @param {unknown} text
+ * @returns {number}
+ */
+export function countWords(text) {
   if (!text || typeof text !== 'string') return 0;
-  const cleaned = text
-    .replace(/^["'“”]+|["'“”]+$/g, '')
-    .trim();
+  let start = 0;
+  let end = text.length;
+  while (start < end && QUOTE_CHARS.has(text[start])) start++;
+  while (end > start && QUOTE_CHARS.has(text[end - 1])) end--;
+  const cleaned = text.slice(start, end).trim();
   if (!cleaned) return 0;
   return cleaned.split(/\s+/).filter(Boolean).length;
 }
@@ -133,6 +151,49 @@ function stripBulletPrefix(line) {
     .replace(/^\s*(?:[-*•]+|\d+[.)])\s+/, '')
     .replace(/^\s*[*•-]\s+/, '')
     .trim();
+}
+
+/**
+ * Strip Markdown bold markers (`**` / `__`) wrapping a key name (colon inside or outside).
+ */
+function stripBoldKeyPrefix(text) {
+  return text
+    .replace(/^(?:\*\*|__)([^:*_\n][^:\n]*?):(?:\*\*|__)(.*)$/, '$1:$2')
+    .replace(/^(?:\*\*|__)([^:*_\n][^:\n]*?)(?:\*\*|__)\s*:(.*)$/, '$1:$2');
+}
+
+/**
+ * Clean outer Markdown code/bold wrappers from scalar enum tokens (type, kind, mode).
+ */
+function cleanMdScalar(value) {
+  let out = String(value ?? '').trim();
+  if (out.length >= 2 && out.startsWith('`') && out.endsWith('`')) {
+    out = out.slice(1, -1).trim();
+  }
+  if (out.length >= 4 && out.startsWith('**') && out.endsWith('**')) {
+    out = out.slice(2, -2).trim();
+  }
+  if (out.length >= 4 && out.startsWith('__') && out.endsWith('__')) {
+    out = out.slice(2, -2).trim();
+  }
+  return out;
+}
+
+/**
+ * Strip a single outer Markdown code fence (```json ... ``` or ``` ... ```) in O(n) time.
+ */
+function stripJsonCodeFence(rawText) {
+  const trimmed = rawText.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
+  if (!trimmed.startsWith('```')) return trimmed;
+  const firstNewline = trimmed.indexOf('\n');
+  if (firstNewline === -1) return trimmed;
+  const openingTag = trimmed.slice(3, firstNewline).trim().toLowerCase();
+  if (openingTag !== '' && openingTag !== 'json') return trimmed;
+  const lastNewline = trimmed.lastIndexOf('\n');
+  if (lastNewline <= firstNewline) return trimmed;
+  const closingLine = trimmed.slice(lastNewline + 1).trim();
+  if (closingLine !== '```') return trimmed;
+  return trimmed.slice(firstNewline + 1, lastNewline).trim();
 }
 
 // ---------------------------------------------------------------------------
@@ -145,12 +206,14 @@ export function detectFormat(filePath, rawText) {
 
   if (ext === '.json') return 'json';
   if (ext === '.md' || ext === '.markdown') return 'markdown';
+  const unfenced = stripJsonCodeFence(rawText);
+  if (unfenced.startsWith('{') || unfenced.startsWith('[')) return 'json';
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) return 'json';
   return 'markdown';
 }
 
 export function parseJsonDeck(rawText) {
-  const cleaned = rawText.replace(/^\uFEFF/, '').trim();
+  const cleaned = stripJsonCodeFence(rawText);
   let parsed;
   try {
     parsed = JSON.parse(cleaned);
@@ -234,17 +297,19 @@ export function parseMarkdownPrompts(rawText) {
 
 function detectMdSection(line) {
   const t = line.trim();
-  if (/^(?:📋\s*)?(?:\*\*)?METADATA(?:\*\*)?$/i.test(t)) return 'metadata';
-  if (/^(?:📝\s*)?(?:\*\*)?CONTENT(?:\*\*)?$/i.test(t)) return 'content';
-  if (/^(?:🖼️?\s*)?(?:\*\*)?VISUAL(?:\*\*)?$/i.test(t)) return 'visual';
-  if (/^(?:🎨\s*)?(?:\*\*)?STYLE(?:\*\*)?$/i.test(t)) return 'style';
-  if (/^(?:💬\s*)?(?:\*\*)?SPEAKER\s+NOTES(?:\*\*)?$/i.test(t)) return 'speakerNotes';
-  if (/^(?:📚\s*)?(?:\*\*)?SOURCES(?:\*\*)?$/i.test(t)) return 'sources';
+  if (/^(?:📋\s*)?(?:\*\*|__)?METADATA:?(?:\*\*|__)?:?$/i.test(t)) return 'metadata';
+  if (/^(?:📝\s*)?(?:\*\*|__)?CONTENT:?(?:\*\*|__)?:?$/i.test(t)) return 'content';
+  if (/^(?:🖼️?\s*)?(?:\*\*|__)?VISUAL:?(?:\*\*|__)?:?$/i.test(t)) return 'visual';
+  if (/^(?:🎨\s*)?(?:\*\*|__)?STYLE:?(?:\*\*|__)?:?$/i.test(t)) return 'style';
+  if (/^(?:💬\s*)?(?:\*\*|__)?SPEAKER\s+NOTES:?(?:\*\*|__)?:?$/i.test(t)) return 'speakerNotes';
+  if (/^(?:📚\s*)?(?:\*\*|__)?SOURCES:?(?:\*\*|__)?:?$/i.test(t)) return 'sources';
   return null;
 }
 
 const CONTENT_SUBFIELD_RE =
-  /^\s*[-*•]\s*(?:\*\*)?(Bullets\s*\(On-slide\)|Notes\s+elaboration|Key\s+terms|Definition\s+box|Remember\s+box|Mini-check|Common\s+mistakes|Guiding\s+questions|Self-reading\s+hint)(?:\*\*)?\s*:/i;
+  /^\s*(?:[-*•]\s*)?(?:\*\*|__)?(Bullets\s*\(On-slide\)|Notes\s+elaboration|Key\s+terms|Definition\s+box|Remember\s+box|Mini-check|Common\s+mistakes|Guiding\s+questions|Self-reading\s+hint)(?:\*\*|__)?\s*:(?:\*\*|__)?(.*)$/i;
+
+const PURE_MARKDOWN_PUNCT_RE = /^[*_`~:\s]+$/;
 
 function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
   const slide = {
@@ -292,22 +357,22 @@ function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
 
     if (currentSection === 'metadata') {
       const stripped = stripBulletPrefix(trimmed);
-      // Support pipe-separated line: "Slide: 01 | Type: title | Session: Buổi 1 | Section: S1"
-      const parts = stripped.split('|').map((p) => p.trim());
+      // Support pipe-separated line: "Slide: 01 | **Type:** title | **Session:** Buổi 1 | **Section:** S1"
+      const parts = stripped.split('|').map((p) => stripBoldKeyPrefix(p.trim()));
       for (const part of parts) {
         let m;
         if ((m = part.match(/^Type\s*:\s*(.+)$/i))) {
-          slide.type = m[1].trim();
+          slide.type = cleanMdScalar(m[1]);
         } else if ((m = part.match(/^Session\s*:\s*(.+)$/i))) {
-          slide.session = m[1].trim();
+          slide.session = cleanMdScalar(m[1]);
         } else if ((m = part.match(/^Section\s*:\s*(.+)$/i))) {
-          slide.section = m[1].trim();
+          slide.section = cleanMdScalar(m[1]);
         } else if ((m = part.match(/^Covered\s+KUs?\s*:\s*(.+)$/i))) {
           const val = m[1].trim().replace(/^\[|\]$/g, '');
           if (isMeaningful(val)) {
             slide.coveredKUs = val
               .split(',')
-              .map((k) => k.trim().replace(/^["']|["']$/g, ''))
+              .map((k) => k.trim().replace(/^["'`]|["'`]$/g, ''))
               .filter(isMeaningful);
           }
         }
@@ -321,10 +386,11 @@ function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
         const label = subMatch[1].toLowerCase();
         if (label.startsWith('bullets')) {
           contentSubfield = 'bullets';
-          // Check inline array or content after colon (ignore template hints)
-          const afterColon = trimmed.slice(trimmed.indexOf(':') + 1).trim();
+          // Check inline content after colon (skip header-only lines, markdown emphasis markers, and template hints)
+          const afterColon = (subMatch[2] || '').trim();
           if (
             afterColon &&
+            !PURE_MARKDOWN_PUNCT_RE.test(afterColon) &&
             !afterColon.startsWith('[') &&
             isMeaningful(afterColon)
           ) {
@@ -338,7 +404,7 @@ function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
 
       if (contentSubfield === 'bullets') {
         const item = stripBulletPrefix(trimmed);
-        if (item) {
+        if (item && !PURE_MARKDOWN_PUNCT_RE.test(item)) {
           slide.bulletsOnSlide.push(item);
         }
       }
@@ -346,12 +412,12 @@ function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
     }
 
     if (currentSection === 'visual') {
-      const stripped = stripBulletPrefix(trimmed);
+      const stripped = stripBoldKeyPrefix(stripBulletPrefix(trimmed));
       let m;
       if ((m = stripped.match(/^Kind\s*:\s*(.+)$/i))) {
-        visualObj.kind = m[1].trim();
+        visualObj.kind = cleanMdScalar(m[1]);
       } else if ((m = stripped.match(/^Mode\s*:\s*(.+)$/i))) {
-        visualObj.mode = m[1].trim();
+        visualObj.mode = cleanMdScalar(m[1]);
       } else if ((m = stripped.match(/^Alt\s*text\s*:\s*(.*)$/i))) {
         visualObj.altText = m[1].trim();
       } else if ((m = stripped.match(/^Description\s*:\s*(.*)$/i))) {
@@ -363,10 +429,14 @@ function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
     }
 
     if (currentSection === 'style') {
+      const normalizedStyle = trimmed
+        .split('|')
+        .map((p) => stripBoldKeyPrefix(stripBulletPrefix(p.trim())))
+        .join(' | ');
       const m =
-        trimmed.match(/marginPx\s*:\s*(\d+)/i) ||
-        trimmed.match(/Safe\s+margin\s*[:=]?\s*(\d+)\s*px/i) ||
-        trimmed.match(/Safe\s+zone\s*[:=]?\s*(\d+)\s*px/i);
+        normalizedStyle.match(/marginPx\s*:\s*(\d+)/i) ||
+        normalizedStyle.match(/Safe\s+margin\s*[:=]?\s*(\d+)\s*px/i) ||
+        normalizedStyle.match(/Safe\s+zone\s*[:=]?\s*(\d+)\s*px/i);
       if (m) {
         marginPx = Number.parseInt(m[1], 10);
       }
@@ -453,7 +523,7 @@ export function lintDeck(parsedDeck, options = {}) {
     sources: { label: 'Sources present (non-title/divider)', passed: 0, total: 0, status: 'PASS' },
     altText: { label: 'Visual altText present', passed: 0, total: 0, status: 'PASS' },
     safeMargin: { label: 'Safe margin (marginPx = 30)', passed: 0, total: 0, status: 'PASS' },
-    bulletCount: { label: 'Bullet count (4–6; ≤3 L1; ≤10 max)', passed: 0, total: 0, status: 'PASS' },
+    bulletCount: { label: 'Bullet count (4–6 core; 0–6 L1; ≤10 max)', passed: 0, total: 0, status: 'PASS' },
     bulletWords: { label: 'Bullet length (≤20 words)', passed: 0, total: 0, status: 'PASS' },
     speakerNotes: { label: 'Speaker notes (non-empty; ≥60w)', passed: 0, total: 0, status: 'PASS' },
     coveredKUs: { label: 'Covered KUs (core content)', passed: 0, total: 0, status: 'PASS' },
@@ -605,7 +675,7 @@ export function lintDeck(parsedDeck, options = {}) {
       addWarning(
         num,
         'bullet-count',
-        `Content slide ("${type}") has only ${bullets.length} bullets (target 4–6; ≤3 only allowed for Level 1 slides).`
+        `Content/closing slide ("${type}") has only ${bullets.length} bullets (target 4–6; 0–6 allowed for Level 1 slides).`
       );
       if (metrics.bulletCount.status === 'PASS') metrics.bulletCount.status = 'WARN';
     } else {
@@ -664,27 +734,33 @@ export function lintDeck(parsedDeck, options = {}) {
     }
   }
 
-  // 8. Check-previous order per session: check_previous_essay BEFORE check_previous_mcq
+  // 8. Check-previous order per session: ALL check_previous_essay BEFORE first check_previous_mcq
   for (const [sessionName, items] of sessionSlides.entries()) {
     const essays = items.filter((s) => s.type === 'check_previous_essay');
     const mcqs = items.filter((s) => s.type === 'check_previous_mcq');
     if (essays.length > 0 && mcqs.length > 0) {
       metrics.checkPrevOrder.total++;
-      const firstEssayPos = items.findIndex((s) => s.type === 'check_previous_essay');
-      const firstMcqPos = items.findIndex((s) => s.type === 'check_previous_mcq');
-      if (firstEssayPos < firstMcqPos) {
-        metrics.checkPrevOrder.passed++;
-        if (metrics.checkPrevOrder.status === 'N/A') metrics.checkPrevOrder.status = 'PASS';
-      } else {
-        const mcqSlide = items[firstMcqPos].num;
-        const essaySlide = items[firstEssayPos].num;
+      const firstMcqIdx = items.findIndex((s) => s.type === 'check_previous_mcq');
+      let lastEssayIdx = -1;
+      for (let i = items.length - 1; i >= 0; i--) {
+        if (items[i].type === 'check_previous_essay') {
+          lastEssayIdx = i;
+          break;
+        }
+      }
+      if (lastEssayIdx > firstMcqIdx) {
+        const mcqSlide = items[firstMcqIdx].num;
+        const essaySlide = items[lastEssayIdx].num;
         const sessionLabel = sessionName === '__default__' ? 'default session' : `"${sessionName}"`;
         addError(
-          mcqSlide,
+          essaySlide,
           'check-previous-order',
-          `check_previous_mcq (Slide ${mcqSlide}) appears before check_previous_essay (Slide ${essaySlide}) in ${sessionLabel} — Essay must precede MCQ.`
+          `check_previous_essay (Slide ${essaySlide}) appears after check_previous_mcq (Slide ${mcqSlide}) in ${sessionLabel} — all Essay slides must precede MCQ.`
         );
         metrics.checkPrevOrder.status = 'FAIL';
+      } else {
+        metrics.checkPrevOrder.passed++;
+        if (metrics.checkPrevOrder.status === 'N/A') metrics.checkPrevOrder.status = 'PASS';
       }
     }
   }
@@ -800,7 +876,7 @@ export function formatTextReport(filePath, report, strict) {
   lines.push('');
 
   // Compliance summary table
-  const colMetric = 36;
+  const colMetric = 42;
   const colScore = 12;
   const colPct = 8;
   const colStatus = 8;

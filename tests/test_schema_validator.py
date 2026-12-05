@@ -133,7 +133,7 @@ class TestValidateAll:
         assert errors == []
 
     def test_strict_mode_requires_sources_and_alt_text(self):
-        """Strict mode flags missing sources on content slides and missing visual.altText."""
+        """Strict mode flags missing sources, visual.altText, and speakerNotes."""
         data = {
             'deckName': 'Strict Test',
             'totalSlides': 2,
@@ -154,10 +154,13 @@ class TestValidateAll:
         assert is_valid_strict is False
         assert any('sources' in err for err in strict_errors)
         assert any('altText' in err for err in strict_errors)
+        assert any('speakerNotes' in err for err in strict_errors)
 
-        # Adding non-empty sources and altText passes strict validation
+        # Adding non-empty sources, altText, and speakerNotes passes strict validation
+        data['slides'][0]['speakerNotes'] = 'Welcome to the lecture.'
         data['slides'][1]['sources'] = ['Textbook p. 12']
         data['slides'][1]['visual']['altText'] = 'System architecture block diagram'
+        data['slides'][1]['speakerNotes'] = 'Walk through each subsystem block.'
         is_valid_strict_ok, strict_errors_ok = validate_all(data, strict=True)
         assert is_valid_strict_ok is True
         assert strict_errors_ok == []

@@ -7,6 +7,8 @@ import {
   sanitizeKind,
   sanitizeSlideNumber,
   resolveSafeOutputPath,
+  escapeXml,
+  truncateText,
   type GeneratorResult,
   type VisualSpec,
 } from './base-generator.js';
@@ -15,24 +17,27 @@ import { resolve } from 'path';
 
 interface TableSpec {
   table?: {
-    columns?: string[];
-    rows?: string[][];
+    columns?: unknown[];
+    headers?: unknown[];
+    rows?: unknown[][];
+    title?: unknown;
     headerStyle?: Record<string, string>;
   };
 }
 
 interface ListSpec {
   list?: {
-    items?: string[];
+    items?: unknown[];
     ordered?: boolean;
-    title?: string;
+    title?: unknown;
   };
 }
 
 interface ComparisonSpec {
   comparison?: {
-    items?: Array<{ name: string; features?: Record<string, string> }>;
-    features?: string[];
+    items?: Array<{ name?: unknown; features?: Record<string, unknown> }>;
+    features?: unknown[];
+    title?: unknown;
   };
 }
 
@@ -66,7 +71,13 @@ export class HTMLGenerator extends BaseGenerator {
 
     // Try Puppeteer, fallback to SVG
     try {
-      await this.renderWithPuppeteer(html, outputFile);
+      const dims = await this.renderWithPuppeteer(html, outputFile);
+      return {
+        path: outputFile,
+        format: 'png',
+        width: dims.width,
+        height: dims.height,
+      };
     } catch {
       // Fallback: create SVG instead
       const svgFile = resolveSafeOutputPath(outputDir, `${safeKind}_slide${safeSlideNum}.svg`);
@@ -80,16 +91,12 @@ export class HTMLGenerator extends BaseGenerator {
         height: 600,
       };
     }
-
-    return {
-      path: outputFile,
-      format: 'png',
-      width: 800,
-      height: 600,
-    };
   }
 
-  private async renderWithPuppeteer(html: string, outputFile: string): Promise<void> {
+  private async renderWithPuppeteer(
+    html: string,
+    outputFile: string
+  ): Promise<{ width: number; height: number }> {
     const puppeteer = await import('puppeteer');
     const launchArgs = process.env.ALLOW_NO_SANDBOX === '1'
       ? ['--no-sandbox', '--disable-setuid-sandbox']
@@ -119,14 +126,42 @@ export class HTMLGenerator extends BaseGenerator {
       });
       await page.setViewport({ width: 800, height: 600 });
       await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 15000 });
-      await page.screenshot({ path: outputFile as `${string}.png`, fullPage: false });
+
+      const rootEl = await page.$('body > .visual-root');
+      const box = rootEl ? await rootEl.boundingBox() : null;
+
+      if (box && box.width > 0 && box.height > 0) {
+        const clipX = Math.max(0, Math.floor(box.x - 10));
+        const clipY = Math.max(0, Math.floor(box.y - 10));
+        const clipWidth = Math.min(800 - clipX, Math.ceil(box.width + 20));
+        const clipHeight = Math.ceil(box.height + 20);
+
+        if (clipY + clipHeight > 600) {
+          await page.setViewport({ width: 800, height: clipY + clipHeight + 20 });
+        }
+
+        await page.screenshot({
+          path: outputFile as `${string}.png`,
+          clip: {
+            x: clipX,
+            y: clipY,
+            width: clipWidth,
+            height: clipHeight,
+          },
+        });
+        return { width: clipWidth, height: clipHeight };
+      }
+
+      await page.screenshot({ path: outputFile as `${string}.png`, fullPage: true });
+      return { width: 800, height: 600 };
     } finally {
       clearTimeout(timeout);
       await browser.close();
     }
   }
 
-  private toHtml(spec: VisualSpec, kind: string): string {
+  public toHtml(spec: VisualSpec, kind?: string): string {
+    const resolvedKind = sanitizeKind(kind ?? spec.kind);
     const baseStyle = `
       <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -137,6 +172,10 @@ export class HTMLGenerator extends BaseGenerator {
           display: flex;
           justify-content: center;
           align-items: flex-start;
+        }
+        .visual-root {
+          width: 100%;
+          max-width: 760px;
         }
         table {
           border-collapse: collapse;
@@ -171,7 +210,7 @@ export class HTMLGenerator extends BaseGenerator {
       </style>
     `;
 
-    switch (kind) {
+    switch (resolvedKind) {
       case 'table':
         return this.tableToHtml(spec as TableSpec, baseStyle);
       case 'comparison':
@@ -179,54 +218,29 @@ export class HTMLGenerator extends BaseGenerator {
       case 'list':
         return this.listToHtml(spec as ListSpec, baseStyle);
       default:
-        return `<!DOCTYPE html><html><head>${baseStyle}</head><body><p>Unknown kind: ${this.escape(kind)}</p></body></html>`;
+        return `<!DOCTYPE html><html><head><meta charset="UTF-8">${baseStyle}</head><body><div class="visual-root"><p>Unknown kind: ${this.escape(resolvedKind)}</p></div></body></html>`;
     }
   }
 
   private tableToHtml(spec: TableSpec, baseStyle: string): string {
     const table = spec.table || {};
-    const columns = table.columns || ['Column 1', 'Column 2'];
-    const rows = table.rows || [['Data 1', 'Data 2']];
+    const columns =
+      Array.isArray(table.columns) && table.columns.length > 0
+        ? table.columns
+        : Array.isArray(table.headers) && table.headers.length > 0
+          ? table.headers
+          : ['Column 1', 'Column 2'];
+    const rows = Array.isArray(table.rows) ? table.rows : [['Data 1', 'Data 2']];
+    const titleHtml =
+      table.title !== undefined && table.title !== null && String(table.title).trim().length > 0
+        ? `<h3>${this.escape(table.title)}</h3>`
+        : '';
 
     const headerHtml = columns.map((c) => `<th>${this.escape(c)}</th>`).join('');
     const rowsHtml = rows
-      .map((row) => `<tr>${row.map((cell) => `<td>${this.escape(cell)}</td>`).join('')}</tr>`)
-      .join('');
-
-    return `<!DOCTYPE html>
-<html>
-<head><meta charset="UTF-8">${baseStyle}</head>
-<body>
-  <table>
-    <thead><tr>${headerHtml}</tr></thead>
-    <tbody>${rowsHtml}</tbody>
-  </table>
-</body>
-</html>`;
-  }
-
-  private comparisonToHtml(spec: ComparisonSpec, baseStyle: string): string {
-    const comparison = spec.comparison || {};
-    const items = comparison.items || [];
-    const features = comparison.features || [];
-
-    if (items.length === 0) {
-      return this.tableToHtml(
-        { table: { columns: ['Feature', 'Option A', 'Option B'], rows: [] } },
-        baseStyle
-      );
-    }
-
-    const headerHtml = `<th>Feature</th>${items.map((i) => `<th>${this.escape(i.name)}</th>`).join('')}`;
-    const rowsHtml = features
-      .map((feature) => {
-        const cells = items
-          .map((item) => {
-            const value = item.features?.[feature] || '-';
-            return `<td>${this.escape(value)}</td>`;
-          })
-          .join('');
-        return `<tr><td><strong>${this.escape(feature)}</strong></td>${cells}</tr>`;
+      .map((row) => {
+        const cells = Array.isArray(row) ? row : [row];
+        return `<tr>${cells.map((cell) => `<td>${this.escape(cell)}</td>`).join('')}</tr>`;
       })
       .join('');
 
@@ -234,29 +248,85 @@ export class HTMLGenerator extends BaseGenerator {
 <html>
 <head><meta charset="UTF-8">${baseStyle}</head>
 <body>
-  <table>
-    <thead><tr>${headerHtml}</tr></thead>
-    <tbody>${rowsHtml}</tbody>
-  </table>
+  <div class="visual-root">
+    ${titleHtml}
+    <table>
+      <thead><tr>${headerHtml}</tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  </div>
+</body>
+</html>`;
+  }
+
+  private comparisonToHtml(spec: ComparisonSpec, baseStyle: string): string {
+    const comparison = spec.comparison || {};
+    const items = Array.isArray(comparison.items) ? comparison.items : [];
+    const features = Array.isArray(comparison.features) ? comparison.features : [];
+    const titleHtml =
+      comparison.title !== undefined &&
+      comparison.title !== null &&
+      String(comparison.title).trim().length > 0
+        ? `<h3>${this.escape(comparison.title)}</h3>`
+        : '';
+
+    if (items.length === 0) {
+      return this.tableToHtml(
+        { table: { columns: ['Feature', 'Option A', 'Option B'], rows: [], title: comparison.title } },
+        baseStyle
+      );
+    }
+
+    const headerHtml = `<th>Feature</th>${items.map((i) => `<th>${this.escape(i?.name ?? '')}</th>`).join('')}`;
+    const rowsHtml = features
+      .map((feature) => {
+        const featureKey = String(feature ?? '');
+        const cells = items
+          .map((item) => {
+            const rawValue = item?.features?.[featureKey];
+            const value = rawValue === undefined || rawValue === null || rawValue === '' ? '-' : rawValue;
+            return `<td>${this.escape(value)}</td>`;
+          })
+          .join('');
+        return `<tr><td><strong>${this.escape(featureKey)}</strong></td>${cells}</tr>`;
+      })
+      .join('');
+
+    return `<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8">${baseStyle}</head>
+<body>
+  <div class="visual-root">
+    ${titleHtml}
+    <table>
+      <thead><tr>${headerHtml}</tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  </div>
 </body>
 </html>`;
   }
 
   private listToHtml(spec: ListSpec, baseStyle: string): string {
     const list = spec.list || {};
-    const items = list.items || ['Item 1', 'Item 2', 'Item 3'];
-    const ordered = list.ordered || false;
+    const items = Array.isArray(list.items) && list.items.length > 0
+      ? list.items
+      : ['Item 1', 'Item 2', 'Item 3'];
+    const ordered = Boolean(list.ordered);
     const title = list.title;
 
     const tag = ordered ? 'ol' : 'ul';
     const itemsHtml = items.map((item) => `<li>${this.escape(item)}</li>`).join('');
-    const titleHtml = title ? `<h3>${this.escape(title)}</h3>` : '';
+    const titleHtml =
+      title !== undefined && title !== null && String(title).trim().length > 0
+        ? `<h3>${this.escape(title)}</h3>`
+        : '';
 
     return `<!DOCTYPE html>
 <html>
 <head><meta charset="UTF-8">${baseStyle}</head>
 <body>
-  <div>
+  <div class="visual-root">
     ${titleHtml}
     <${tag}>${itemsHtml}</${tag}>
   </div>
@@ -264,8 +334,8 @@ export class HTMLGenerator extends BaseGenerator {
 </html>`;
   }
 
-  private escape(text: string): string {
-    return text
+  private escape(text: unknown): string {
+    return String(text ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
@@ -274,7 +344,7 @@ export class HTMLGenerator extends BaseGenerator {
   }
 
   private createFallbackSvg(kind: string, spec: VisualSpec): string {
-    const description = this.escape((spec.description || `${kind} visual`).substring(0, 60));
+    const description = escapeXml(truncateText(spec.description || `${kind} visual`, 60));
     return `<?xml version="1.0" encoding="UTF-8"?>
 <svg width="800" height="600" xmlns="http://www.w3.org/2000/svg">
   <rect width="100%" height="100%" fill="#fafafa"/>

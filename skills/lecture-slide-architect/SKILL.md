@@ -2,7 +2,7 @@
 name: lecture-slide-architect
 description: "Thiết kế bài giảng đại học học thuật (Vietnamese/academic lecture slide decks) từ giáo trình, PDF, DOCX, đề cương qua pipeline 4 stage Coverage-First: Content Map, KU List, Coverage Matrix (Pending=0), buổi 45 phút (1 tiết), Outline 18 trường, prompt Google Slides AI EDU_DS_V1_MINI, Stage 4A Universal JSON cho json2slides PPTX, hoặc Stage 4B Banana JSON. Trigger khi soạn outline/slide giảng đường đại học, kiểm tra độ phủ/nhất quán, sửa slide tràn chữ/visual, hoặc xuất JSON/PPTX/Google Slides từ tài liệu môn học. Do NOT trigger for casual/marketing/pitch slides, general graphic design, or raw PPTX editing unrelated to academic lecture authoring."
 metadata:
-  version: "5.1.0"
+  version: "5.1.1"
 ---
 
 # Lecture Slide Architect
@@ -37,26 +37,27 @@ Execute **ONLY** the requested stage — never chain unrequested stages. Never a
 
 Choose **EXACTLY ONE** Stage 4 branch — **NEVER mix both schemas in one output**:
 - **Branch A (PPTX / `json2slides`):** `references/04a-stage4a-json-pptx.md` + `assets/slide-schema.json` — **25 canonical §9 types** in `{ "slides": [...] }`.
-- **Branch B (Google Slides / Banana):** `references/04b-stage4b-banana-google-slides.md` — **4 Banana types (`title|content|summary|quiz`)**, no `visualSpec` (or Stage 3.5 `EDU_DS_V1_MINI` prose in `references/03-stage3-design-and-visual-prompts.md` for Google Slides AI prose mode).
+- **Branch B (Google Slides / Banana):** `references/04b-stage4b-banana-google-slides.md` — **4 Banana types (`title|content|summary|quiz`)**, no `visualSpec` (or Stage 3.5 `EDU_DS_V1_MINI` in `references/03-stage3-design-and-visual-prompts.md`).
 
-## 11 Invariant Quality Gates
+## 12 Invariant Quality Gates
 
-Exact parity with `scripts/lint-gem-output.mjs --strict`:
+Exact parity with `scripts/lint-gem-output.mjs --strict` (12 metrics):
 1. **Coverage Gate:** `Pending KU = 0` before Stage 4A/4B JSON export.
-2. **Session Sizing:** 45-min session (1 tiết) = `10–15` slides, hard cap `<= 18`/session (optional 90-min override = `20–30`, cap `35`).
-3. **Check-Previous Order:** `2` slides/45-min session from Session 2+: `1` `check_previous_essay` FIRST → `1` `check_previous_mcq` SECOND (90-min override: `3–4` slides; repeat canonical type, NEVER `_2` suffix).
-4. **Bullets:** `4–6` bullets (max `6`) on 60/40 content slides; `0–3` on Level 1 (`title`, `hook`, `section`, `session_divider`, `check_previous_mcq`, `quiz`, `exercise`); `10–16` words/bullet (`<= 20` max, `<= 2` lines); Two-tier `notesElaboration` `20–35` words/bullet.
-5. **Speaker Notes:** `80–120` words natural oral Vietnamese script with transition (never empty, `>= 60` words min).
-6. **Sources:** Required non-empty `sources[]` on all slides except `title` and `session_divider`.
-7. **Visual Lock:** 100% slides have 1 main visual with non-empty `altText`; `>= 40%` academic visual kinds (`diagram`, `table`, `flowchart`, `timeline`, `process`, `circuit`, `comparison`, `tree`) for decks `>= 5` slides; NEVER `icon`.
-8. **Layout & Typography:** `16:9`, `marginPx: 30` all 4 sides, `signatureOverlay.enabled: false` default, H1 `40–46pt`, H2 `30–34pt`, Body `>= 26pt`, Bullets `>= 22–24pt` (never `< 22pt`), Caption `>= 18–20pt`, Education palette (`#2E5266`/`#6E8898`/`#9FB1BC`/`#2C3E50`/`#FFFFFF`), Unicode-only Vietnamese.
-9. **Covered KUs:** Core content slides (`concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`) MUST declare non-empty `coveredKUs`.
-10. **Clean Optionals & Pedagogy:** Omit unused optional fields rather than writing `"N/A"`. Keep `>= 10%` `selfReadingHint: true` and `>= 30%` `guidingQuestions`.
-11. **Stage 4A Batch Wrapper:** `{ "slides": [...] }` (`3–5` slides/batch), sequential `slideNumber`, full `style` object per slide.
+2. **Canonical Types & Kinds:** 100% slides use 25 §9 `type` values (no `_2`; avoid legacy `content`/`action`/`conclusion`) and 11 `visual.kind` values (NEVER `icon`).
+3. **Check-Previous Order:** `2` slides/45m session from Session 2+: `1` `check_previous_essay` FIRST → `1` `check_previous_mcq` SECOND (90m override: `3–4`; repeat canonical type).
+4. **Bullets:** `4–6` (max `6`) on Core/Closing Level 2–3; `0–6` (`0–3` preferred on title/hook/section/divider/references/appendix) on 13 `LEVEL_1_TYPES` (`title`, `hook`, `outcomes`, `agenda`, `session_divider`, `check_previous_essay`, `check_previous_mcq`, `purpose`, `section`, `exercise`, `quiz`, `references`, `appendix`); `10–16`w/bullet (`<= 20` max, `<= 2` lines); `notesElaboration` `20–35`w/bullet.
+5. **Speaker Notes:** `80–120`w natural oral Vietnamese script with transition (non-empty, `>= 60`w min).
+6. **Sources:** Non-empty `sources[]` on all slides except `title` and `session_divider`.
+7. **Visual Lock:** 100% slides have 1 visual + non-empty `altText`; `>= 40%` academic kinds (`diagram`, `table`, `flowchart`, `timeline`, `process`, `circuit`, `comparison`, `tree`) when `>= 5` slides.
+8. **Layout & Type:** `16:9`, `marginPx: 30` (4 sides), `signatureOverlay.enabled: false`, H1 `40–46pt`, H2 `30–34pt`, Body `>= 26pt`, Bullets `>= 22–24pt` (min `22pt`), Caption `>= 18–20pt`, Education palette (`#2E5266`/`#6E8898`/`#9FB1BC`/`#2C3E50`/`#FFFFFF`), Unicode-only Vietnamese.
+9. **Covered KUs:** 9 core types (`concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`) require non-empty `coveredKUs`.
+10. **Optionals & Pedagogy:** Omit unused optional fields (no `"N/A"`); `>= 10%` `selfReadingHint: true`; `>= 30%` `guidingQuestions`.
+11. **Stage 4A Batch Wrapper:** `{ "slides": [...] }` (`3–5` slides/batch), sequential `slideNumber`, full `style` per slide.
+12. **Session Slide Cap:** 45m default (1 tiết) = `10–15` slides (`<= 15` target, `<= 18` hard cap); `--session-minutes 90` = `20–30` (`<= 30` target, `<= 35` hard cap).
 
 ## Compact Enum Cheatsheet
 
-**25 Canonical §9 Slide Types** (avoid legacy `content`/`action`/`conclusion` in new decks):
+**25 Canonical §9 Slide Types** (no legacy `content`/`action`/`conclusion`):
 - Opening (5): `title`, `hook`, `outcomes`, `agenda`, `session_divider`
 - Session (3): `check_previous_essay`, `check_previous_mcq`, `purpose`
 - Core (10): `section`, `concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`
@@ -68,21 +69,21 @@ Exact parity with `scripts/lint-gem-output.mjs --strict`:
 
 ## Recovery Commands
 
-- `REGENERATE SLIDE {X}` — Trim overflow/bullets while keeping `coveredKUs`, `objective`, `sources`.
-- `EXPAND VISUAL SPEC for Slide {X}` — Fill complete Visual Lock (`sourceAnchor`, labels, `renderDescription`, `visualSpec`, `altText`).
+- `REGENERATE SLIDE {X}` — Trim overflow/bullets; keep `coveredKUs`, `objective`, `sources`.
+- `EXPAND VISUAL SPEC for Slide {X}` — Fill Visual Lock (`sourceAnchor`, labels, `renderDescription`, `visualSpec`, `altText`).
 - `CONSISTENCY CHECK` — Audit 6 dimensions (coverage, session template, visuals/sources, bullets/notes, glossary, design/pedagogy).
 - `FIX COVERAGE GAP` — Resolve `Pending KU > 0` via ADD/MERGE until `Pending = 0`.
 - `CONTINUE` / `TIẾP TỤC` — Emit next batch of active stage and stop again.
 
 ## Local CLI Verification & Build Handoff
 
-- **Shell + Node 22 agents** (Claude Code, Codex CLI, Antigravity, Gemini CLI): After Stage 3 or Stage 4A, run strict lint (self-repair `<= 3` rounds until exit `0`), then merge and build PPTX:
+- **Shell + Node 22 agents** (Claude Code, Codex, Antigravity, Gemini CLI): After Stage 3/4A, run strict lint (`<= 3` repair rounds to exit `0`), merge, and build PPTX:
   ```bash
-  node scripts/lint-gem-output.mjs <file> --strict --json
+  node scripts/lint-gem-output.mjs <file> --strict --json [--session-minutes 45|90]
   node dist/cli.js merge <batches...> -o deck.json --strict
   node dist/cli.js convert deck.json --strict -o output.pptx
   ```
-- **Browser-only surfaces** (Gemini App Web / ChatGPT Project): Output the Quality Report checklist and offer `CONSISTENCY CHECK`.
+- **Browser-only** (Gemini Web / ChatGPT): Output Quality Report checklist and offer `CONSISTENCY CHECK`.
 
 ## Reference Routing
 

@@ -87,7 +87,7 @@ Mỗi buổi tiêu chuẩn dạy **1 tiết (45 phút)** (`periodsPerSession = 1
    - **Buổi 1:** `title` + `outcomes`/`agenda` (`2` slides, `4–5` phút).
    - **Buổi 2+:** **`2` slides liên tiếp (`6–8` phút)** = `1` `check_previous_essay` **TRƯỚC** (`1` câu tự luận/bài tập ngắn lên bảng, `4–5` phút) → `1` `check_previous_mcq` **SAU** (`2–3` câu MCQ nhanh, `2–3` phút).
 2. **PURPOSE (`purpose`):** `1` slide (`2–3` phút) — `3–4` mục tiêu CĐR ngắn + dàn ý tiết.
-3. **CORE CONTENT (`coreMinutes = 30` phút):** `8–11` slides (`28–32` phút, pacing `~3,0` phút/slide) — `concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`, kèm checkpoint `quiz`/`exercise`.
+3. **CORE CONTENT (`coreMinutes = 30` phút):** `6–11` slides (`28–32` phút, pacing `~3,0` phút/slide) — `concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`, kèm checkpoint `quiz`/`exercise`.
 4. **CLOSING (`conclusion_guidance`):** `1` slide (`4–5` phút) — recap `3` ý trọng tâm + nhiệm vụ tự học tiết sau.
 
 > **Ghi đè tùy chọn — Buổi kép 90 phút (2 tiết):** Khi người dùng hoặc đề cương yêu cầu rõ `periodsPerSession = 2`, áp dụng dải `20–30` slides/buổi, Hard Cap `<= 35`, Check-Previous `3–4` slides (`11–16` phút), `coreMinutes = 60` phút (`55–65` phút).
@@ -104,7 +104,7 @@ Mỗi buổi tiêu chuẩn dạy **1 tiết (45 phút)** (`periodsPerSession = 1
 |---|---|---|---|
 | Opening (Buổi 1) / Check-Previous (Buổi 2+) | Buổi 1: `4–5` phút (`title` + `outcomes`/`agenda`)<br>Buổi 2+: `6–8` phút (`4–5`p Essay + `2–3`p MCQ) | `2` slides | `11–16` phút (`3–4` slides: `1–2` Essay + `1–2` MCQ) |
 | Purpose (`purpose`) | `2–3` phút (`3–4` CĐR ngắn + dàn ý tiết) | `1` slide | `3–5` phút (`1` slide) |
-| Core Content | `28–32` phút (`coreMinutes = 30`p, ~`3,0`p/slide) | `8–11` slides | `55–65` phút (`coreMinutes = 60`p, `15–22` slides) |
+| Core Content | `28–32` phút (`coreMinutes = 30`p, ~`3,0`p/slide) | `6–11` slides | `55–65` phút (`coreMinutes = 60`p, `15–22` slides) |
 | Closing (`conclusion_guidance`) | `4–5` phút (recap `3` ý + tự học tiết sau) | `1` slide | `5–10` phút (`1–3` slides) |
 | **Tổng / buổi** | **Đúng `45` phút** *(vd. `7+3+30+5 = 45`p)* | **`10–15` slides (Hard Cap `<= 18`)** | **`90` phút (`20–30` slides, Hard Cap `<= 35`)** |
 
@@ -150,10 +150,10 @@ Trích xuất (nếu có dòng dạng `"THỜI GIAN Tổng số: 08 tiết"` ho�
 - Nếu tài liệu hoặc user ghi rõ buổi kép (`periodsPerSession = 2`, 90p/buổi) hay khung khác (`50p/tiết`, `3 tiết/buổi`) → ưu tiên theo tài liệu/yêu cầu user. Nếu không thấy mục thời gian → ghi `"(không thấy mục THỜI GIAN trong nguồn)"`.
 
 ### 6.2 KU-Based & Time-Based Sizing
-- **KU-based:** `BaseSlidesKU = ceil(KU_count × slidesPerKU)` *(tương đương `ceil(KU_count / KU_per_slide)`)*
-  - `DetailLevel = High` (chuẩn đại học tách Concept + Diagram/Example theo EDER): `1.5` slides/KU *(mặc định `1.5`, ≈ `0.67` KU/slide)*
-  - `DetailLevel = Medium`: `1.0–1.5` slides/KU *(mặc định `1.5` với chương dày khái niệm/sơ đồ; `1.0` với chương gọn)*
-  - `DetailLevel = Low`: `0.5–0.7` slides/KU *(tương đương `1.5–2.0` KU/slide cho bài tổng quan)*
+- **KU-based (công thức thống nhất):** `BaseSlidesKU = ceil(KU_count × 1.5)` *(mặc định `1.5` core slides/KU)*:
+  - **Mặc định chuẩn đại học (`slidesPerKU = 1.5`):** tách rõ Concept + Diagram/Example theo EDER.
+  - **KU phức tạp / EDER đầy đủ (`DetailLevel = High`):** `1.5–2.0` core slides/KU.
+  - **KU đơn giản (`DetailLevel = Low–Medium` gọn):** `1.0–1.2` core slides/KU.
 - **Time-based Core (tránh cộng trùng overhead):**
   - `coreMinutes` = tổng thời lượng Core Content (**`30` phút/buổi 45p mặc định**; `60` phút/buổi nếu ghi đè 90p).
   - `CoreSlidesTime = round(coreMinutes / minutesPerSlideBase)`

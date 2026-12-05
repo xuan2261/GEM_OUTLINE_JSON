@@ -1,6 +1,6 @@
 # GEM_OUTLINE_JSON - System Architecture
 
-> **SSOT:** Canonical Agent Skill **v5.1.0** tại [`../skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) (ZIP phát hành `lecture-slide-architect-v5.1.0.zip`); nhánh tương thích `.edu.vn` **v4.4.0** tại [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md); runtime chuẩn tại [`../src/cli.ts`](../src/cli.ts) (TypeScript — bản Python maintenance/frozen). Xem [`README.md`](README.md).
+> **SSOT:** Canonical Agent Skill **v5.1.1** tại [`../skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) (2 gói ZIP phát hành qua [`../scripts/pack-skill.mjs`](../scripts/pack-skill.mjs): `lecture-slide-architect-v5.1.1.zip` cho Gemini App Skills & `chatgpt-plugin-lecture-slide-architect-v5.1.1.zip` cho ChatGPT Web Plugin với `plugin.json` + `assets/icon.png` + `assets/logo.png`, OpenAI category `"Education & Research"`, `shortDescription` ≤ 30 chars); nhánh tương thích `.edu.vn` **v4.4.1** tại [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md); runtime chuẩn tại [`../src/cli.ts`](../src/cli.ts) (TypeScript — bản Python maintenance/frozen). Xem [`README.md`](README.md).
 
 ## 1. Tong Quan Kien Truc
 
@@ -17,13 +17,13 @@
                                     │
                                     ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│           PROCESSING LAYER (Agent Skill v5.1.0 / Gem v4.4.0)         │
+│           PROCESSING LAYER (Agent Skill v5.1.1 / Gem v4.4.1)         │
 ├─────────────────────────────────────────────────────────────────────┤
 │  STAGE 1 → STAGE 2A (Coverage Gate) → STAGE 2B → STAGE 3/3.5 → 4A/4B│
 │                                                                      │
-│  Canonical Skill (v5.1.0): skills/lecture-slide-architect/           │
+│  Canonical Skill (v5.1.1): skills/lecture-slide-architect/           │
 │    (SKILL.md + references/01..04b + assets/slide-schema.json)        │
-│  Compat Track .edu.vn (v4.4.0): GEM_LECTURE_PACKAGE_V4_OPTIMIZED/    │
+│  Compat Track .edu.vn (v4.4.1): GEM_LECTURE_PACKAGE_V4_OPTIMIZED/    │
 │    (01_MASTER_SPEC, 02_PROMPTS, 04_SLIDE_DESIGN_AND_GEM_KB, 03_BANANA)│
 └─────────────────────────────────────────────────────────────────────┘
                                     │
@@ -32,7 +32,7 @@
 │                 VALIDATION & OUTPUT LAYER                            │
 ├─────────────────────────────────────────────────────────────────────┤
 │  [Automated Linter] →  scripts/lint-gem-output.mjs                   │
-│                        (--session-minutes 45|90, MD & JSON)          │
+│                        (12 quality gates, --session-minutes 45|90)   │
 │  [Universal JSON]   →  json2slides (TS CLI: merge/validate/convert)  │
 │  [Banana-ready]     →  Simplified cho Nano Banana / Google Slides    │
 └─────────────────────────────────────────────────────────────────────┘
@@ -155,11 +155,11 @@ INPUT: Stage 2B Outline (Coverage Gate PASSED)
 
 ## 3. Component Relationships
 
-### 3.1 Spec Dependencies (Canonical Skill v5.1.0 & `.edu.vn` Compat v4.4.0)
+### 3.1 Spec Dependencies (Canonical Skill v5.1.1 & `.edu.vn` Compat v4.4.1)
 
 ```
-Canonical Skill v5.1.0 (skills/lecture-slide-architect/):
-  SKILL.md (Router + Hard Constraints)
+Canonical Skill v5.1.1 (skills/lecture-slide-architect/):
+  SKILL.md (Router + 12 Quality Gates + Hard Constraints)
     ├── references/01-stage1-analysis-and-sizing.md
     ├── references/02-stage2-pedagogy-and-outline.md
     ├── references/03-stage3-design-and-visual-prompts.md
@@ -167,7 +167,15 @@ Canonical Skill v5.1.0 (skills/lecture-slide-architect/):
     ├── references/04b-stage4b-banana-google-slides.md
     └── assets/slide-schema.json
 
-Compat Track .edu.vn v4.4.0 (GEM_LECTURE_PACKAGE_V4_OPTIMIZED/):
+Portable Skills-Only Plugin & Dual-ZIP Packager (v5.1.1):
+  plugin.json (agent-plugins.org 1.0; OpenAI "Education & Research", shortDescription <= 30 chars)
+  .agents/plugins/marketplace.json  |  .claude-plugin/plugin.json
+  assets/icon.png  |  assets/logo.png
+  scripts/pack-skill.mjs (npm run pack:skill)
+    ├── dist/releases/lecture-slide-architect-v5.1.1.zip                (Gemini App Skills)
+    └── dist/releases/chatgpt-plugin-lecture-slide-architect-v5.1.1.zip (ChatGPT Web Plugin)
+
+Compat Track .edu.vn v4.4.1 (GEM_LECTURE_PACKAGE_V4_OPTIMIZED/):
   01_MASTER_SPEC.md (SSOT — upload FIRST)
     ├── 02_PROMPTS.md                    (Stage 1 / 1.1 / 2A / 2B / 3 / 3.5 / 4A / 4B)
     ├── 04_SLIDE_DESIGN_AND_GEM_KB.md    (16:9 layout, EDU_DS_V1_MINI Stage 3.5, Gem KB)
@@ -546,20 +554,23 @@ BUOI 1                    BUOI 2                    BUOI N
 └─────────────────┘
 ```
 
-### 6.3 Automated GEM Linter & CLI Validation (v5.1.0 / v4.4.0)
+### 6.3 Automated GEM Linter & CLI Validation (v5.1.1 / v4.4.1 — 12 Quality Gates)
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │  scripts/lint-gem-output.mjs (Node 22 ESM, zero-dependency)      │
-│  + skills/lecture-slide-architect/assets/slide-schema.json       │
+│  12 Quality Gates + assets/slide-schema.json                     │
 ├─────────────────────────────────────────────────────────────────┤
-│  ├── Schema & Canonical Enums                                    │
-│  │    └── 25 canonical slide types & 11 visual.kind              │
-│  │    └── Required fields (altText, sources, marginPx: 30)       │
-│  └── Pedagogical & Session Rules (--session-minutes 45|90)       │
-│       └── 45p default: target 10-15, hard cap <= 18, 2 Check-Prev│
-│       └── 90p opt-in:  target 20-30, hard cap <= 35, 3-4 Check-P │
-│       └── Essay-before-MCQ ordering, academic visual >= 40%      │
+│  ├── Schema, Enums & Required Metadata (Gates 1-7)               │
+│  │    └── slideTypes (25), visualKinds (11, no icon),            │
+│  │        visualRatio (>=40%), checkPrevOrder (Essay->MCQ),      │
+│  │        sources, altText, safeMargin (marginPx: 30)            │
+│  └── Density, Pedagogy & Session Cap (Gates 8-12)                │
+│       └── bulletCount (4-6; <=3 L1), bulletWords (<=20w),        │
+│           speakerNotes (>=60w; 80-120w target), coveredKUs       │
+│       └── sessionSlideCap (--session-minutes 45|90):             │
+│           - 45p default: target <=15, hard cap <= 18             │
+│           - 90p opt-in:  target <=30, hard cap <= 35             │
 └─────────────────────────────────────────────────────────────────┘
          │
          ▼
@@ -570,7 +581,7 @@ BUOI 1                    BUOI 2                    BUOI N
 
 Usage:
 ```bash
-# Lint Stage 4A JSON hoac Stage 3 Markdown (mac dinh --session-minutes 45)
+# Lint 12 quality gates cho Stage 4A JSON hoac Stage 3 Markdown (mac dinh --session-minutes 45)
 node scripts/lint-gem-output.mjs output.json --strict
 node scripts/lint-gem-output.mjs output.json --session-minutes 45 --strict --json
 node scripts/lint-gem-output.mjs output_90m.json --session-minutes 90 --strict --json
@@ -614,19 +625,25 @@ node dist/cli.js validate output.json --strict -v
 
 ## 8. Deployment Considerations
 
-### 8.1 Distribution Channels (v5.1.0 & `.edu.vn` v4.4.0)
+### 8.1 Distribution Channels (v5.1.1 & `.edu.vn` v4.4.1)
 
 ```text
-1. Gemini App Skills (@gmail.com, v5.1.0):
-   - Upload dist/releases/lecture-slide-architect-v5.1.0.zip tai Customize -> Skills
-2. ChatGPT Projects / Plugins (v5.1.0):
-   - Dan skills/lecture-slide-architect/SKILL.md + upload 4 file references/ (01, 02, 03 + 04a hoac 04b)
-3. Gemini Workspace Education (.edu.vn — Compat v4.4.0 den >= 01/06/2027):
+1. Gemini App Skills (@gmail.com, v5.1.1):
+   - Upload dist/releases/lecture-slide-architect-v5.1.1.zip (SKILL.md at root) tai Customize -> Skills
+2. ChatGPT Web Plugin & Projects (v5.1.1):
+   - ChatGPT Web Plugin (Admin / Developer Portal / @plugin-creator):
+     Upload dist/releases/chatgpt-plugin-lecture-slide-architect-v5.1.1.zip
+     (plugin.json + assets/icon.png + assets/logo.png + skills/lecture-slide-architect/ at root;
+     OpenAI category "Education & Research", shortDescription <= 30 chars)
+   - ChatGPT Projects (Free / no-plugin fallback):
+     Dan skills/lecture-slide-architect/SKILL.md + upload 4 file references/ (01, 02, 03 + 04a hoac 04b)
+3. Gemini Workspace Education (.edu.vn — Compat v4.4.1 den >= 01/06/2027):
    - Upload 4 Knowledge files tu GEM_LECTURE_PACKAGE_V4_OPTIMIZED/ theo dung thu tu:
      01_MASTER_SPEC.md -> 02_PROMPTS.md -> 04_SLIDE_DESIGN_AND_GEM_KB.md -> 03_BANANA_MAPPING.md
 4. Coding Agents & QA Automation:
-   - Cai Portable Skills-Only Plugin (plugin.json / .agents / .claude-plugin)
-   - Kiem thu bang scripts/lint-gem-output.mjs --session-minutes 45|90 va evals/golden/
+   - Cai Portable Skills-Only Plugin (plugin.json / .agents/plugins/marketplace.json / .claude-plugin/plugin.json)
+   - Dong goi dong thoi 2 ZIP v5.1.1 qua `npm run pack:skill` (scripts/pack-skill.mjs)
+   - Kiem thu 12 quality gates bang scripts/lint-gem-output.mjs --session-minutes 45|90 va evals/golden/
 ```
 
 ### 8.2 Output Channels
@@ -635,8 +652,9 @@ node dist/cli.js validate output.json --strict -v
 |---------|--------|------|
 | PowerPoint | `.pptx` | `json2slides` TypeScript CLI (`src/cli.ts`, PptxGenJS) |
 | Google Slides | Banana JSON / Stage 3.5 | Nano Banana / Google Slides AI |
-| QA / CI | JSON / Markdown report | `scripts/lint-gem-output.mjs --session-minutes 45\|90` |
+| Release ZIPs | Dual deterministic ZIPs | `scripts/pack-skill.mjs` (`lecture-slide-architect-v5.1.1.zip` + `chatgpt-plugin-lecture-slide-architect-v5.1.1.zip`) |
+| QA / CI | JSON / Markdown report | `scripts/lint-gem-output.mjs` (12 quality gates, `--session-minutes 45\|90`) |
 
 ---
 
-*Document updated: 2026-12-04 | Synced with Canonical Skill v5.1.0 & `.edu.vn` Compat Package v4.4.0*
+*Document updated: 2026-12-05 | Synced with Canonical Skill v5.1.1 & `.edu.vn` Compat Package v4.4.1*

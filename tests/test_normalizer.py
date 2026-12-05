@@ -29,6 +29,36 @@ class TestNormalizeVisual:
         result = normalize_visual(visual)
         assert result['kind'] == 'text'
 
+    def test_default_specs_not_mutated_across_calls(self):
+        """Mutating nested defaults returned by normalize_visual never pollutes DEFAULT_SPECS."""
+        from src.normalizer import DEFAULT_SPECS
+
+        v1 = {
+            'kind': 'table',
+            'visualSpec': {'table': {'columns': ['A', 'B']}},
+        }
+        r1 = normalize_visual(v1)
+        r1['visualSpec']['table']['rows'].append(['1', '2'])
+
+        # Global DEFAULT_SPECS and subsequent normalizations must remain clean
+        assert DEFAULT_SPECS['table']['table']['rows'] == []
+
+        v2 = {
+            'kind': 'table',
+            'visualSpec': {'table': {'columns': ['X', 'Y']}},
+        }
+        r2 = normalize_visual(v2)
+        assert r2['visualSpec']['table']['rows'] == []
+
+    def test_null_visual_spec_does_not_crash(self):
+        """visualSpec: None is safely normalized without raising TypeError."""
+        visual = {'kind': 'diagram', 'visualSpec': None}
+        result = normalize_visual(visual)
+        assert isinstance(result['visualSpec'], dict)
+        assert 'diagram' in result['visualSpec']
+        assert result['visualSpec']['diagram']['nodes'] == []
+        assert result['visualSpec']['diagram']['edges'] == []
+
 
 class TestNormalizeSlide:
     """Test slide normalization."""

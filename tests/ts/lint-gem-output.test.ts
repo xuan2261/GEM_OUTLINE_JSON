@@ -4,7 +4,14 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 // @ts-expect-error ESM script module without companion .d.ts
-import { lintDeck } from '../../scripts/lint-gem-output.mjs';
+import {
+  countWords,
+  lintDeck,
+  parseJsonDeck,
+  parseMarkdownPrompts,
+  LEVEL1_SLIDE_TYPES,
+  LEVEL_1_TYPES,
+} from '../../scripts/lint-gem-output.mjs';
 
 const REPO_ROOT = resolve(__dirname, '..', '..');
 const LINTER_SCRIPT = join(REPO_ROOT, 'scripts', 'lint-gem-output.mjs');
@@ -83,7 +90,7 @@ afterEach(async () => {
 describe('lint-gem-output Metric #12 (session-slide-cap)', () => {
   it('passes a 45-min session with 12 slides (Buổi 1)', () => {
     const report = lintDeck(buildParsedDeck(12, 'Buổi 1'));
-    expect(report.version).toBe('v5.1.0 (45-min default)');
+    expect(report.version).toBe('v5.1.1 (45-min default)');
     expect(report.sessionMinutes).toBe(45);
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
@@ -177,5 +184,219 @@ describe('lint-gem-output Metric #12 (session-slide-cap)', () => {
     expect(mergedReport.errorCount).toBe(0);
     expect(mergedReport.warningCount).toBe(0);
     expect(mergedReport.metrics.sessionSlideCap.status).toBe('PASS');
+  });
+});
+
+describe('lint-gem-output v5.1.1 security & parity regressions', () => {
+  it('avoids ReDoS in countWords() on 60k quote characters (< 200ms)', () => {
+    const leadingQuotes = '"'.repeat(60_000) + 'a';
+    const sandwichedQuotes = 'a' + '"'.repeat(60_000) + 'a';
+    const onlyQuotes = '"'.repeat(60_000);
+
+    const start = performance.now();
+    expect(countWords(leadingQuotes)).toBe(1);
+    expect(countWords(sandwichedQuotes)).toBe(1);
+    expect(countWords(onlyQuotes)).toBe(0);
+
+    const slide = makeValidSlide(1, 'Buổi 1');
+    slide.bulletsOnSlide[0] = sandwichedQuotes;
+    const report = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      slides: [slide],
+    });
+    const elapsedMs = performance.now() - start;
+
+    expect(report.errorCount).toBe(0);
+    expect(elapsedMs).toBeLessThan(200);
+  });
+
+  it('unifies all 13 Level 1 types so purpose and check_previous_essay with 2 bullets PASS --strict', async () => {
+    expect(LEVEL_1_TYPES).toBe(LEVEL1_SLIDE_TYPES);
+    expect(LEVEL1_SLIDE_TYPES.size).toBe(13);
+    for (const t of [
+      'title',
+      'hook',
+      'outcomes',
+      'agenda',
+      'session_divider',
+      'check_previous_essay',
+      'check_previous_mcq',
+      'purpose',
+      'section',
+      'exercise',
+      'quiz',
+      'references',
+      'appendix',
+    ]) {
+      expect(LEVEL1_SLIDE_TYPES.has(t)).toBe(true);
+    }
+
+    const dir = await makeTempDir('lint-level1-strict-');
+    const deckPath = join(dir, 'level1.stage4a.json');
+    const slides = [
+      {
+        ...makeValidSlide(1, 'Buổi 1'),
+        type: 'purpose',
+        bulletsOnSlide: [
+          'Trình bày mục tiêu nhận thức trọng tâm của chương học.',
+          'Kết nối bài học với bài tập thiết kế mạch thực hành.',
+        ],
+      },
+      {
+        ...makeValidSlide(2, 'Buổi 1'),
+        type: 'check_previous_essay',
+        bulletsOnSlide: [
+          'Câu hỏi tự luận 1: Phân tích nguyên lý mạch RC tích phân.',
+          'Câu hỏi tự luận 2: Giải thích ảnh hưởng hằng số thời gian τ.',
+        ],
+      },
+      {
+        ...makeValidSlide(3, 'Buổi 1'),
+        type: 'check_previous_mcq',
+        bulletsOnSlide: [
+          'Câu hỏi trắc nghiệm nhanh kiểm tra công thức hằng số thời gian.',
+        ],
+      },
+      {
+        ...makeValidSlide(4, 'Buổi 1'),
+        type: 'outcomes',
+        bulletsOnSlide: [
+          'LO1: Phân tích được đáp ứng quá độ của mạch xung cơ bản.',
+          'LO2: Tính toán chính xác thông số linh kiện theo yêu cầu thiết kế.',
+        ],
+      },
+      {
+        ...makeValidSlide(5, 'Buổi 1'),
+        type: 'references',
+        bulletsOnSlide: ['Giáo trình Kỹ thuật Xung, Chương 1–2, NXB ĐHQG.'],
+      },
+    ];
+    await writeFile(deckPath, JSON.stringify({ slides }, null, 2), 'utf-8');
+
+    const report = runLinterCliJson([deckPath, '--strict']);
+    expect(report.passed).toBe(true);
+    expect(report.errorCount).toBe(0);
+    expect(report.warningCount).toBe(0);
+    expect(report.metrics.bulletCount.label).toBe('Bullet count (4–6 core; 0–6 L1; ≤10 max)');
+    expect(report.metrics.bulletCount.status).toBe('PASS');
+
+    // Core content slide with 2 bullets must still trigger a bullet-count warning
+    const coreSlide = makeValidSlide(1, 'Buổi 1');
+    coreSlide.bulletsOnSlide = ['Bullet 1 ngắn gọn.', 'Bullet 2 ngắn gọn.'];
+    const coreReport = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      slides: [coreSlide],
+    });
+    expect(coreReport.warningCount).toBe(1);
+    expect(coreReport.warnings[0].rule).toBe('bullet-count');
+  });
+
+  it('fails Essay -> MCQ -> Essay interleaving in the same session and passes Essay -> Essay -> MCQ', () => {
+    const interleaved = [
+      { ...makeValidSlide(1, 'Buổi 2'), type: 'check_previous_essay' },
+      { ...makeValidSlide(2, 'Buổi 2'), type: 'check_previous_mcq' },
+      { ...makeValidSlide(3, 'Buổi 2'), type: 'check_previous_essay' },
+    ];
+    const failReport = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      slides: interleaved,
+    });
+    expect(failReport.errorCount).toBe(1);
+    expect(failReport.errors[0].rule).toBe('check-previous-order');
+    expect(failReport.errors[0].slideNumber).toBe(3);
+    expect(failReport.metrics.checkPrevOrder.status).toBe('FAIL');
+
+    const ordered = [
+      { ...makeValidSlide(1, 'Buổi 2'), type: 'check_previous_essay' },
+      { ...makeValidSlide(2, 'Buổi 2'), type: 'check_previous_essay' },
+      { ...makeValidSlide(3, 'Buổi 2'), type: 'check_previous_mcq' },
+    ];
+    const passReport = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      slides: ordered,
+    });
+    expect(passReport.errorCount).toBe(0);
+    expect(passReport.metrics.checkPrevOrder.status).toBe('PASS');
+  });
+
+  it('parses Markdown with bold keys (- **Type:**, - **Kind:**) and header-only - **Bullets (On-slide):** with 0 fake "**" bullets', () => {
+    const md = [
+      '### SLIDE 01: Cơ chế hoạt động của mạch tạo xung',
+      '',
+      '**METADATA**',
+      '- **Slide:** 01 | **Type:** concept | **Session:** Buổi 1 | **Section:** S1 | **Covered KUs:** [KU-01, KU-02]',
+      '',
+      '**CONTENT**',
+      '- **Bullets (On-slide):**',
+      '  - Định nghĩa chuẩn hóa các thành phần cơ bản trong hệ thống bài giảng học thuật.',
+      '  - Phân tích mối liên hệ trực tiếp giữa tín hiệu đầu vào và đáp ứng đầu ra.',
+      '  - So sánh ưu nhược điểm của từng cấu trúc mạch trong điều kiện hoạt động chuẩn.',
+      '  - Tổng hợp các bước kiểm chứng thông số kỹ thuật trước khi triển khai thực tế.',
+      '- **Notes elaboration:**',
+      '  - Phần giải thích chi tiết dành cho giảng viên trình bày trên lớp.',
+      '',
+      '**VISUAL**',
+      '- **Kind:** diagram',
+      '- **Mode:** reconstruct',
+      '- **Alt text:** Sơ đồ khối minh họa cơ chế hoạt động của mạch tạo xung cơ bản.',
+      '- **Source anchor:** Giáo trình Chương 1, Hình 1.1',
+      '',
+      '**STYLE**',
+      '- **Ratio:** 16:9 | **Safe margin:** 30px',
+      '',
+      '**SPEAKER NOTES**',
+      VALID_SPEAKER_NOTES,
+      '',
+      '**SOURCES**',
+      '- Giáo trình Chương 1, Mục 1.1',
+      '---',
+    ].join('\n');
+
+    const parsed = parseMarkdownPrompts(md);
+    expect(parsed.slides).toHaveLength(1);
+    const s = parsed.slides[0];
+    expect(s.type).toBe('concept');
+    expect(s.session).toBe('Buổi 1');
+    expect(s.section).toBe('S1');
+    expect(s.coveredKUs).toEqual(['KU-01', 'KU-02']);
+    expect(s.visual?.kind).toBe('diagram');
+    expect(s.visual?.mode).toBe('reconstruct');
+    expect(s.style?.layout?.marginPx).toBe(30);
+    expect(s.bulletsOnSlide).toHaveLength(4);
+    expect(s.bulletsOnSlide.some((b: string) => b.trim() === '**')).toBe(false);
+
+    const report = lintDeck(parsed);
+    expect(report.errorCount).toBe(0);
+    expect(report.warningCount).toBe(0);
+  });
+
+  it('supports fenced ```json ... ``` input in JSON mode', async () => {
+    const inner = JSON.stringify({ slides: [makeValidSlide(1, 'Buổi 1')] }, null, 2);
+    const fenced = '```json\n' + inner + '\n```\n';
+
+    const parsed = parseJsonDeck(fenced);
+    expect(parsed.slides).toHaveLength(1);
+    expect(parsed.slides[0].type).toBe('concept');
+
+    const dir = await makeTempDir('lint-fenced-json-');
+    const fencedPath = join(dir, 'fenced.stage4a.json');
+    await writeFile(fencedPath, fenced, 'utf-8');
+
+    const report = runLinterCliJson([fencedPath, '--strict']);
+    expect(report.passed).toBe(true);
+    expect(report.errorCount).toBe(0);
+    expect(report.warningCount).toBe(0);
   });
 });

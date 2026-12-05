@@ -103,18 +103,22 @@ export function normalizeSlide(slide: SlideItem): SlideItem {
  */
 export function normalizeDeck(data: SlideData): NormalizedSlideData {
   const result = deepClone(data);
+  const isBatchWrapper = result.deckName === undefined && result.totalSlides === undefined;
 
-  // Normalize each slide
-  const slides = Array.isArray(result.slides) ? result.slides.map(normalizeSlide) : [];
-
-  // Ensure deckName exists
-  const deckName =
-    typeof result.deckName === 'string' && result.deckName.trim().length > 0
-      ? result.deckName
-      : 'Untitled';
-
-  // Ensure totalSlides matches actual slide count
-  const totalSlides = slides.length;
+  // Normalize each slide while preserving valid positive integer slideNumbers
+  const slides = Array.isArray(result.slides)
+    ? result.slides.map((slide, index) => {
+        const normalizedSlide = normalizeSlide(slide);
+        const hasValidSlideNumber =
+          typeof normalizedSlide.slideNumber === 'number' &&
+          Number.isInteger(normalizedSlide.slideNumber) &&
+          normalizedSlide.slideNumber >= 1;
+        if (!hasValidSlideNumber) {
+          normalizedSlide.slideNumber = index + 1;
+        }
+        return normalizedSlide;
+      })
+    : [];
 
   // Default color palette
   const colorPalette = result.colorPalette || {
@@ -124,6 +128,25 @@ export function normalizeDeck(data: SlideData): NormalizedSlideData {
     text: '#2C3E50',
     background: '#FFFFFF',
   };
+
+  // Preserve Stage 4A batch-wrapper semantics (omitting deckName & totalSlides)
+  // so multi-batch decks starting at slideNumber > 1 remain valid under validateAll.
+  if (isBatchWrapper) {
+    return {
+      ...result,
+      colorPalette,
+      slides,
+    } as NormalizedSlideData;
+  }
+
+  // Ensure deckName exists for full decks
+  const deckName =
+    typeof result.deckName === 'string' && result.deckName.trim().length > 0
+      ? result.deckName
+      : 'Untitled';
+
+  // Ensure totalSlides matches actual slide count
+  const totalSlides = slides.length;
 
   return {
     ...result,

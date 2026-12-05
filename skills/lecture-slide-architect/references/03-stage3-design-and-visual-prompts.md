@@ -65,11 +65,11 @@ Chỉ dùng cho biểu đồ/sơ đồ nhiều chuỗi dữ liệu — **Okabe-I
 |---|---|---|
 | `two-column-40-60` (mặc định) | Text trái `40–45%` \| 1 Visual chính phải `55–60%` | `concept`, `mechanism`, `example`, `application`, `workflow`, `tool` |
 | `visual-dominant` | Visual `65–75%` trung tâm + caption + `2–4` nhãn | `diagram`, `table`, `comparison` |
-| `two-column-split` | 2 cột cân bằng `50/50` | `comparison`, `check_previous_mcq`, `exercise` |
+| `two-column-split` | 2 cột cân bằng `50/50` | `comparison`, `check_previous_essay`, `check_previous_mcq`, `exercise`, `quiz` |
 | `grid-2x2` | 4 ô cân đối | `outcomes`, `agenda`, `recap`, `summary` |
-| `centered-focus` (Level 1) | Tiêu đề lớn + `0–3` dòng ngữ cảnh + visual tối giản | `title`, `hook`, `section`, `session_divider`, `purpose` |
+| `centered-focus` (Level 1) | Tiêu đề lớn + `0–3` dòng ngữ cảnh + visual tối giản | `title`, `hook`, `section`, `session_divider`, `purpose`, `references`, `appendix` |
 
-- **Density Level:** Level 1 (`0–3` bullets + 1 visual gọn) | Level 2 (`4–6` bullets + 1 visual + `1–2` boxes) | Level 3 (`4–6` bullets + bảng tổng hợp + boxes).
+- **Density Level:** Level 1 — 13 `LEVEL_1_TYPES` (`title`, `hook`, `outcomes`, `agenda`, `session_divider`, `check_previous_essay`, `check_previous_mcq`, `purpose`, `section`, `exercise`, `quiz`, `references`, `appendix`: `0–6` bullets, ưu tiên `0–3` trên `title`/`hook`/`section`/`session_divider`/`references`/`appendix` + 1 visual gọn) | Level 2 (9 Core types: `4–6` bullets + 1 visual + `1–2` boxes) | Level 3 (Closing `recap`/`conclusion_guidance`/`summary`: `4–6` bullets + bảng tổng hợp + boxes).
 
 ### 1.6 Animation & Accessibility (WCAG)
 - **Animation:** Chỉ `Appear | Fade | None` (khuyến nghị `Appear` cho bullet/label).
@@ -98,9 +98,9 @@ Chỉ dùng cho biểu đồ/sơ đồ nhiều chuỗi dữ liệu — **Okabe-I
 Dùng cho team review/designer và kiểm định tự động bằng `scripts/lint-gem-output.mjs`. *(Nếu dán vào Google Slides AI / Nano Banana prose mode → dùng **Stage 3.5** ở Mục 3.)*
 
 ### Workflow 3 pha
-1. **Phase 3.1 (Extraction Gate từ Stage 2B):** Xác nhận 25 canonical `type`, 11 canonical `visual.kind`, `bulletsOnSlide` (`4–6` max 6 cho 60/40; `0–3` Level 1), lược bỏ field tùy chọn không áp dụng (không `"N/A"`), `speakerNotes` `80–120` từ văn nói, `visual` (`mode`, `altText`, `renderDescription`), `sources` không rỗng.
+1. **Phase 3.1 (Extraction Gate từ Stage 2B):** Xác nhận 25 canonical `type`, 11 canonical `visual.kind`, `bulletsOnSlide` (`4–6` max 6 cho Core/Closing Level 2–3; `0–6` [ưu tiên `0–3` mở đầu/phân cách/tham khảo/phụ lục] cho 13 Level 1 types), lược bỏ field tùy chọn không áp dụng (không `"N/A"`), `speakerNotes` `80–120` từ văn nói, `visual` (`mode`, `altText`, `renderDescription`), `sources` không rỗng.
 2. **Phase 3.2 (Design System Injection):** Khóa chặt bảng màu, typography, `16:9`, `marginPx: 30`, `signatureOverlay.enabled: false`, animation, WCAG AA `>= 4.5:1` và Subject→Style mapping.
-3. **Phase 3.3 (Output & Batching):** Xuất từng lô **`5–8` slides**, dừng chờ `CONTINUE` / `TIẾP TỤC`. Với agent có shell, chạy `node scripts/lint-gem-output.mjs <stage3.md> --strict --json` sau mỗi lô (self-repair `<= 3` vòng tới exit `0`).
+3. **Phase 3.3 (Output & Batching):** Xuất từng lô **`5–8` slides**, dừng chờ `CONTINUE` / `TIẾP TỤC`. Với agent có shell, chạy `node scripts/lint-gem-output.mjs <stage3.md> --strict --json [--session-minutes 45|90]` sau mỗi lô (self-repair `<= 3` vòng tới exit `0`).
 
 ### Stage 3 Prompt & Output Template (Tương thích 100% với `lint-gem-output.mjs`)
 ```text
@@ -118,7 +118,7 @@ Mỗi slide xuất đúng cấu trúc heading độc lập sau để tương th�
 
 **CONTENT**
 - Bullets (On-slide):
-  - [4–6 bullets, max 6, 10–16 từ/bullet cho 60/40; 0–3 cho Level 1]
+  - [4–6 bullets, max 6, 10–16 từ/bullet cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 mở đầu/phân cách) cho 13 Level 1 types]
 - Notes elaboration:
   - [20–35 từ tương ứng mỗi bullet]
 - [Chỉ ghi Definition box / Remember box / Key terms / Mini-check / Guiding questions khi thực sự áp dụng — lược bỏ hoàn toàn nếu không có]
@@ -184,9 +184,9 @@ TONE: [Academic, clear, structured, serious — tinh chỉnh nhẹ theo SubjectT
 LAYOUT: [Bố cục đại học sạch: ưu tiên 2 cột Text trái 40–45% và đúng 1 visual chính phải 55–60%; hoặc bố cục tập trung cho Level 1. Dùng callout box gọn cho Định nghĩa/Công thức/Ghi nhớ nếu có. Không icon trang trí, không gradient nặng, không số trang/footer/logo tự tạo.]
 
 CONTENT (On-slide Vietnamese text — keep verbatim):
-- [4–6 bullets, 10–16 từ/bullet cho 60/40; 0–3 bullets cho Level 1; thuần Unicode]
+- [4–6 bullets, 10–16 từ/bullet cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 mở đầu/phân cách) cho 13 Level 1 types; thuần Unicode]
 
-VISUAL (16:9, strict lock — kind: [diagram|table|flowchart|timeline|process|circuit|comparison|image]):
+VISUAL (16:9, strict lock — kind: [diagram|table|flowchart|timeline|process|image|circuit|comparison|tree|list|text]):
 Caption: [1 dòng chú thích tiếng Việt dưới visual]
 WHAT: [Mô tả ngôn ngữ tự nhiên rõ bố cục trái/giữa/phải/trên/dưới, các khối và chiều mũi tên, bám sourceAnchor]
 MUST INCLUDE: [Nhãn tiếng Việt/ký hiệu Unicode bắt buộc]

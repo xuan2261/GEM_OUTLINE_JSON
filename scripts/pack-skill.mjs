@@ -24,6 +24,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
 } from 'node:fs';
@@ -49,6 +50,24 @@ export const SKILL_NAME_REGEX = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 export const MAX_NAME_LENGTH = 64;
 export const MAX_DESCRIPTION_LENGTH = 1024;
+export const MAX_OPENAI_DISPLAY_NAME_LENGTH = 30;
+export const MAX_OPENAI_SHORT_DESCRIPTION_LENGTH = 30;
+export const OPENAI_CATEGORIES = new Set([
+  'Education & Research',
+  'Productivity',
+  'Developer Tools',
+  'Business',
+  'Design',
+  'Data & Analytics',
+  'Writing',
+  'Communication',
+  'Lifestyle',
+  'Entertainment',
+  'Finance',
+  'Marketing',
+  'Sales',
+  'Support',
+]);
 export const MAX_BODY_TOKENS = 3000;
 export const WARN_BODY_TOKENS = 2900;
 export const CHARS_PER_TOKEN = 3.2;
@@ -127,7 +146,7 @@ export function getDefaultChatGptPluginRelZip(version) {
 }
 
 const DEFAULT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '5.1.0';
+export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '5.1.1';
 export const DEFAULT_OUT_REL_ZIP = getDefaultOutRelZip(EXPECTED_PLUGIN_VERSION);
 export const DEFAULT_CHATGPT_PLUGIN_REL_ZIP = getDefaultChatGptPluginRelZip(EXPECTED_PLUGIN_VERSION);
 
@@ -652,43 +671,101 @@ function scanManifestNode(node, manifestLabel, jsonPath, errors) {
 
 /**
  * Validate a relative path referenced by a manifest stays inside repoRoot,
- * contains no `..`, does not point to `dist/`, and exists on disk.
+ * contains no `..`, contains no symlinks along any component, does not point
+ * to `dist/`, exists on disk, and its realpath stays inside repoRoot.
  *
  * @param {unknown} relPath
  * @param {string} label
  * @param {string} rootResolved
  * @param {string[]} errors
+ * @param {{ mustBeFile?: boolean, strictlyInsideRoot?: boolean }} [options]
  */
-function validateManifestRelativePath(relPath, label, rootResolved, errors) {
+function validateManifestRelativePath(relPath, label, rootResolved, errors, options = {}) {
+  const { mustBeFile = false, strictlyInsideRoot = false } = options;
+
   if (typeof relPath !== 'string' || relPath.trim() === '') {
     errors.push(`${label}: expected a non-empty relative path string`);
     return;
   }
 
-  if (isAbsolute(relPath)) {
+  if (relPath.includes('\0')) {
+    errors.push(`${label}: NUL byte is not allowed in path`);
+    return;
+  }
+
+  const trimmedRel = relPath.trim();
+  const posixRel = trimmedRel.replace(/\\/g, '/');
+
+  if (
+    isAbsolute(trimmedRel) ||
+    posixRel.startsWith('/') ||
+    /^[A-Za-z]:\//.test(posixRel)
+  ) {
     errors.push(`${label}: absolute paths are not allowed ("${relPath}")`);
     return;
   }
 
-  if (/(^|[\\/])\.\.([\\/]|$)/.test(relPath)) {
+  const rawSegments = posixRel.split('/').filter((seg) => seg !== '');
+  if (rawSegments.includes('..')) {
     errors.push(`${label}: path traversal ("../") is not allowed ("${relPath}")`);
     return;
   }
 
-  const normalizedRel = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  const cleanSegments = rawSegments.filter((seg) => seg !== '.');
+  const normalizedRel = cleanSegments.join('/');
   if (normalizedRel === 'dist' || normalizedRel.startsWith('dist/')) {
     errors.push(`${label}: manifest path must point to git-tracked sources, never dist/ ("${relPath}")`);
     return;
   }
 
-  const target = resolve(rootResolved, relPath);
+  const target = resolve(rootResolved, ...cleanSegments);
   if (target !== rootResolved && !target.startsWith(rootResolved + sep)) {
     errors.push(`${label}: resolved path escapes repo root ("${relPath}")`);
     return;
   }
 
+  if (strictlyInsideRoot && target === rootResolved) {
+    errors.push(`${label}: path must point to a file strictly inside repo root ("${relPath}")`);
+    return;
+  }
+
+  // Walk every component inside repoRoot and fail closed on symlinks (including broken symlinks)
+  let current = rootResolved;
+  for (const seg of cleanSegments) {
+    current = join(current, seg);
+    let stat;
+    try {
+      stat = lstatSync(current);
+    } catch {
+      errors.push(`${label}: referenced path "${relPath}" does not exist inside repo root`);
+      return;
+    }
+    if (stat.isSymbolicLink()) {
+      errors.push(`${label}: symlink is not allowed ("${relPath}")`);
+      return;
+    }
+  }
+
   if (!existsSync(target)) {
     errors.push(`${label}: referenced path "${relPath}" does not exist inside repo root`);
+    return;
+  }
+
+  if (mustBeFile) {
+    const targetStat = lstatSync(target);
+    if (!targetStat.isFile()) {
+      errors.push(`${label}: referenced path "${relPath}" must be a regular file`);
+      return;
+    }
+  }
+
+  const rootReal = realpathSync(rootResolved);
+  const targetReal = realpathSync(target);
+  if (
+    (strictlyInsideRoot && targetReal === rootReal) ||
+    (targetReal !== rootReal && !targetReal.startsWith(rootReal + sep))
+  ) {
+    errors.push(`${label}: realpath escapes repo root ("${relPath}")`);
   }
 }
 
@@ -764,7 +841,7 @@ export function validateManifests(repoRoot) {
       targetVersion = rootPlugin.version;
     } else {
       errors.push(
-        `plugin.json: "version" must be a valid SemVer string (e.g. "5.1.0"), got "${String(rootPlugin.version ?? '')}"`
+        `plugin.json: "version" must be a valid SemVer string (e.g. "5.1.1"), got "${String(rootPlugin.version ?? '')}"`
       );
     }
     if (typeof rootPlugin.description !== 'string' || rootPlugin.description.trim() === '') {
@@ -783,12 +860,39 @@ export function validateManifests(repoRoot) {
     if (openaiExt && typeof openaiExt === 'object') {
       const iface = openaiExt.interface;
       if (iface && typeof iface === 'object') {
+        if (typeof iface.displayName !== 'string' || iface.displayName.trim() === '') {
+          errors.push(
+            'plugin.json extensions["com.openai"].interface.displayName must be a non-empty string'
+          );
+        } else if (iface.displayName.length > MAX_OPENAI_DISPLAY_NAME_LENGTH) {
+          errors.push(
+            `plugin.json extensions["com.openai"].interface.displayName exceeds ${MAX_OPENAI_DISPLAY_NAME_LENGTH} characters (${iface.displayName.length} chars)`
+          );
+        }
+
+        if (typeof iface.shortDescription !== 'string' || iface.shortDescription.trim() === '') {
+          errors.push(
+            'plugin.json extensions["com.openai"].interface.shortDescription must be a non-empty string'
+          );
+        } else if (iface.shortDescription.length > MAX_OPENAI_SHORT_DESCRIPTION_LENGTH) {
+          errors.push(
+            `plugin.json extensions["com.openai"].interface.shortDescription exceeds ${MAX_OPENAI_SHORT_DESCRIPTION_LENGTH} characters (${iface.shortDescription.length} chars)`
+          );
+        }
+
+        if (typeof iface.category !== 'string' || !OPENAI_CATEGORIES.has(iface.category)) {
+          errors.push(
+            `plugin.json extensions["com.openai"].interface.category must be an official OpenAI category (got "${String(iface.category ?? '')}")`
+          );
+        }
+
         if (iface.composerIcon !== undefined) {
           validateManifestRelativePath(
             iface.composerIcon,
             'plugin.json extensions["com.openai"].interface.composerIcon',
             rootResolved,
-            errors
+            errors,
+            { mustBeFile: true, strictlyInsideRoot: true }
           );
         }
         if (iface.logo !== undefined) {
@@ -796,7 +900,8 @@ export function validateManifests(repoRoot) {
             iface.logo,
             'plugin.json extensions["com.openai"].interface.logo',
             rootResolved,
-            errors
+            errors,
+            { mustBeFile: true, strictlyInsideRoot: true }
           );
         }
       }
@@ -809,6 +914,25 @@ export function validateManifests(repoRoot) {
 
     if (typeof marketplace.name !== 'string' || marketplace.name.trim() === '') {
       errors.push('.agents/plugins/marketplace.json: missing non-empty "name"');
+    }
+
+    if (
+      marketplace.interface &&
+      typeof marketplace.interface === 'object' &&
+      marketplace.interface.displayName !== undefined
+    ) {
+      if (
+        typeof marketplace.interface.displayName !== 'string' ||
+        marketplace.interface.displayName.trim() === ''
+      ) {
+        errors.push(
+          '.agents/plugins/marketplace.json interface.displayName must be a non-empty string'
+        );
+      } else if (marketplace.interface.displayName.length > MAX_OPENAI_DISPLAY_NAME_LENGTH) {
+        errors.push(
+          `.agents/plugins/marketplace.json interface.displayName exceeds ${MAX_OPENAI_DISPLAY_NAME_LENGTH} characters (${marketplace.interface.displayName.length} chars)`
+        );
+      }
     }
 
     if (!Array.isArray(marketplace.plugins) || marketplace.plugins.length === 0) {
@@ -837,6 +961,13 @@ export function validateManifests(repoRoot) {
           } else if (targetVersion && entry.version !== targetVersion) {
             errors.push(
               `.agents/plugins/marketplace.json plugins[${idx}]: expected version "${targetVersion}" (matching plugin.json), got "${String(entry.version)}"`
+            );
+          }
+        }
+        if (entry.category !== undefined || entry.name === EXPECTED_PLUGIN_NAME) {
+          if (typeof entry.category !== 'string' || !OPENAI_CATEGORIES.has(entry.category)) {
+            errors.push(
+              `.agents/plugins/marketplace.json plugins[${idx}].category must be an official OpenAI category (got "${String(entry.category ?? '')}")`
             );
           }
         }
@@ -875,7 +1006,7 @@ export function validateManifests(repoRoot) {
       claudeVersion = claudePlugin.version;
     } else {
       errors.push(
-        `.claude-plugin/plugin.json: "version" must be a valid SemVer string (e.g. "5.1.0"), got "${String(claudePlugin.version ?? '')}"`
+        `.claude-plugin/plugin.json: "version" must be a valid SemVer string (e.g. "5.1.1"), got "${String(claudePlugin.version ?? '')}"`
       );
     }
     if (typeof claudePlugin.description !== 'string' || claudePlugin.description.trim() === '') {
@@ -1048,7 +1179,7 @@ export function packSkillZip(skillDir, outZipPath) {
 }
 
 const PYTHON_PLUGIN_ZIP_BUILDER = `
-import json, os, sys, zipfile
+import json, os, posixpath, re, sys, zipfile
 
 manifest_json_path = os.path.abspath(sys.argv[1])
 repo_root = os.path.abspath(sys.argv[2])
@@ -1056,28 +1187,92 @@ skill_dir = os.path.abspath(sys.argv[3])
 skill_name = sys.argv[4]
 out_zip = os.path.abspath(sys.argv[5])
 
+repo_root_real = os.path.realpath(repo_root)
+skill_dir_real = os.path.realpath(skill_dir)
+
+def is_strictly_inside(parent_real, child_real):
+    try:
+        return os.path.commonpath([parent_real, child_real]) == parent_real and child_real != parent_real
+    except ValueError:
+        return False
+
+if os.path.islink(manifest_json_path) or not os.path.isfile(manifest_json_path):
+    raise ValueError(f"plugin.json must be a regular non-symlink file: {manifest_json_path!r}")
+
+if not is_strictly_inside(repo_root_real, os.path.realpath(manifest_json_path)):
+    raise ValueError(f"plugin.json realpath escapes repo root: {manifest_json_path!r}")
+
+if os.path.islink(skill_dir) or not os.path.isdir(skill_dir):
+    raise ValueError(f"skill_dir must be a regular non-symlink directory: {skill_dir!r}")
+
+def resolve_safe_asset(rel_raw, label):
+    if not isinstance(rel_raw, str) or not rel_raw.strip():
+        raise ValueError(f"{label}: expected a non-empty relative path string")
+    if chr(0) in rel_raw:
+        raise ValueError(f"{label}: NUL byte is not allowed")
+
+    normalized = rel_raw.strip().replace(chr(92), "/")
+    if normalized.startswith("/") or re.match(r"^[A-Za-z]:/", normalized) or os.path.isabs(normalized):
+        raise ValueError(f"{label}: absolute path is not allowed: {rel_raw!r}")
+
+    raw_parts = [p for p in normalized.split("/") if p != ""]
+    if any(p == ".." for p in raw_parts):
+        raise ValueError(f"{label}: path traversal ('..') is not allowed: {rel_raw!r}")
+
+    parts = [p for p in raw_parts if p != "."]
+    if not parts:
+        raise ValueError(f"{label}: empty relative path: {rel_raw!r}")
+
+    zip_rel = posixpath.join(*parts)
+    if zip_rel == "dist" or zip_rel.startswith("dist/"):
+        raise ValueError(f"{label}: asset path must not reference dist/: {rel_raw!r}")
+
+    # Walk every path component under repo_root and reject any symlink
+    cur = repo_root
+    for part in parts:
+        cur = os.path.join(cur, part)
+        if os.path.islink(cur):
+            raise ValueError(f"{label}: symlink is not allowed: {rel_raw!r}")
+
+    abs_p = os.path.abspath(os.path.join(repo_root, *parts))
+    if not os.path.isfile(abs_p):
+        raise ValueError(f"{label}: referenced asset file does not exist: {rel_raw!r}")
+
+    real_p = os.path.realpath(abs_p)
+    if not is_strictly_inside(repo_root_real, real_p):
+        raise ValueError(f"{label}: realpath escapes repo root: {rel_raw!r}")
+
+    return (zip_rel, abs_p)
+
 entries = [("plugin.json", manifest_json_path)]
 
-# Include declared OpenAI interface icon/logo assets under ./assets/ if present
+# Include declared OpenAI interface icon/logo assets under repo root if declared
 with open(manifest_json_path, 'r', encoding='utf-8') as f:
     manifest = json.load(f)
 
-iface = (manifest.get("extensions") or {}).get("com.openai", {}).get("interface", {})
+iface = ((manifest.get("extensions") or {}).get("com.openai") or {}).get("interface") or {}
 seen_assets = set()
-for key in ("composerIcon", "logo"):
-    rel = iface.get(key)
-    if isinstance(rel, str) and rel.strip():
-        norm = rel.lstrip("./").replace("\\\\", "/")
-        abs_p = os.path.abspath(os.path.join(repo_root, norm))
-        if os.path.isfile(abs_p) and norm not in seen_assets:
-            seen_assets.add(norm)
-            entries.append((norm, abs_p))
+if isinstance(iface, dict):
+    for key in ("composerIcon", "logo"):
+        if key in iface and iface[key] is not None:
+            zip_rel, abs_p = resolve_safe_asset(iface[key], f"extensions['com.openai'].interface.{key}")
+            if zip_rel not in seen_assets:
+                seen_assets.add(zip_rel)
+                entries.append((zip_rel, abs_p))
 
-for dirpath, dirnames, filenames in os.walk(skill_dir):
+for dirpath, dirnames, filenames in os.walk(skill_dir, followlinks=False):
     dirnames.sort()
     filenames.sort()
+    for dname in dirnames:
+        abs_dir = os.path.join(dirpath, dname)
+        if os.path.islink(abs_dir):
+            raise ValueError(f"Symlink directory not allowed in skill_dir: {abs_dir!r}")
     for fname in filenames:
         abs_path = os.path.join(dirpath, fname)
+        if os.path.islink(abs_path):
+            raise ValueError(f"Symlink file not allowed in skill_dir: {abs_path!r}")
+        if not is_strictly_inside(skill_dir_real, os.path.realpath(abs_path)):
+            raise ValueError(f"Skill file realpath escapes skill_dir: {abs_path!r}")
         rel_path = os.path.relpath(abs_path, skill_dir).replace(os.sep, '/')
         zip_rel = f"skills/{skill_name}/{rel_path}"
         entries.append((zip_rel, abs_path))
@@ -1117,12 +1312,71 @@ export function packChatGptPluginZip(repoRoot, skillDir, outPluginZipPath) {
   const resolvedOutZip = resolve(outPluginZipPath);
   const pluginJsonPath = join(resolvedRoot, 'plugin.json');
 
-  if (!existsSync(pluginJsonPath)) {
+  let pluginStat;
+  try {
+    pluginStat = lstatSync(pluginJsonPath);
+  } catch {
     throw new Error(`Cannot pack ChatGPT Plugin ZIP: plugin.json not found at ${pluginJsonPath}`);
   }
+  if (pluginStat.isSymbolicLink() || !pluginStat.isFile()) {
+    throw new Error(
+      `Refusing to pack ChatGPT Plugin ZIP: plugin.json must be a regular non-symlink file (${pluginJsonPath})`
+    );
+  }
+
+  let manifest;
+  try {
+    manifest = JSON.parse(readFileSync(pluginJsonPath, 'utf-8'));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Refusing to pack ChatGPT Plugin ZIP: invalid plugin.json (${msg})`);
+  }
+
+  // Pre-validate declared OpenAI interface asset paths (defense-in-depth before Python builder)
+  const assetErrors = [];
+  const iface = manifest?.extensions?.['com.openai']?.interface;
+  if (iface && typeof iface === 'object') {
+    for (const key of ['composerIcon', 'logo']) {
+      if (iface[key] !== undefined && iface[key] !== null) {
+        validateManifestRelativePath(
+          iface[key],
+          `plugin.json extensions["com.openai"].interface.${key}`,
+          resolvedRoot,
+          assetErrors,
+          { mustBeFile: true, strictlyInsideRoot: true }
+        );
+      }
+    }
+  }
+  if (assetErrors.length > 0) {
+    throw new Error(
+      `Refusing to pack ChatGPT Plugin ZIP due to unsafe manifest asset path:\n- ${assetErrors.join('\n- ')}`
+    );
+  }
+
+  let skillDirStat;
+  try {
+    skillDirStat = lstatSync(resolvedSkillDir);
+  } catch {
+    throw new Error(`Skill directory does not exist: ${resolvedSkillDir}`);
+  }
+  if (skillDirStat.isSymbolicLink() || !skillDirStat.isDirectory()) {
+    throw new Error(
+      `Refusing to pack ChatGPT Plugin ZIP: skill directory must be a regular non-symlink directory (${resolvedSkillDir})`
+    );
+  }
+
   const scan = scanSkillTree(resolvedSkillDir);
   if (scan.errors.length > 0) {
-    throw new Error(`Refusing to pack ChatGPT Plugin ZIP due to forbidden files:\n- ${scan.errors.join('\n- ')}`);
+    throw new Error(
+      `Refusing to pack ChatGPT Plugin ZIP due to forbidden files:\n- ${scan.errors.join('\n- ')}`
+    );
+  }
+
+  if (scan.totalBytes >= MAX_PACKAGE_BYTES) {
+    throw new Error(
+      `Refusing to pack ChatGPT Plugin ZIP: uncompressed skill size (${scan.totalBytes} bytes) must be < ${MAX_PACKAGE_BYTES} bytes (1 MB)`
+    );
   }
 
   const skillName = EXPECTED_PLUGIN_NAME;
@@ -1134,6 +1388,14 @@ export function packChatGptPluginZip(repoRoot, skillDir, outPluginZipPath) {
   );
   const parsed = JSON.parse(stdout.trim());
   const zipBytes = statSync(resolvedOutZip).size;
+
+  if (parsed.uncompressedBytes >= MAX_PACKAGE_BYTES) {
+    rmSync(resolvedOutZip, { force: true });
+    throw new Error(
+      `Packed ChatGPT Plugin uncompressed size (${parsed.uncompressedBytes} bytes) exceeds 1 MB limit`
+    );
+  }
+
   if (zipBytes >= MAX_PACKAGE_BYTES) {
     rmSync(resolvedOutZip, { force: true });
     throw new Error(`Packed ChatGPT Plugin ZIP size (${zipBytes} bytes) exceeds 1 MB limit`);

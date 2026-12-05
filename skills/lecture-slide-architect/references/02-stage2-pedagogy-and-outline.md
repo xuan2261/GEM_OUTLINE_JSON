@@ -29,14 +29,14 @@ Mỗi slide chọn đúng **1 `type`** trong 25 giá trị chuẩn dưới đây
 |---|---|---|---|
 | `section` | Tiêu đề section mới | Background/minimal line graphic | Level 1 |
 | `concept` | Giải thích khái niệm | Diagram | Level 2 |
-| `diagram` | Sơ đồ/hình vẽ kỹ thuật | Diagram / Circuit | Level 1–2 |
-| `table` | Bảng dữ liệu/so sánh | Table | Level 1–2 |
+| `diagram` | Sơ đồ/hình vẽ kỹ thuật | Diagram / Circuit | Level 2 |
+| `table` | Bảng dữ liệu/so sánh | Table | Level 2 |
 | `comparison` | So sánh 2+ đối tượng | Table / Comparison | Level 2 |
 | `mechanism` | Cơ chế/quy trình | Flowchart / Process | Level 2 |
-| `example` | Ví dụ minh họa | Image / Diagram | Level 1–2 |
-| `application` | Ứng dụng thực tế | Image / Diagram | Level 1–2 |
-| `tool` | Công cụ/phần mềm | Image (screenshot) / Diagram | Level 1 |
-| `workflow` | Quy trình làm việc | Process / Flowchart | Level 1–2 |
+| `example` | Ví dụ minh họa | Image / Diagram | Level 2 |
+| `application` | Ứng dụng thực tế | Image / Diagram | Level 2 |
+| `tool` | Công cụ/phần mềm | Image (screenshot) / Diagram | Level 2 |
+| `workflow` | Quy trình làm việc | Process / Flowchart | Level 2 |
 
 ### 1.4 Interactive Slides (2)
 | Type | Mô tả | Khi dùng | Density |
@@ -54,6 +54,9 @@ Mỗi slide chọn đúng **1 `type`** trong 25 giá trị chuẩn dưới đây
 | `appendix` | Phụ lục | Cuối bài | Level 1 |
 
 ### 1.6 Quy tắc chọn type
+- **Phân nhóm mật độ (thống nhất với linter):**
+  - **13 `LEVEL_1_TYPES` (Level 1 — miễn ngưỡng tối thiểu `4` bullets):** `title`, `hook`, `outcomes`, `agenda`, `session_divider`, `check_previous_essay`, `check_previous_mcq`, `purpose`, `section`, `exercise`, `quiz`, `references`, `appendix` (cho phép `0–6` bullets; ưu tiên `0–3` trên `title`, `hook`, `section`, `session_divider`, `references`, `appendix`).
+  - **12 Core/Closing types (Level 2–3 — mục tiêu `4–6` bullets, tối đa `6`):** 9 Core (`concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`) + 3 Closing (`recap`, `conclusion_guidance`, `summary`).
 - `purpose`/`outcomes`: `3–4` chuẩn đầu ra ngắn + dàn ý tiết (chuẩn buổi 45p; tối đa `3–6` khi tổng quan bài/ghi đè 90p), liên kết trực tiếp với mục "Mục đích/CĐR" trong tài liệu.
 - `concept`: ưu tiên Density Level 2; kèm `definitionBox` + `rememberBox` khi phù hợp.
 - `diagram`/`table`/`comparison`/`mechanism`: visual là trung tâm; bullet đóng vai trò chú thích/nhãn.
@@ -64,15 +67,16 @@ Mỗi slide chọn đúng **1 `type`** trong 25 giá trị chuẩn dưới đây
 
 ## 2. Two-Tier Bullet System & Oral Speaker Notes
 
-### 2.1 Bullet Policy (Layout 60/40 vs Level 1)
-- **Slide nội dung chuẩn (60/40):** `4–6` bullets (tối đa `6`), mỗi bullet `10–16` từ (linter cảnh báo `> 20` từ), tối đa `2` dòng, font `>= 22–24pt`. Không bao giờ giảm font `< 22pt` để nhồi chữ.
-- **Ngoại lệ Level 1** (`title`, `hook`, `section`, `session_divider`, `check_previous_mcq`, `quiz`, `exercise`): cho phép `0–3` bullets (hoặc cấu trúc subtitle/câu hỏi phù hợp loại slide).
+### 2.1 Bullet Policy (Core/Closing Level 2–3 vs 13 Level 1 Types)
+- **12 Core/Closing Level 2–3 types (layout 60/40):** `4–6` bullets (tối đa `6`), mỗi bullet `10–16` từ (linter cảnh báo `> 20` từ), tối đa `2` dòng, font `>= 22–24pt`. Không bao giờ giảm font `< 22pt` để nhồi chữ.
+- **13 `LEVEL_1_TYPES`** (`title`, `hook`, `outcomes`, `agenda`, `session_divider`, `check_previous_essay`, `check_previous_mcq`, `purpose`, `section`, `exercise`, `quiz`, `references`, `appendix`): miễn ngưỡng tối thiểu `4` bullets — cho phép **`0–6` bullets** (ưu tiên **`0–3`** cho `title`, `hook`, `section`, `session_divider`, `references`, `appendix`; các loại chứa CĐR/câu hỏi linh hoạt `0–6` theo nội dung).
+- **Định dạng `check_previous_mcq` (`<= 20` từ/bullet):** Tách mỗi câu hỏi thành từng bullet gọn `<= 20` từ (stem ngắn + 4 phương án súc tích hoặc đưa bảng lựa chọn A/B/C/D sang visual `table`) để không vượt ngưỡng linter `20` từ/bullet.
 - **Trường tùy chọn không áp dụng:** **Lược bỏ (omit)** các trường `definitionBox`, `rememberBox`, `miniCheck`, `commonMistakes`, `keyTerms` (Level 1), `selfReadingNote` (khi `false`), `mermaidExport` — **KHÔNG** điền `"N/A"`, `"none"`, `"TBD"` hay `"-"`.
 
 ### 2.2 Bullet Two-Tier Mode (Mặc định BẬT)
 | Vị trí | Độ dài mục tiêu | Giới hạn số lượng |
 |---|---|---|
-| **On-slide (`bulletsOnSlide`)** | `10–16` từ/bullet (`<= 20` max) | `4–6` (max `6`) cho 60/40; `0–3` cho Level 1; tối đa `2` dòng |
+| **On-slide (`bulletsOnSlide`)** | `10–16` từ/bullet (`<= 20` max) | `4–6` (max `6`) cho Core/Closing Level 2–3; `0–6` (ưu tiên `0–3` mở đầu/phân cách/tham khảo/phụ lục) cho 13 Level 1 types; tối đa `2` dòng |
 | **Notes (`notesElaboration`)** | `20–35` từ/bullet | 1 câu diễn giải tương ứng cho từng bullet trên slide |
 
 - Nếu user bật `LongBulletsOnSlide=true`: on-slide cho phép `20–26` từ/bullet, giữ `<= 5` bullets, `<= 3` dòng, font `>= 22pt`.
@@ -252,7 +256,7 @@ DANH SÁCH 18 FIELDS CHUẨN MỖI SLIDE:
 5.  Learning objective (1 câu)
 6.  Covered KUs ([KU-..])
 7.  Self-reading hint: true/false (nếu true kèm selfReadingNote; >=10% slides toàn deck)
-8.  Bullets (On-slide): 4–6 bullets (max 6), 10–16 từ/bullet cho 60/40; 0–3 cho Level 1 (title, hook, section, session_divider, check_previous_mcq, quiz, exercise)
+8.  Bullets (On-slide): 4–6 bullets (max 6), 10–16 từ/bullet cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 trên title/hook/section/session_divider/references/appendix) cho 13 LEVEL_1_TYPES (title, hook, outcomes, agenda, session_divider, check_previous_essay, check_previous_mcq, purpose, section, exercise, quiz, references, appendix); mỗi bullet check_previous_mcq tách gọn <= 20 từ
 9.  Notes elaboration: 20–35 từ/bullet tương ứng từng bullet trên slide
 10. Guiding questions (>=30% slides): 1–2 câu hỏi gợi mở (9 loại chuẩn + timing)
 11. Speaker Notes Script: 80–120 từ văn nói tự nhiên có chuyển ý (nếu self-reading thêm "📚 TỰ HỌC: ...")
@@ -291,7 +295,7 @@ QUY TẮC:
 
 ### `REGENERATE SLIDE {X}` (Tràn chữ / quá nhiều bullet)
 - **Giữ nguyên:** `coveredKUs`, `objective`, `sources`.
-- **Sửa:** rút `bulletsOnSlide` về `4–6` bullets (max `6` cho 60/40; `0–3` cho Level 1), `10–16` từ/bullet, tối đa `2` dòng, không giảm font `< 22pt`; đẩy chi tiết sang `notesElaboration` (`20–35` từ/bullet); giữ `speakerNotes` `80–120` từ văn nói; lược bỏ field tùy chọn không áp dụng (không ghi `"N/A"`).
+- **Sửa:** rút `bulletsOnSlide` về `4–6` bullets (max `6` cho Core/Closing Level 2–3; `0–6` cho 13 Level 1 types, ưu tiên `0–3` mở đầu/phân cách/tham khảo/phụ lục), `10–16` từ/bullet (`<= 20` max), tối đa `2` dòng, không giảm font `< 22pt`; đẩy chi tiết sang `notesElaboration` (`20–35` từ/bullet); giữ `speakerNotes` `80–120` từ văn nói; lược bỏ field tùy chọn không áp dụng (không ghi `"N/A"`).
 - Xuất lại Slide X theo đủ 18 fields (Stage 2B) hoặc Universal JSON (Stage 4A).
 
 ### `EXPAND VISUAL SPEC for Slide {X}` (Visual sai / lệch giáo trình)
@@ -301,9 +305,9 @@ QUY TẮC:
 ### `CONSISTENCY CHECK` (Kiểm toán toàn deck không viết lại)
 Kiểm tra và báo lỗi + đề xuất sửa trên 6 trục:
 1. **Coverage & Sizing:** `Pending = 0`; `10–15` slides/buổi 45p (1 tiết, hard cap `<= 18`; nếu ghi đè 90p: `20–30`, hard cap `<= 35`); 100% đúng 25 canonical types & 11 `visual.kind`.
-2. **Session Template (buổi 45p, từ Buổi 2):** `2` Check-Previous (`1` `check_previous_essay` TRƯỚC `4–5`p → `1` `check_previous_mcq` SAU `2–3`p) + `1` `purpose` (`2–3`p) + `8–11` Core (`28–32`p) + `1` `conclusion_guidance` (`4–5`p) — tổng `45` phút *(ghi đè 90p: `3–4` Check-Previous + `1` `purpose` + `1–3` `conclusion_guidance`)*.
+2. **Session Template (buổi 45p, từ Buổi 2):** `2` Check-Previous (`1` `check_previous_essay` TRƯỚC `4–5`p → `1` `check_previous_mcq` SAU `2–3`p) + `1` `purpose` (`2–3`p) + `6–11` Core (`28–32`p) + `1` `conclusion_guidance` (`4–5`p) — tổng `45` phút, `10–15` slides *(ghi đè 90p: `3–4` Check-Previous + `1` `purpose` + `1–3` `conclusion_guidance`)*.
 3. **Visual & Sources:** 100% slide có 1 visual chính; `>= 40%` academic visual kinds; đủ `mode`/`altText`/`renderDescription`; `sources` không rỗng (trừ `title`/`session_divider`).
-4. **Bullets & Notes:** `4–6` (max `6`) cho 60/40, `0–3` Level 1, `10–16` từ/bullet (`<= 20` max) + `20–35` từ notes; `speakerNotes` `80–120` từ văn nói (`>= 60` min); không ghi `"N/A"` cho field tùy chọn.
+4. **Bullets & Notes:** `4–6` (max `6`) cho Core/Closing Level 2–3, `0–6` (ưu tiên `0–3` mở đầu/phân cách/tham khảo/phụ lục) cho 13 Level 1 types, `10–16` từ/bullet (`<= 20` max) + `20–35` từ notes; `speakerNotes` `80–120` từ văn nói (`>= 60` min); không ghi `"N/A"` cho field tùy chọn.
 5. **Glossary Lock:** Nhất quán thuật ngữ xuyên suốt và đã điền `firstSlideNumber`.
 6. **Design & Pedagogy:** `16:9`; `marginPx = 30` uniform 4 cạnh; `signatureOverlay.enabled = false` mặc định; Typography H1 `40–46`, H2 `30–34`, Body `>= 26`, Bullets `>= 22–24`, Caption `>= 18–20`; WCAG AA `>= 4.5:1`; `>= 10%` `selfReadingHint`; `>= 30%` `guidingQuestions`.
 

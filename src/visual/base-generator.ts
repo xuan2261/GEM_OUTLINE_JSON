@@ -45,6 +45,24 @@ export function resolveSafeOutputPath(outputDir: string, filename: string): stri
   return resolvedOut;
 }
 
+/**
+ * Truncate plain text to maxLength characters before escaping.
+ */
+export function truncateText(text: unknown, maxLength: number): string {
+  const str = String(text ?? '');
+  if (maxLength <= 0) return '';
+  return str.length > maxLength ? str.slice(0, maxLength) : str;
+}
+
+/**
+ * Escape XML special characters safely.
+ */
+export function escapeXml(text: unknown): string {
+  return String(text ?? '').replace(/[<>&"']/g, (c) => (
+    { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c] || c
+  ));
+}
+
 export interface GeneratorResult {
   path: string;
   format: 'svg' | 'png';
@@ -136,16 +154,14 @@ export class PlaceholderGenerator extends BaseGenerator {
     };
 
     const color = colors[kind] || '#95a5a6';
-    const escapedDesc = description.replace(/[<>&"']/g, c =>
-      ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c] || c)
-    );
+    const escapedDesc = escapeXml(truncateText(description, 60));
 
     return `<?xml version="1.0" encoding="UTF-8"?>
 <svg width="800" height="600" xmlns="http://www.w3.org/2000/svg">
   <rect width="100%" height="100%" fill="#f5f5f5"/>
   <rect x="50" y="50" width="700" height="500" rx="10" fill="${color}" opacity="0.1" stroke="${color}" stroke-width="2" stroke-dasharray="10,5"/>
   <text x="400" y="280" text-anchor="middle" font-family="Arial, sans-serif" font-size="24" fill="${color}">[${kind.toUpperCase()}]</text>
-  <text x="400" y="320" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" fill="#666">${escapedDesc.substring(0, 60)}</text>
+  <text x="400" y="320" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" fill="#666">${escapedDesc}</text>
   <text x="400" y="350" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#999">Placeholder - Visual will be generated</text>
 </svg>`;
   }

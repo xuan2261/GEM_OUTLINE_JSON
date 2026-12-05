@@ -8,7 +8,7 @@
 ## 1. Đầu vào (từ Stage 4A Universal JSON)
 
 - **Core:** `slideNumber`, `title`, `type` (25 canonical §9 types), `session`, `section`, `coveredKUs[]`, `objective`.
-- **Text:** `bulletsOnSlide[]` (`4–6` cho 60/40; `0–3` Level 1; `10–16` từ), `notesElaboration[]` (`20–35` từ/bullet), `speakerNotes` (`80–120` từ văn nói), `sources[]`.
+- **Text:** `bulletsOnSlide[]` (`4–6` cho Core/Closing Level 2–3; `0–6` cho 13 Level 1 types, ưu tiên `0–3` mở đầu/phân cách; `10–16` từ), `notesElaboration[]` (`20–35` từ/bullet), `speakerNotes` (`80–120` từ văn nói), `sources[]`.
 - **Visual:** `mode`, `criticality`, `sourceAnchor`, `kind` (11 canonical kinds), `description`, `renderDescription` *(ưu tiên)*, `altText`, `mustIncludeLabels`, `mustNotInclude`, `allowedSymbols`.
 - **Loại bỏ khi xuất Banana:** **KHÔNG** xuất `visualSpec` (chỉ dùng cho documentation/kiểm tra thủ công).
 
@@ -88,7 +88,7 @@
 | `list`, `text` | `diagram` | Trình bày khối/danh sách trực quan |
 
 ### 3.3 Quy tắc ánh xạ các trường nội dung
-- **`mainPoints`:** Lấy trực tiếp từ `bulletsOnSlide[]` (`4–6` bullets cho 60/40; `0–3` cho Level 1; `10–16` từ/bullet); phần giải thích sâu đưa vào `speakerNotes`.
+- **`mainPoints`:** Lấy trực tiếp từ `bulletsOnSlide[]` (`4–6` bullets cho Core/Closing Level 2–3; `0–6` cho 13 Level 1 types, ưu tiên `0–3` mở đầu/phân cách; `10–16` từ/bullet); phần giải thích sâu đưa vào `speakerNotes`.
 - **`visualization.description` (2 mức ưu tiên):**
   1. **Ưu tiên 1 — `visual.renderDescription`:** Dùng trực tiếp (bổ sung ràng buộc LOCK nếu thiếu):
      `DIAGRAM TYPE: ... NODES: ...(left/center/right). CONNECTIONS: ... STYLE: 16:9, Education/Learning blue theme, 30px safe zone. LABELS: ...`
