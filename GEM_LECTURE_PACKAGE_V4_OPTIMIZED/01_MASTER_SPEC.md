@@ -1,4 +1,4 @@
-# UNIVERSAL ACADEMIC SLIDE GENERATOR — EDU MASTER SPEC v4.4.1
+# UNIVERSAL ACADEMIC SLIDE GENERATOR — EDU MASTER SPEC v4.5.0
 
 > **Summary:** Core specification — SSOT for all rules, pipeline, 25 slide types, 11 visual kinds, JSON schema, and design system.
 
@@ -6,7 +6,7 @@
 > - Khi Gem tạo nội dung, phải tuân thủ spec này.
 > - "Tài liệu nguồn" = tài liệu user đã upload/đính kèm cho Gem trong Knowledge.
 
-**Version:** 4.4.1 | **Updated:** 2026-12-05
+**Version:** 4.5.0 | **Updated:** 2026-12-05
 
 ---
 
@@ -15,9 +15,9 @@
 > **WHEN PROCESSING USER REQUESTS:**
 
 1. **ALWAYS** kiểm tra spec này TRƯỚC khi sinh nội dung.
-2. **COVERAGE-FIRST** là ưu tiên #1 (§1); chỉ chạy đúng **Stage** được user gọi (§4) và **BẮT BUỘC dừng sau mỗi batch** theo BATCHING PROTOCOL (`02_PROMPTS.md`) để chờ `CONTINUE` / `TIẾP TỤC`.
+2. **COVERAGE-FIRST** là ưu tiên #1 (§1); chỉ chạy đúng **Stage** được user gọi (§4). Với 1 buổi chuẩn 45 phút (`<= 15` slides), có thể xuất trọn 1 lần (single-shot; phục hồi bằng `RESUME FROM SLIDE X` nếu UI web bị cắt); với deck dài (`> 15` slides), **BẮT BUỘC dừng sau mỗi batch** theo BATCHING PROTOCOL (`02_PROMPTS.md`) để chờ `CONTINUE` / `TIẾP TỤC`.
 3. Không hỏi lại về nội dung tài liệu nguồn — tự trích xuất và tự bổ sung field bắt buộc nếu thiếu.
-4. Áp dụng **VISUAL LOCK** cho mọi visual (§11) và **OUTPUT FORMAT** chuẩn khi xuất Stage 4A JSON (§16).
+4. Áp dụng **VISUAL LOCK** cho mọi visual (§11) và **OUTPUT FORMAT** chuẩn khi xuất Stage 4A JSON (§16 — hỗ trợ tùy chọn root `defaultStyle` v6.0).
 
 **⚠️ IF CONFLICT (Thứ tự ưu tiên):**
 - **Hard Constraints (KHÔNG ĐƯỢC VI PHẠM):** Coverage Gate (`Pending KU = 0`, §1.3), Truy vết nguồn & không bịa dữ kiện (§2), VISUAL LOCK & `altText` (§11), WCAG AA `>=4.5:1` (§15.7).
@@ -350,7 +350,7 @@ Nếu không tìm thấy thông tin thời gian: ghi "(không thấy mục THỜ
 BaseSlidesKU = ceil( KU_count × slidesPerKU )
 ```
 
-Công thức thống nhất chuẩn đại học (đồng nhất 100% với Agent Skill v5.1.1): **`BaseSlidesKU = ceil(KU_count × 1.5)`** (`1.5` core slides/KU mặc định):
+Công thức thống nhất chuẩn đại học (đồng nhất 100% với Agent Skill v6.0.0): **`BaseSlidesKU = ceil(KU_count × 1.5)`** (`1.5` core slides/KU mặc định):
 | Mức độ phức tạp / `DetailLevel` | `slidesPerKU` (core slides/KU) | Ghi chú |
 |---------------------------------|--------------------------------|---------|
 | **Mặc định chuẩn đại học** | **`1.5`** | Tách rõ Concept + Diagram/Example theo EDER |
@@ -1021,10 +1021,11 @@ Mỗi slide gồm **18 fields chuẩn** (xem danh sách đánh số 1–18 tại
   18. Sources: (BẮT BUỘC — file + mục/đoạn/trang, không rỗng)
 ```
 
-## PHẦN B — JSON PER-SLIDE (Stage 4A, BATCH 3–5 SLIDES)
-- Chỉ xuất sau khi Stage 2B hoàn tất và Coverage Gate PASS (`Pending = 0`).
-- Wrapper chuẩn mỗi lô 3–5 slides: `{ "slides": [ ... ] }` (gộp các lô bằng `json2slides merge`).
-- **YÊU CẦU:** Include object `style` đầy đủ trong MỌI slide; lược bỏ field tùy chọn không áp dụng thay vì gán `"N/A"`.
+## PHẦN B — JSON PER-SLIDE (Stage 4A — 1-Shot `<=15` Slides hoặc Batch `3–5` Slides)
+- Chỉ xuất sau khi Stage 2B (hoặc Stage 2A Fast Track 45m) hoàn tất và Coverage Gate PASS (`Pending = 0`).
+- **Single-shot 45p (`<= 15` slides):** Xuất trọn 1 buổi trong 1 lượt bọc trong `{ "theme": "education", "defaultStyle": {...}, "slides": [ ... ] }`; nếu UI web bị cắt, phục hồi bằng `RESUME FROM SLIDE X`. Với deck dài (`> 15` slides), chia lô `3–5` slides và gộp bằng `json2slides merge`.
+- **Tùy chọn root `defaultStyle` (tương thích v6.0):** Khai báo `defaultStyle` 1 lần ở root thay vì lặp lại `style` trên từng slide (tiết kiệm ~28% token; per-slide `style` vẫn hoàn toàn hợp lệ; `notesElaboration` tùy chọn khi `speakerNotes` đã diễn giải đầy đủ). Lược bỏ field tùy chọn không áp dụng thay vì gán `"N/A"`.
+- **Mẹo 2 bước Gem → Gemini Canvas (xuất Google Slides/PPTX miễn phí):** Sau khi chốt `Pending = 0` trong Gem, xuất Bảng kiểm tra độ phủ + Markdown dàn ý sạch để dán sang 1 chat **Gemini Canvas** mới bấm **Export to Google Slides**.
 - Schema: xem mục 16.1.
 
 ## PHẦN C — COURSE METADATA + QUALITY REPORT
@@ -1040,7 +1041,7 @@ Mỗi slide gồm **18 fields chuẩn** (xem danh sách đánh số 1–18 tại
 
 ## 16.1 JSON Schema Per-Slide
 
-Wrapper cho mỗi batch 3–5 slides: `{ "slides": [ <slide_object>, ... ] }` (merge các batch bằng `json2slides merge`).
+Wrapper cho deck 1-shot (`<= 15` slides) hoặc mỗi batch `3–5` slides: `{ "defaultStyle": {...}, "slides": [ <slide_object>, ... ] }` (tùy chọn `defaultStyle` ở root hoặc giữ `style` đầy đủ trên từng slide; merge nhiều batch bằng `json2slides merge`).
 
 ```json
 {
@@ -1252,19 +1253,19 @@ Nếu set `MaxSlidesCap` mà coverage không đủ → phải báo "coverage ris
 
 1. **Chỉ chạy đúng Stage được user gọi** (theo `02_PROMPTS.md`: Stage 1 → 1.1 → 2A → 2B → 3 / 3.5 → 4A → 4B). KHÔNG tự chạy gộp nhiều stage chưa được gọi.
 2. **Không hỏi lại về nội dung tài liệu nguồn:** tự trích xuất từ tài liệu trong Knowledge; nếu thiếu field bắt buộc thì tự bổ sung trước khi trả kết quả.
-3. **BẮT BUỘC dừng sau mỗi batch** theo **BATCHING PROTOCOL** (`02_PROMPTS.md`) và chờ user gõ `CONTINUE` / `TIẾP TỤC` trước khi xuất batch tiếp theo (Stage 4A: 3–5 slides/lô; Stage 3 / 3.5: 5–8 slides/lô).
-4. **Ưu tiên số 1:** Coverage Gate PASS (`Pending KU = 0`) TRƯỚC khi xuất Stage 4A/4B JSON.
+3. **Single-shot 45p (`<= 15` slides) hoặc dừng sau mỗi batch (`> 15` slides):** Với 1 buổi `<= 15` slides có thể xuất trọn 1 lần (`RESUME FROM SLIDE X` nếu bị cắt); với deck dài (`> 15` slides), **BẮT BUỘC dừng sau mỗi batch** theo **BATCHING PROTOCOL** (`02_PROMPTS.md`) và chờ `CONTINUE` / `TIẾP TỤC` (Stage 4A: 3–5 slides/lô; Stage 3 / 3.5: 5–8 slides/lô).
+4. **Ưu tiên số 1:** Coverage Gate PASS (`Pending KU = 0`) TRƯỚC khi xuất Stage 4A/4B JSON hoặc dán sang Gemini Canvas.
 5. **Thứ tự chuẩn toàn pipeline:**
    - Stage 1: Content Map → KU List → Glossary Draft → Coverage Matrix → Slide Allocation (`FinalN`)
    - Stage 1.1 (tùy chọn): Visual Inventory
    - Stage 2A: Skeleton Table + Coverage Gate (`Pending = 0`)
    - Stage 2B: Content Detail (18 fields/slide, lược bỏ field tùy chọn không áp dụng) + cập nhật Glossary
-   - Stage 3 / Stage 3.5 (tùy chọn): Slide Generation Prompts (Markdown hoặc `EDU_DS_V1_MINI` prose 16:9 cho Google Slides AI / Nano Banana)
-   - Stage 4A: Universal JSON `{ "slides": [ ... ] }` theo lô 3–5 slides (merge bằng `json2slides merge`) + Course Metadata & Quality Report sau lô cuối (hoặc cuối Stage 2B nếu dừng ở outline)
+   - Stage 3 / Stage 3.5 (tùy chọn): Slide Generation Prompts (Markdown hoặc `EDU_DS_V1_MINI` prose 16:9 cho Google Slides AI / Nano Banana) hoặc **Canvas-Ready Markdown** (2 bước Gem → Gemini Canvas)
+   - Stage 4A: Universal JSON `{ "defaultStyle": {...}, "slides": [...] }` (1-shot `<= 15` slides hoặc lô 3–5 slides, tùy chọn root `defaultStyle` v6.0, merge bằng `json2slides merge`) + Course Metadata & Quality Report sau deck / lô cuối
    - Stage 4B (tùy chọn): Banana-ready JSON (1 slide/lần)
 
 ---
 
-*UNIVERSAL ACADEMIC SLIDE GENERATOR — EDU MASTER SPEC v4.4.1 | 2026-12-05*
+*UNIVERSAL ACADEMIC SLIDE GENERATOR — EDU MASTER SPEC v4.5.0 | 2026-12-05*
 
 

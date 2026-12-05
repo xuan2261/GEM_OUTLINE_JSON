@@ -131,20 +131,23 @@ afterEach(async () => {
 });
 
 describe('validateManifests', () => {
-  it('passes against the real repository v5.1.1 manifests', () => {
+  it('passes against the real repository v6.0.0 manifests', () => {
     const result = validateManifests(REPO_ROOT);
     expect(result.errors).toEqual([]);
     expect(result.valid).toBe(true);
-    expect(result.version).toBe('5.1.1');
+    expect(result.version).toBe('6.0.0');
     expect(result.manifests.plugin?.name).toBe('lecture-slide-architect');
-    expect(result.manifests.plugin?.version).toBe('5.1.1');
+    expect(result.manifests.plugin?.version).toBe('6.0.0');
     expect(result.manifests.plugin?.extensions?.['com.openai']?.interface?.category).toBe(
       'Education & Research'
     );
     expect(
+      result.manifests.plugin?.extensions?.['com.openai']?.interface?.shortDescription
+    ).toBe('Soạn slide 45p: PPTX & HTML');
+    expect(
       result.manifests.plugin?.extensions?.['com.openai']?.interface?.shortDescription?.length
     ).toBeLessThanOrEqual(30);
-    expect(result.manifests.claudePlugin?.version).toBe('5.1.1');
+    expect(result.manifests.claudePlugin?.version).toBe('6.0.0');
     expect(result.manifests.claudePlugin?.skills).toContain('./skills/');
     expect(result.manifests.marketplace?.plugins?.[0]?.source?.path).toBe('./');
     expect(result.manifests.marketplace?.plugins?.[0]?.category).toBe('Education & Research');
@@ -595,5 +598,46 @@ describe('packSkillZip and runPack', () => {
       /uncompressed size.*1 MB/i
     );
     expect(existsSync(outZip)).toBe(false);
+  });
+
+  it('v6.0.0 real repo dual-ZIP: Gemini ZIP excludes scripts/build_pptx_mini.py while ChatGPT Plugin ZIP includes it and stays < 1 MB', async () => {
+    const outDir = await makeTempDir('pack-v6-real-repo-');
+    const geminiZipPath = join(outDir, 'lecture-slide-architect-v6.0.0.zip');
+    const pluginZipPath = join(outDir, 'chatgpt-plugin-lecture-slide-architect-v6.0.0.zip');
+
+    // Verify skill directory passes strict v6.0.0 budget (<= 2750 est. tokens / <= 8800 chars)
+    const skillDir = join(REPO_ROOT, 'skills', 'lecture-slide-architect');
+    const schemaSrc = join(REPO_ROOT, 'src', 'schemas', 'slide-schema.json');
+    const skillCheck = validateSkillDir(skillDir, schemaSrc);
+    expect(skillCheck.errors).toEqual([]);
+    expect(skillCheck.valid).toBe(true);
+    expect(skillCheck.stats.referenceCount).toBe(5);
+    expect(skillCheck.stats.estimatedTokens).toBeLessThanOrEqual(2750);
+    expect(skillCheck.stats.bodyChars).toBeLessThanOrEqual(8800);
+
+    // Pack Gemini App Skills ZIP directly (excludes scripts/ and *.py)
+    const geminiPacked = packSkillZip(skillDir, geminiZipPath);
+    const inspectedGemini = inspectZipWithPython(geminiZipPath);
+    expect(inspectedGemini.badFile).toBeNull();
+    expect(inspectedGemini.entries[0]).toBe('SKILL.md');
+    expect(inspectedGemini.entries.filter((e: string) => e.startsWith('references/')).length).toBe(5);
+    expect(inspectedGemini.entries).toContain('assets/slide-schema.json');
+    expect(
+      inspectedGemini.entries.some(
+        (e: string) => e.startsWith('scripts/') || e.toLowerCase().endsWith('.py')
+      )
+    ).toBe(false);
+    expect(geminiPacked.uncompressedBytes).toBeLessThan(1024 * 1024);
+
+    // Pack ChatGPT Plugin ZIP directly (includes skills/lecture-slide-architect/scripts/build_pptx_mini.py)
+    const pluginPacked = packChatGptPluginZip(REPO_ROOT, skillDir, pluginZipPath);
+    const inspectedPlugin = inspectZipWithPython(pluginZipPath);
+    expect(inspectedPlugin.badFile).toBeNull();
+    expect(inspectedPlugin.entries[0]).toBe('plugin.json');
+    expect(inspectedPlugin.entries).toContain('skills/lecture-slide-architect/SKILL.md');
+    expect(inspectedPlugin.entries).toContain(
+      'skills/lecture-slide-architect/scripts/build_pptx_mini.py'
+    );
+    expect(pluginPacked.uncompressedBytes).toBeLessThan(1024 * 1024);
   });
 });

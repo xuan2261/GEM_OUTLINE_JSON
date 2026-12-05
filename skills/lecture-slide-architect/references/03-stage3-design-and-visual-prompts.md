@@ -91,6 +91,15 @@ Chỉ dùng cho biểu đồ/sơ đồ nhiều chuỗi dữ liệu — **Okabe-I
 - **KHÔNG** đưa LaTeX thô (`\frac`, `$`), Markdown (`**`) hay gạch dưới thô (`_`) vào chữ hiển thị trên ảnh slide.
 - Dấu tiếng Việt sắc nét, định dạng ngày `DD/MM/YYYY`, số `1.000,00`.
 
+### 1.9 Zero-CDN Offline HTML Design Tokens (v6.0)
+Khi xuất bản trình chiếu HTML ngoại tuyến (từ `json2slides convert --format html|both`, `scripts/build_pptx_mini.py --html`, hoặc 1-step Gemini/Claude Web HTML):
+- **Zero-CDN & Strict CSP:** Inline toàn bộ CSS/JS trong **1 file `.html` duy nhất**, khai báo `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;">` — tuyệt đối không tải Google Fonts hay CDN ngoài.
+- **CSS Custom Properties (khớp Education/Dark palette & 16:9 Safe Zone):**
+  - Light (Education): `--bg: #FFFFFF; --surface: #F4F7F9; --callout-bg: #EEF3F7; --primary: #2E5266; --secondary: #6E8898; --accent: #9FB1BC; --text: #2C3E50;`
+  - Dark (Education Dark): `--bg: #121820; --surface: #1B2430; --callout-bg: #1E293B; --primary: #3B82F6; --secondary: #6366F1; --accent: #4ECDC4; --text: #E8E8E8;` *(không bao giờ dùng nền trắng `#FFFFFF` hay vàng nhạt cho callout box trong Dark Mode)*.
+  - Khung slide: `aspect-ratio: 16 / 9`, lề an toàn `padding: 30px` đều 4 cạnh, font hệ thống chuẩn dấu tiếng Việt: `'Segoe UI', 'Roboto', 'DejaVu Sans', system-ui, sans-serif`.
+- **Phím tắt giảng đường:** `←`/`→`/`Space` chuyển slide, `N` bật/tắt Speaker Notes, `F` toàn màn hình, `B` màn hình đen (blackout), `R` hiện/ẩn đáp án MCQ (`miniCheck`).
+
 ---
 
 ## 2. Stage 3 — Structured Slide Prompts (Markdown Spec)
@@ -133,7 +142,7 @@ Mỗi slide xuất đúng cấu trúc heading độc lập sau để tương th�
 - Caption: [1 dòng chú thích dưới visual]
 - Layout intent: [twoColumn: true, visualPercent: 60, captionPosition: below_visual]
 - Constraints: [MustInclude / MustNotInclude / AllowedSymbols]
-- VisualSpec: [Tóm tắt cấu trúc documentation-only]
+- VisualSpec: [Compact structured spec cho 9 structured kinds — bắt buộc cho json2slides/build_pptx_mini.py]
 - Alt text: [BẮT BUỘC — mô tả ngắn gọn, rõ ràng]
 
 **STYLE**

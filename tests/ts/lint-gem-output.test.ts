@@ -48,6 +48,19 @@ function makeValidSlide(slideNumber: number, session: string) {
       mode: 'reconstruct',
       altText: `Sơ đồ khối minh họa cơ chế hoạt động của khối chức năng số ${slideNumber}.`,
       description: `Sơ đồ khối 3 bước minh họa luồng xử lý bài ${slideNumber}.`,
+      visualSpec: {
+        diagram: {
+          nodes: [
+            { id: 'IN', label: 'Đầu vào' },
+            { id: 'PROC', label: `Khối xử lý ${slideNumber}` },
+            { id: 'OUT', label: 'Đầu ra' },
+          ],
+          edges: [
+            { from: 'IN', to: 'PROC' },
+            { from: 'PROC', to: 'OUT' },
+          ],
+        },
+      },
     },
     style: {
       layout: {
@@ -90,7 +103,7 @@ afterEach(async () => {
 describe('lint-gem-output Metric #12 (session-slide-cap)', () => {
   it('passes a 45-min session with 12 slides (Buổi 1)', () => {
     const report = lintDeck(buildParsedDeck(12, 'Buổi 1'));
-    expect(report.version).toBe('v5.1.1 (45-min default)');
+    expect(report.version).toBe('v6.0.0 (45-min default)');
     expect(report.sessionMinutes).toBe(45);
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
@@ -398,5 +411,110 @@ describe('lint-gem-output v5.1.1 security & parity regressions', () => {
     expect(report.passed).toBe(true);
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
+  });
+});
+
+describe('lint-gem-output v6.0.0 defaultStyle & visualSpec hardening', () => {
+  it('preserves root defaultStyle and theme in parseJsonDeck and validates defaultStyle.layout.marginPx = 30 (PASS)', async () => {
+    const slideNoStyle = { ...makeValidSlide(1, 'Buổi 1') } as Record<string, unknown>;
+    delete slideNoStyle.style;
+
+    const raw = JSON.stringify({
+      deckName: 'DefaultStyle Pass Deck',
+      totalSlides: 1,
+      theme: 'dark',
+      defaultStyle: {
+        colorPalette: { primary: '#38BDF8', background: '#0F172A' },
+        layout: { ratio: '16:9', marginPx: 30 },
+      },
+      slides: [slideNoStyle],
+    });
+
+    const parsed = parseJsonDeck(raw);
+    expect(parsed.theme).toBe('dark');
+    expect(parsed.defaultStyle?.layout?.marginPx).toBe(30);
+
+    const report = lintDeck(parsed);
+    expect(report.version).toBe('v6.0.0 (45-min default)');
+    expect(report.errorCount).toBe(0);
+    expect(report.warningCount).toBe(0);
+    expect(report.metrics.safeMargin).toEqual({
+      label: 'Safe margin (marginPx = 30)',
+      passed: 1,
+      total: 1,
+      percent: 100,
+      status: 'PASS',
+    });
+  });
+
+  it('fails Gate #7 when defaultStyle.layout.marginPx !== 30 even if per-slide style is omitted', () => {
+    const slideNoStyle = { ...makeValidSlide(1, 'Buổi 1') } as Record<string, unknown>;
+    delete slideNoStyle.style;
+
+    const parsed = parseJsonDeck(
+      JSON.stringify({
+        deckName: 'Bad Margin DefaultStyle Deck',
+        totalSlides: 1,
+        defaultStyle: {
+          layout: { marginPx: 20 },
+        },
+        slides: [slideNoStyle],
+      })
+    );
+
+    const report = lintDeck(parsed);
+    expect(report.errorCount).toBe(1);
+    expect(report.errors[0].rule).toBe('safe-margin');
+    expect(report.errors[0].message).toContain('defaultStyle.layout.marginPx is 20px');
+    expect(report.metrics.safeMargin.status).toBe('FAIL');
+    expect(report.metrics.safeMargin.passed).toBe(0);
+    expect(report.metrics.safeMargin.total).toBe(1);
+  });
+
+  it('warns when a structured JSON visual has neither populated visualSpec nor mermaidExport.code, and passes when either is present', () => {
+    const emptyVisualSlide = makeValidSlide(1, 'Buổi 1');
+    emptyVisualSlide.visual = {
+      kind: 'table',
+      mode: 'reconstruct',
+      altText: 'Bảng dữ liệu kiểm tra thiếu visualSpec.',
+      description: 'Bảng so sánh không có dữ liệu visualSpec.',
+    } as typeof emptyVisualSlide.visual;
+
+    const warnReport = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      defaultStyle: null,
+      theme: null,
+      slides: [emptyVisualSlide],
+    });
+    expect(warnReport.errorCount).toBe(0);
+    expect(warnReport.warningCount).toBe(1);
+    expect(warnReport.warnings[0].rule).toBe('visual-spec');
+    expect(warnReport.metrics.visualSpec.status).toBe('WARN');
+
+    // Adding mermaidExport.code satisfies the structured visual check cleanly
+    const mermaidSlide = makeValidSlide(1, 'Buổi 1');
+    mermaidSlide.visual = {
+      kind: 'flowchart',
+      mode: 'reconstruct',
+      altText: 'Lưu đồ có mã mermaidExport hợp lệ.',
+      description: 'Lưu đồ 2 bước.',
+      mermaidExport: { type: 'flowchart', code: 'flowchart LR\nA[Start] --> B[End]' },
+    } as typeof mermaidSlide.visual;
+
+    const okReport = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      defaultStyle: null,
+      theme: null,
+      slides: [mermaidSlide],
+    });
+    expect(okReport.errorCount).toBe(0);
+    expect(okReport.warningCount).toBe(0);
+    expect(okReport.metrics.visualSpec.status).toBe('PASS');
   });
 });

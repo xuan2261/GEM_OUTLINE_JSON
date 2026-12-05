@@ -28,6 +28,14 @@
         "wcagStandard": { "type": "string" }
       }
     },
+    "theme": {
+      "type": "string",
+      "description": "Optional built-in presentation theme name (e.g., education, dark, corporate, modern, nature, minimal, engineering)"
+    },
+    "defaultStyle": {
+      "$ref": "#/definitions/style",
+      "description": "Optional deck-level default style inherited by every slide unless overridden per slide"
+    },
     "courseMetadata": {
       "type": "object",
       "description": "Optional Stage 4A §16.2 course metadata"
@@ -181,23 +189,7 @@
           }
         },
         "style": {
-          "type": "object",
-          "properties": {
-            "colorPalette": {
-              "type": "object",
-              "properties": {
-                "name": { "type": "string" },
-                "primary": { "type": "string" },
-                "secondary": { "type": "string" },
-                "accent": { "type": "string" },
-                "text": { "type": "string" },
-                "background": { "type": "string" },
-                "wcagStandard": { "type": "string" }
-              }
-            },
-            "typographyPt": { "type": "object" },
-            "layout": { "type": "object" }
-          }
+          "$ref": "#/definitions/style"
         },
         "animation": {
           "type": "object",
@@ -215,6 +207,25 @@
             "contrastMinimum": { "type": "string" }
           }
         }
+      }
+    },
+    "style": {
+      "type": "object",
+      "properties": {
+        "colorPalette": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string" },
+            "primary": { "type": "string" },
+            "secondary": { "type": "string" },
+            "accent": { "type": "string" },
+            "text": { "type": "string" },
+            "background": { "type": "string" },
+            "wcagStandard": { "type": "string" }
+          }
+        },
+        "typographyPt": { "type": "object" },
+        "layout": { "type": "object" }
       }
     },
     "visual": {

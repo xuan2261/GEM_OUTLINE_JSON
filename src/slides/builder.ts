@@ -6,7 +6,7 @@ import PptxGenJSModule from 'pptxgenjs';
 import { readFile } from 'fs/promises';
 import { resolveEffectiveLayout, shouldShowVisual, type BoxRect } from './layouts.js';
 import { getTheme, createTheme, parseColor, type ColorPalette } from './themes.js';
-import type { SlideData, SlideItem } from '../schema-validator.js';
+import type { SlideData, SlideItem, SlideVisual } from '../schema-validator.js';
 import type { GeneratorResult } from '../visual/base-generator.js';
 
 // Handle ESM/CJS default export
@@ -15,6 +15,8 @@ const PptxGenJS = (PptxGenJSModule as any).default || PptxGenJSModule;
 
 export interface BuilderConfig {
   theme?: string;
+  /** Explicitly mark whether `theme` was user/CLI overridden (defaults to true for non-'education' themes). */
+  themeExplicit?: boolean;
   palette?: Partial<ColorPalette>;
   author?: string;
   company?: string;
@@ -37,9 +39,43 @@ interface CalloutStyle {
   labelColor: string;
 }
 
+interface NativeTableData {
+  title?: string;
+  headers: string[];
+  rows: string[][];
+  boldFirstColumn?: boolean;
+}
+
 const HEX_COLOR_RE = /^#?[0-9A-Fa-f]{6}$/;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const VIETNAMESE_CHAR_RE = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
+
+/**
+ * Determine whether a hex color is dark using WCAG relative luminance (< 0.4).
+ */
+export function isDarkColor(hex: string): boolean {
+  if (typeof hex !== 'string') return false;
+  const clean = hex.trim().replace(/^#/, '');
+  const expanded =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean;
+  if (!/^[0-9A-Fa-f]{6}$/.test(expanded)) return false;
+
+  const toLinear = (channel: number): number => {
+    const srgb = channel / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
+  };
+
+  const r = toLinear(parseInt(expanded.slice(0, 2), 16));
+  const g = toLinear(parseInt(expanded.slice(2, 4), 16));
+  const b = toLinear(parseInt(expanded.slice(4, 6), 16));
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance < 0.4;
+}
 
 function extractValidPalette(raw: unknown): Partial<ColorPalette> {
   if (!raw || typeof raw !== 'object') return {};
@@ -123,6 +159,8 @@ export class SlideBuilder {
   private pres: PptxInstance;
   private palette: ColorPalette;
   private deckPalette: ColorPalette;
+  private deckDefaultStyle?: Record<string, unknown>;
+  private themeOverridden: boolean = false;
   private config: BuilderConfig;
   private slideCount: number = 0;
 
@@ -162,18 +200,36 @@ export class SlideBuilder {
   ): Promise<void> {
     // Set title (supports Stage 4A batch wrapper where deckName may be omitted)
     this.pres.title = jsonData.deckName || 'Untitled';
+    this.deckDefaultStyle =
+      jsonData.defaultStyle &&
+      typeof jsonData.defaultStyle === 'object' &&
+      !Array.isArray(jsonData.defaultStyle)
+        ? (jsonData.defaultStyle as Record<string, unknown>)
+        : undefined;
 
-    // Merge deck-level colorPalette unless user explicitly overrode palette or chose a non-default theme
+    const hasExplicitTheme =
+      this.config.themeExplicit ??
+      Boolean(this.config.theme && this.config.theme !== 'education');
+    this.themeOverridden = Boolean(this.config.palette) || hasExplicitTheme;
+
+    // Resolve deck palette: CLI override > defaultStyle.colorPalette > deck.colorPalette > deck.theme > default
     this.deckPalette = { ...this.palette };
-    if (
-      !this.config.palette &&
-      (!this.config.theme || this.config.theme === 'education') &&
-      jsonData.colorPalette
-    ) {
-      this.deckPalette = {
-        ...this.deckPalette,
-        ...extractValidPalette(jsonData.colorPalette),
-      };
+    if (!this.themeOverridden) {
+      if (typeof jsonData.theme === 'string' && jsonData.theme.trim().length > 0) {
+        this.deckPalette = { ...getTheme(jsonData.theme.trim()) };
+      }
+      if (jsonData.colorPalette) {
+        this.deckPalette = {
+          ...this.deckPalette,
+          ...extractValidPalette(jsonData.colorPalette),
+        };
+      }
+      if (this.deckDefaultStyle?.colorPalette) {
+        this.deckPalette = {
+          ...this.deckPalette,
+          ...extractValidPalette(this.deckDefaultStyle.colorPalette),
+        };
+      }
     }
 
     // Add slides
@@ -199,18 +255,30 @@ export class SlideBuilder {
       data.style && typeof data.style === 'object'
         ? (data.style as Record<string, unknown>)
         : undefined;
-    const slidePalette: ColorPalette = !this.config.palette && styleObj?.colorPalette
-      ? { ...this.deckPalette, ...extractValidPalette(styleObj.colorPalette) }
-      : { ...this.deckPalette };
+    const slidePalette: ColorPalette =
+      !this.themeOverridden && styleObj?.colorPalette
+        ? { ...this.deckPalette, ...extractValidPalette(styleObj.colorPalette) }
+        : { ...this.deckPalette };
 
-    const typographyPt =
+    const defaultTypographyPt =
+      this.deckDefaultStyle?.typographyPt && typeof this.deckDefaultStyle.typographyPt === 'object'
+        ? (this.deckDefaultStyle.typographyPt as Record<string, unknown>)
+        : undefined;
+    const slideTypographyPt =
       styleObj?.typographyPt && typeof styleObj.typographyPt === 'object'
         ? (styleObj.typographyPt as Record<string, unknown>)
         : undefined;
+    const typographyPt =
+      defaultTypographyPt || slideTypographyPt
+        ? { ...(defaultTypographyPt || {}), ...(slideTypographyPt || {}) }
+        : undefined;
 
-    // Resolve visual presence & non-overlapping effective layout (never drop generated visuals)
+    const darkBg = isDarkColor(slidePalette.background);
+
+    // Resolve visual presence & non-overlapping effective layout (prefer native editable PPTX tables)
     const visualResult = visualMap.get(slideNum);
-    const hasVisual = shouldShowVisual(slideType, Boolean(visualResult));
+    const nativeTable = this.extractNativeTableData(data.visual);
+    const hasVisual = shouldShowVisual(slideType, Boolean(nativeTable || visualResult));
     const layout = resolveEffectiveLayout(slideType, hasVisual);
 
     const slide = this.pres.addSlide();
@@ -313,43 +381,63 @@ export class SlideBuilder {
       }
     }
 
-    // Render definitionBox and rememberBox as distinct styled callout boxes
+    // Render definitionBox and rememberBox with light/dark background-aware contrast
     if (defBox && defRect) {
+      const defStyle: CalloutStyle = darkBg
+        ? {
+            fillColor: '1E293B',
+            borderColor: '475569',
+            accentColor: slidePalette.primary,
+            labelColor: 'E2E8F0',
+          }
+        : {
+            fillColor: 'EDF4F8',
+            borderColor: 'CBD5E1',
+            accentColor: slidePalette.primary,
+            labelColor: slidePalette.primary,
+          };
+
       this.addCalloutBox(
         slide,
         defBox.label,
         [defBox.text],
         defRect,
-        {
-          fillColor: 'EDF4F8',
-          borderColor: 'CBD5E1',
-          accentColor: slidePalette.primary,
-          labelColor: slidePalette.primary,
-        },
+        defStyle,
         slidePalette,
-        false
+        false,
+        darkBg
       );
     }
 
     if (remBox && remRect) {
+      const remStyle: CalloutStyle = darkBg
+        ? {
+            fillColor: '2D2412',
+            borderColor: '78350F',
+            accentColor: 'F59E0B',
+            labelColor: 'FCD34D',
+          }
+        : {
+            fillColor: 'FEF9E7',
+            borderColor: 'FDE68A',
+            accentColor: 'D97706',
+            labelColor: '92400E',
+          };
+
       this.addCalloutBox(
         slide,
         remBox.label,
         remBox.items,
         remRect,
-        {
-          fillColor: 'FEF9E7',
-          borderColor: 'FDE68A',
-          accentColor: 'D97706',
-          labelColor: '92400E',
-        },
+        remStyle,
         slidePalette,
-        true
+        true,
+        darkBg
       );
     }
 
-    // Embed visual (with real altText, aspect-ratio contain sizing, optional title card & caption)
-    if (hasVisual && visualResult) {
+    // Render native editable PPTX table or embed raster/vector visual with caption
+    if (hasVisual && (nativeTable || visualResult)) {
       const altText =
         data.visual?.altText?.trim() ||
         data.visual?.description?.trim() ||
@@ -368,8 +456,8 @@ export class SlideBuilder {
           y: visualArea.y,
           w: visualArea.w,
           h: visualArea.h,
-          fill: { color: 'F8FAFC' },
-          line: { color: 'E2E8F0', width: 1 },
+          fill: { color: darkBg ? '1E293B' : 'F8FAFC' },
+          line: { color: darkBg ? '475569' : 'E2E8F0', width: 1 },
         });
         visualArea = {
           x: visualArea.x + 0.15,
@@ -380,19 +468,23 @@ export class SlideBuilder {
       }
 
       const captionReserve = caption ? 0.52 : 0;
-      const imageBox: BoxRect = {
+      const visualBox: BoxRect = {
         x: visualArea.x,
         y: visualArea.y,
         w: visualArea.w,
         h: Math.max(1.5, visualArea.h - captionReserve),
       };
 
-      await this.addVisual(slide, visualResult, imageBox, altText, slidePalette);
+      if (nativeTable) {
+        this.addNativeTable(slide, nativeTable, visualBox, slidePalette, darkBg);
+      } else if (visualResult) {
+        await this.addVisual(slide, visualResult, visualBox, altText, slidePalette, darkBg);
+      }
 
       if (caption) {
         slide.addText(caption, {
           x: visualArea.x,
-          y: imageBox.y + imageBox.h + 0.06,
+          y: visualBox.y + visualBox.h + 0.06,
           w: visualArea.w,
           h: 0.44,
           fontSize: captionPt,
@@ -424,7 +516,7 @@ export class SlideBuilder {
           w: 11.4,
           h: 0.32,
           fontSize: 10,
-          color: '64748B',
+          color: darkBg ? '94A3B8' : '64748B',
           fontFace: 'Arial',
           align: 'left',
           valign: 'middle',
@@ -432,9 +524,10 @@ export class SlideBuilder {
       }
     }
 
-    // Add speaker notes
-    if (data.speakerNotes) {
-      slide.addNotes(data.speakerNotes);
+    // Add rich speaker notes preserving pedagogy fields
+    const richNotes = this.buildRichSpeakerNotes(data);
+    if (richNotes) {
+      slide.addNotes(richNotes);
     }
 
     // Add slide number (bottom right)
@@ -556,7 +649,8 @@ export class SlideBuilder {
     rect: BoxRect,
     style: CalloutStyle,
     palette: ColorPalette,
-    prefixItems: boolean
+    prefixItems: boolean,
+    darkBg: boolean = false
   ): void {
     const rectShape = this.pres.ShapeType?.rect ?? 'rect';
 
@@ -581,6 +675,7 @@ export class SlideBuilder {
       line: { color: style.accentColor, width: 0 },
     });
 
+    const bodyTextColor = darkBg && isDarkColor(palette.text) ? 'F1F5F9' : palette.text;
     const bodyFontSize = lines.length > 2 || lines.join(' ').length > 160 ? 14 : 16;
     const runs: Array<{ text: string; options: Record<string, unknown> }> = [
       {
@@ -601,7 +696,7 @@ export class SlideBuilder {
         text: content,
         options: {
           fontSize: bodyFontSize,
-          color: palette.text,
+          color: bodyTextColor,
           fontFace: 'Arial',
           breakLine: i < lines.length - 1,
         },
@@ -616,6 +711,300 @@ export class SlideBuilder {
       valign: 'middle',
       margin: [2, 4, 2, 4],
     });
+  }
+
+  /**
+   * Extract structured native PPTX table data for `table` and `comparison` visuals.
+   * Returns null when visualSpec lacks non-empty structured rows so callers can fall back to image embedding.
+   */
+  private extractNativeTableData(visual: SlideVisual | undefined): NativeTableData | null {
+    if (!visual) return null;
+    const kind = typeof visual.kind === 'string' ? visual.kind.trim().toLowerCase() : '';
+    if (kind !== 'table' && kind !== 'comparison') return null;
+
+    const spec =
+      visual.visualSpec && typeof visual.visualSpec === 'object' && !Array.isArray(visual.visualSpec)
+        ? (visual.visualSpec as Record<string, unknown>)
+        : null;
+    if (!spec) return null;
+
+    // 1. Structured comparison: comparison.items + comparison.features
+    const compRaw = spec.comparison;
+    if (compRaw && typeof compRaw === 'object' && !Array.isArray(compRaw)) {
+      const comp = compRaw as {
+        title?: unknown;
+        items?: Array<{ name?: unknown; features?: Record<string, unknown> }>;
+        features?: unknown[];
+        columns?: unknown[];
+        headers?: unknown[];
+        rows?: unknown[][];
+      };
+      const items = Array.isArray(comp.items) ? comp.items : [];
+      const features = Array.isArray(comp.features) ? comp.features : [];
+      if (items.length > 0 && features.length > 0) {
+        const sampleText = [
+          String(comp.title ?? ''),
+          ...items.map((i) => String(i?.name ?? '')),
+          ...features.map((f) => String(f ?? '')),
+        ].join(' ');
+        const firstColHeader = VIETNAMESE_CHAR_RE.test(sampleText) ? 'Tiêu chí' : 'Feature';
+        const headers = [firstColHeader, ...items.map((i) => String(i?.name ?? '').trim())];
+        const rows = features.map((feature) => {
+          const featureKey = String(feature ?? '').trim();
+          const values = items.map((item) => {
+            const rawVal = item?.features?.[featureKey];
+            return rawVal === undefined || rawVal === null || String(rawVal).trim() === ''
+              ? '—'
+              : String(rawVal);
+          });
+          return [featureKey, ...values];
+        });
+        const title =
+          typeof comp.title === 'string' && comp.title.trim().length > 0
+            ? comp.title.trim()
+            : undefined;
+        return { title, headers, rows, boldFirstColumn: true };
+      }
+
+      // Comparison spec given as tabular columns/headers + rows
+      const compCols =
+        Array.isArray(comp.columns) && comp.columns.length > 0
+          ? comp.columns
+          : Array.isArray(comp.headers) && comp.headers.length > 0
+            ? comp.headers
+            : [];
+      const compRows = Array.isArray(comp.rows) ? comp.rows : [];
+      if (compCols.length > 0 && compRows.length > 0) {
+        const headers = compCols.map((c) => String(c ?? '').trim());
+        const rows = compRows.map((row) => {
+          const arr = Array.isArray(row) ? row : [row];
+          return headers.map((_, idx) => String(arr[idx] ?? ''));
+        });
+        const title =
+          typeof comp.title === 'string' && comp.title.trim().length > 0
+            ? comp.title.trim()
+            : undefined;
+        return { title, headers, rows, boldFirstColumn: true };
+      }
+    }
+
+    // 2. Structured table: table.columns / table.headers + table.rows
+    const tableRaw = spec.table;
+    if (tableRaw && typeof tableRaw === 'object' && !Array.isArray(tableRaw)) {
+      const table = tableRaw as {
+        title?: unknown;
+        columns?: unknown[];
+        headers?: unknown[];
+        rows?: unknown[][];
+      };
+      const cols =
+        Array.isArray(table.columns) && table.columns.length > 0
+          ? table.columns
+          : Array.isArray(table.headers) && table.headers.length > 0
+            ? table.headers
+            : [];
+      const rawRows = Array.isArray(table.rows) ? table.rows : [];
+      if (cols.length > 0 && rawRows.length > 0) {
+        const headers = cols.map((c) => String(c ?? '').trim());
+        const rows = rawRows.map((row) => {
+          const arr = Array.isArray(row) ? row : [row];
+          return headers.map((_, idx) => String(arr[idx] ?? ''));
+        });
+        const title =
+          typeof table.title === 'string' && table.title.trim().length > 0
+            ? table.title.trim()
+            : undefined;
+        return { title, headers, rows, boldFirstColumn: false };
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Render a native editable PowerPoint table directly inside the visual zone.
+   */
+  private addNativeTable(
+    slide: Slide,
+    tableData: NativeTableData,
+    position: BoxRect,
+    palette: ColorPalette,
+    darkBg: boolean
+  ): void {
+    let tableRect: BoxRect = { ...position };
+
+    if (tableData.title) {
+      slide.addText(tableData.title, {
+        x: position.x,
+        y: position.y,
+        w: position.w,
+        h: 0.4,
+        fontSize: 16,
+        bold: true,
+        color: darkBg ? 'E2E8F0' : palette.primary,
+        fontFace: 'Arial',
+        align: 'left',
+        valign: 'middle',
+      });
+      tableRect = {
+        x: position.x,
+        y: position.y + 0.44,
+        w: position.w,
+        h: Math.max(1.2, position.h - 0.44),
+      };
+    }
+
+    const colCount = tableData.headers.length;
+    const rowCount = tableData.rows.length;
+    const maxCellLen = Math.max(
+      ...tableData.headers.map((h) => h.length),
+      ...tableData.rows.flatMap((r) => r.map((c) => c.length))
+    );
+    const fontSize =
+      rowCount >= 6 || colCount >= 4 || maxCellLen > 38 ? 14 : rowCount >= 5 ? 15 : 16;
+
+    const borderColor = darkBg ? '475569' : 'CBD5E1';
+    const textColor = darkBg && isDarkColor(palette.text) ? 'F1F5F9' : palette.text;
+    const evenRowFill = darkBg ? '1E293B' : 'FFFFFF';
+    const oddRowFill = darkBg ? '0F172A' : 'F8FAFC';
+
+    const tableRows: Array<Array<{ text: string; options: Record<string, unknown> }>> = [];
+
+    // Header row
+    tableRows.push(
+      tableData.headers.map((header) => ({
+        text: header,
+        options: {
+          bold: true,
+          fontSize,
+          color: 'FFFFFF',
+          fill: { color: palette.primary },
+          fontFace: 'Arial',
+          align: 'left',
+          valign: 'middle',
+          margin: [4, 6, 4, 6],
+        },
+      }))
+    );
+
+    // Zebra-striped body rows
+    for (let rIdx = 0; rIdx < tableData.rows.length; rIdx++) {
+      const row = tableData.rows[rIdx];
+      const rowFill = rIdx % 2 === 0 ? evenRowFill : oddRowFill;
+      tableRows.push(
+        row.map((cell, cIdx) => ({
+          text: cell,
+          options: {
+            bold: Boolean(tableData.boldFirstColumn && cIdx === 0),
+            fontSize,
+            color: textColor,
+            fill: { color: rowFill },
+            fontFace: 'Arial',
+            align: 'left',
+            valign: 'middle',
+            margin: [4, 6, 4, 6],
+          },
+        }))
+      );
+    }
+
+    // Proportional column widths bounded so narrow columns stay compact and wide columns wrap cleanly
+    const colWeights = tableData.headers.map((header, cIdx) => {
+      const colMaxLen = Math.max(
+        header.length,
+        ...tableData.rows.map((r) => (r[cIdx] || '').length)
+      );
+      return Math.min(36, Math.max(8, colMaxLen));
+    });
+    const totalWeight = colWeights.reduce((sum, w) => sum + w, 0) || colCount;
+    const colW = colWeights.map((w) => Number(((w / totalWeight) * tableRect.w).toFixed(3)));
+    const allocatedW = colW.reduce((sum, w) => sum + w, 0);
+    if (colW.length > 0) {
+      colW[colW.length - 1] = Number((colW[colW.length - 1] + (tableRect.w - allocatedW)).toFixed(3));
+    }
+
+    const totalRows = tableRows.length;
+    const rowH = Math.min(0.65, Math.max(0.36, Number((tableRect.h / totalRows).toFixed(3))));
+
+    slide.addTable(tableRows, {
+      x: tableRect.x,
+      y: tableRect.y,
+      w: tableRect.w,
+      colW,
+      rowH,
+      border: { pt: 0.75, color: borderColor },
+      fontFace: 'Arial',
+      valign: 'middle',
+      autoPage: false,
+    });
+  }
+
+  /**
+   * Build rich speaker notes combining `speakerNotes` and optional pedagogy sections
+   * (`guidingQuestions`, `commonMistakes`, `selfReadingNote`/`selfReadingHint`, `miniCheck`).
+   */
+  private buildRichSpeakerNotes(data: SlideItem): string {
+    const sections: string[] = [];
+
+    if (typeof data.speakerNotes === 'string' && data.speakerNotes.trim().length > 0) {
+      sections.push(data.speakerNotes.trim());
+    }
+
+    if (Array.isArray(data.guidingQuestions) && data.guidingQuestions.length > 0) {
+      const qLines = data.guidingQuestions
+        .filter((q) => q && typeof q.question === 'string' && q.question.trim().length > 0)
+        .map((q) => {
+          const meta = [q.type?.trim(), q.timing?.trim()].filter(Boolean).join(' / ');
+          const purpose =
+            typeof q.purpose === 'string' && q.purpose.trim().length > 0
+              ? ` — Mục đích: ${q.purpose.trim()}`
+              : '';
+          return `- ${meta ? `(${meta}) ` : ''}${q.question!.trim()}${purpose}`;
+        });
+      if (qLines.length > 0) {
+        sections.push(`[Câu hỏi dẫn dắt]\n${qLines.join('\n')}`);
+      }
+    }
+
+    if (Array.isArray(data.commonMistakes) && data.commonMistakes.length > 0) {
+      const mistakes = data.commonMistakes
+        .map((m) => String(m ?? '').trim())
+        .filter(Boolean);
+      if (mistakes.length > 0) {
+        sections.push(`[Lỗi thường gặp]\n${mistakes.map((m) => `- ${m}`).join('\n')}`);
+      }
+    }
+
+    const selfNote =
+      typeof data.selfReadingNote === 'string' ? data.selfReadingNote.trim() : '';
+    if (selfNote.length > 0) {
+      sections.push(`[Gợi ý tự đọc]\n${selfNote}`);
+    } else if (data.selfReadingHint === true) {
+      sections.push('[Gợi ý tự đọc]\nSinh viên tự đọc tài liệu tham khảo cho nội dung này.');
+    }
+
+    if (data.miniCheck && typeof data.miniCheck === 'object') {
+      const q = typeof data.miniCheck.question === 'string' ? data.miniCheck.question.trim() : '';
+      const a = typeof data.miniCheck.answer === 'string' ? data.miniCheck.answer.trim() : '';
+      const h = typeof data.miniCheck.hint === 'string' ? data.miniCheck.hint.trim() : '';
+      const miniLines: string[] = [];
+      if (q && a) {
+        miniLines.push(`Câu hỏi: ${q}`);
+        miniLines.push(`Đáp án: ${a}`);
+      } else if (q) {
+        miniLines.push(q);
+      } else if (a) {
+        miniLines.push(`Đáp án: ${a}`);
+      }
+      if (h) {
+        miniLines.push(`Gợi ý: ${h}`);
+      }
+      if (miniLines.length > 0) {
+        sections.push(`[Kiểm tra nhanh]\n${miniLines.join('\n')}`);
+      }
+    }
+
+    return sections.join('\n\n');
   }
 
   /**
@@ -699,7 +1088,8 @@ export class SlideBuilder {
     visual: GeneratorResult,
     position: BoxRect,
     altText: string,
-    palette: ColorPalette
+    palette: ColorPalette,
+    darkBg: boolean = false
   ): Promise<void> {
     try {
       let dataUri: string;
@@ -747,7 +1137,7 @@ export class SlideBuilder {
         valign: 'middle',
         color: palette.secondary,
         fontSize: 14,
-        fill: { color: 'F5F5F5' },
+        fill: { color: darkBg ? '1E293B' : 'F5F5F5' },
       });
     }
   }

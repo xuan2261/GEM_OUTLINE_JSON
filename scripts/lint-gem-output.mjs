@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Automated GEM Output Linter (v5.1.1 — 45-min default)
+ * Automated GEM Output Linter (v6.0.0 — 45-min default)
  *
  * Zero-dependency Node 22 ESM linter for Stage 3 Markdown prompts and
  * Stage 4A Universal JSON (batch wrapper `{ slides: [...] }` or full deck).
@@ -15,10 +15,10 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 // ---------------------------------------------------------------------------
-// Canonical v5.1.1 Shared Contract constants (45-min default)
+// Canonical v6.0.0 Shared Contract constants (45-min default)
 // ---------------------------------------------------------------------------
 
-export const LINTER_VERSION = 'v5.1.1 (45-min default)';
+export const LINTER_VERSION = 'v6.0.0 (45-min default)';
 
 export const DEFAULT_SESSION_MINUTES = 45;
 
@@ -115,6 +115,18 @@ export const ACADEMIC_VISUAL_KINDS = new Set([
   'tree',
 ]);
 
+export const STRUCTURED_VISUAL_KINDS = new Set([
+  'table',
+  'comparison',
+  'diagram',
+  'flowchart',
+  'process',
+  'timeline',
+  'tree',
+  'circuit',
+  'list',
+]);
+
 const PLACEHOLDER_RE = /^(n\/a|none|null|undefined|-|—|tbd|\[\]|\{\})$/i;
 const QUOTE_CHARS = new Set(['"', "'", '“', '”']);
 
@@ -126,6 +138,52 @@ function isMeaningful(value) {
   if (value === null || value === undefined) return false;
   const s = String(value).trim();
   return s.length > 0 && !PLACEHOLDER_RE.test(s);
+}
+
+export function hasPopulatedVisualSpec(visual) {
+  if (!visual || typeof visual !== 'object') return false;
+  if (isMeaningful(visual.mermaidExport?.code)) return true;
+
+  const spec = visual.visualSpec;
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return false;
+
+  if (Array.isArray(spec.table?.rows) && spec.table.rows.length > 0) return true;
+  if (
+    (Array.isArray(spec.comparison?.items) && spec.comparison.items.length > 0) ||
+    (Array.isArray(spec.comparison?.rows) && spec.comparison.rows.length > 0)
+  ) {
+    return true;
+  }
+  if (
+    (Array.isArray(spec.diagram?.nodes) && spec.diagram.nodes.length > 0) ||
+    (Array.isArray(spec.diagram?.edges) && spec.diagram.edges.length > 0)
+  ) {
+    return true;
+  }
+  if (
+    (Array.isArray(spec.flowchart?.nodes) && spec.flowchart.nodes.length > 0) ||
+    (Array.isArray(spec.flowchart?.steps) && spec.flowchart.steps.length > 0) ||
+    (Array.isArray(spec.flowchart?.edges) && spec.flowchart.edges.length > 0)
+  ) {
+    return true;
+  }
+  if (Array.isArray(spec.process?.steps) && spec.process.steps.length > 0) return true;
+  if (Array.isArray(spec.timeline?.events) && spec.timeline.events.length > 0) return true;
+  if (
+    isMeaningful(spec.tree?.root) ||
+    (Array.isArray(spec.tree?.children) && spec.tree.children.length > 0)
+  ) {
+    return true;
+  }
+  if (
+    (Array.isArray(spec.circuit?.components) && spec.circuit.components.length > 0) ||
+    (isMeaningful(spec.circuit?.type) && String(spec.circuit.type).trim() !== 'generic')
+  ) {
+    return true;
+  }
+  if (Array.isArray(spec.list?.items) && spec.list.items.length > 0) return true;
+
+  return false;
 }
 
 /**
@@ -227,6 +285,8 @@ export function parseJsonDeck(rawText) {
       isFullDeck: false,
       totalSlidesDeclared: null,
       deckName: null,
+      defaultStyle: null,
+      theme: null,
       slides: parsed,
     };
   }
@@ -244,6 +304,16 @@ export function parseJsonDeck(rawText) {
     totalSlidesDeclared:
       typeof parsed.totalSlides === 'number' ? parsed.totalSlides : null,
     deckName: typeof parsed.deckName === 'string' ? parsed.deckName : null,
+    defaultStyle:
+      parsed.defaultStyle &&
+      typeof parsed.defaultStyle === 'object' &&
+      !Array.isArray(parsed.defaultStyle)
+        ? parsed.defaultStyle
+        : null,
+    theme:
+      typeof parsed.theme === 'string' && parsed.theme.trim().length > 0
+        ? parsed.theme.trim()
+        : null,
     slides: parsed.slides,
   };
 }
@@ -291,6 +361,8 @@ export function parseMarkdownPrompts(rawText) {
     isFullDeck: false,
     totalSlidesDeclared: null,
     deckName: null,
+    defaultStyle: null,
+    theme: null,
     slides,
   };
 }
@@ -515,9 +587,11 @@ export function lintDeck(parsedDeck, options = {}) {
   }
 
   const seenNumbers = new Set();
+  const isMarkdownInput = String(parsedDeck.formatLabel || '').startsWith('Markdown');
   const metrics = {
     slideTypes: { label: 'Slide types (§9 canonical)', passed: 0, total: 0, status: 'PASS' },
     visualKinds: { label: 'Visual kinds (11 canonical)', passed: 0, total: 0, status: 'PASS' },
+    visualSpec: { label: 'Structured visualSpec / mermaidExport', passed: 0, total: 0, status: 'PASS' },
     visualRatio: { label: 'Academic visual ratio (≥40%)', passed: 0, total: 0, status: 'N/A' },
     checkPrevOrder: { label: 'Check-previous order (Essay→MCQ)', passed: 0, total: 0, status: 'N/A' },
     sources: { label: 'Sources present (non-title/divider)', passed: 0, total: 0, status: 'PASS' },
@@ -534,6 +608,17 @@ export function lintDeck(parsedDeck, options = {}) {
       status: 'N/A',
     },
   };
+
+  // Validate deck-level defaultStyle.layout.marginPx when present so omitting per-slide style never bypasses Gate #7
+  const defaultMarginPx = parsedDeck.defaultStyle?.layout?.marginPx;
+  if (defaultMarginPx !== undefined && defaultMarginPx !== null && defaultMarginPx !== 30) {
+    addError(
+      null,
+      'safe-margin',
+      `defaultStyle.layout.marginPx is ${defaultMarginPx}px — must be 30px.`
+    );
+    metrics.safeMargin.status = 'FAIL';
+  }
 
   // Group slides by session to verify Essay -> MCQ order and session slide cap
   const sessionSlides = new Map();
@@ -583,7 +668,7 @@ export function lintDeck(parsedDeck, options = {}) {
     if (!sessionSlides.has(sessionKey)) sessionSlides.set(sessionKey, []);
     sessionSlides.get(sessionKey).push({ num, type });
 
-    // 2. Visual checks (kind, altText, academic ratio)
+    // 2. Visual checks (kind, altText, structured visualSpec, academic ratio)
     const visual = slide?.visual;
     if (visual && typeof visual === 'object') {
       const kind = typeof visual.kind === 'string' ? visual.kind.trim() : '';
@@ -600,6 +685,21 @@ export function lintDeck(parsedDeck, options = {}) {
           `Invalid visual.kind "${kind || '(missing)'}" — must be one of the 11 canonical kinds.`
         );
         metrics.visualKinds.status = 'FAIL';
+      }
+
+      // Structured JSON visuals should include populated visualSpec data or mermaidExport.code
+      if (!isMarkdownInput && STRUCTURED_VISUAL_KINDS.has(kind)) {
+        metrics.visualSpec.total++;
+        if (hasPopulatedVisualSpec(visual)) {
+          metrics.visualSpec.passed++;
+        } else {
+          addWarning(
+            num,
+            'visual-spec',
+            `Structured visual ("${kind}") is missing populated visualSpec data and mermaidExport.code.`
+          );
+          if (metrics.visualSpec.status === 'PASS') metrics.visualSpec.status = 'WARN';
+        }
       }
 
       // altText required whenever visual is present
@@ -634,19 +734,22 @@ export function lintDeck(parsedDeck, options = {}) {
       }
     }
 
-    // 4. Safe margin check (error if style.layout.marginPx is set and !== 30)
-    const marginPx = slide?.style?.layout?.marginPx;
+    // 4. Safe margin check (resolve per-slide override or deck-level defaultStyle.layout.marginPx)
+    const slideMarginPx = slide?.style?.layout?.marginPx;
+    const marginPx = slideMarginPx ?? defaultMarginPx;
     if (marginPx !== undefined && marginPx !== null) {
       metrics.safeMargin.total++;
       if (marginPx === 30) {
         metrics.safeMargin.passed++;
       } else {
-        addError(
-          num,
-          'safe-margin',
-          `style.layout.marginPx is ${marginPx}px — must be 30px.`
-        );
         metrics.safeMargin.status = 'FAIL';
+        if (slideMarginPx !== undefined && slideMarginPx !== null) {
+          addError(
+            num,
+            'safe-margin',
+            `style.layout.marginPx is ${slideMarginPx}px — must be 30px.`
+          );
+        }
       }
     }
 
@@ -823,7 +926,7 @@ export function lintDeck(parsedDeck, options = {}) {
   }
 
   // Mark empty applicable metrics as N/A
-  for (const key of ['visualKinds', 'altText', 'safeMargin', 'bulletWords', 'coveredKUs', 'sources']) {
+  for (const key of ['visualKinds', 'visualSpec', 'altText', 'safeMargin', 'bulletWords', 'coveredKUs', 'sources']) {
     if (metrics[key].total === 0) {
       metrics[key].status = 'N/A';
     }

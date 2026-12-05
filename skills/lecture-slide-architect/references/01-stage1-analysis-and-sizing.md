@@ -74,8 +74,14 @@ Làm theo đúng thứ tự data dependency, nhưng CHỈ xuất đúng Stage đ
   - Mỗi section có `>= 1` slide visual cấu trúc (`diagram`/`table`/`flowchart`/`circuit`).
   - Mỗi buổi có `>= 1` checkpoint (`quiz`/`exercise`) trong core content.
 - **STEP F — STAGE 2A SKELETON & COVERAGE:** Xem `references/02-stage2-pedagogy-and-outline.md`. Chốt Skeleton Table và ép `Pending = 0` trước khi viết chi tiết.
-- **STEP G — STAGE 2B CONTENT DETAIL:** Xem `references/02-stage2-pedagogy-and-outline.md`. Viết đủ 18 trường chuẩn/slide và điền `firstSlideNumber` cho Glossary.
-- **STEP H — COVERAGE FINAL CHECK:** Xác minh lại `Pending = 0` trước khi sang Stage 3 / 3.5 / 4A / 4B.
+- **STEP G — STAGE 2B CONTENT DETAIL:** Xem `references/02-stage2-pedagogy-and-outline.md`. Viết đủ 18 trường chuẩn/slide và điền `firstSlideNumber` cho Glossary *(Fast Track 45m với 1 buổi `<= 15` slides có thể nhảy thẳng từ Stage 2A sang xuất 1 lần hoàn chỉnh ở Bước 2)*.
+- **STEP H — COVERAGE FINAL CHECK:** Xác minh lại `Pending = 0` trước khi xuất Stage 3 / 3.5 / 4A / 4B hoặc bản giao Web/HTML.
+
+### 3.1 Fast Track 45m vs Multi-Session Batching (v6.0)
+- **Fast Track 45m (Mặc định cho 1 buổi học `<= 15` slides):**
+  - **Bước 1 (`RUN STAGE 1` / `RUN STAGE 2A`):** Khóa Content Map, KU List, Coverage Gate (`Pending KU = 0`) và Skeleton Table gọn.
+  - **Bước 2 (Xuất 1 lần hoàn chỉnh — Single-shot):** Xuất trọn 1 buổi (`10–15` slides) trong 1 lượt duy nhất bằng root `defaultStyle` + `theme` (lược bỏ `style` lặp trên từng slide và lược bỏ `notesElaboration` tùy chọn để tiết kiệm ~28% token). Nếu giao diện web người dùng bị cắt giữa chừng, phục hồi liền mạch bằng lệnh `RESUME FROM SLIDE X`.
+- **Multi-Session / 90m (`> 15` slides):** Tự động chia lô (`10–15` slides/buổi hoặc fallback `3–5` slides/lô ở Stage 4A), dừng chờ `CONTINUE` / `TIẾP TỤC` sau mỗi lô. Toàn bộ các lệnh tách từng stage (`RUN STAGE 1 / 2A / 2B / 3 / 3.5 / 4A / 4B`) vẫn được hỗ trợ 100%.
 
 ---
 

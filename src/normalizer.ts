@@ -27,6 +27,52 @@ function deepClone<T>(obj: T): T {
   return JSON.parse(JSON.stringify(obj));
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Recursively merge plain objects up to `maxDepth` nested levels without mutating inputs.
+ */
+function mergePlainObjects(
+  base: Record<string, unknown>,
+  override: Record<string, unknown>,
+  maxDepth: number
+): Record<string, unknown> {
+  const merged = deepClone(base);
+
+  for (const [key, value] of Object.entries(override)) {
+    if (value === undefined) continue;
+    const existing = merged[key];
+    if (maxDepth > 0 && isPlainObject(existing) && isPlainObject(value)) {
+      merged[key] = mergePlainObjects(existing, value, maxDepth - 1);
+    } else {
+      merged[key] = deepClone(value);
+    }
+  }
+
+  return merged;
+}
+
+/**
+ * Merge deck-level `defaultStyle` with per-slide `slideStyle` (slide overrides win).
+ * Merges top-level keys and up to 2 nested object levels (e.g., `colorPalette`,
+ * `typography`, `typographyPt`, `layout`, and `layout.signatureOverlay`).
+ */
+export function mergeStyle(
+  defaultStyle?: Record<string, unknown>,
+  slideStyle?: Record<string, unknown>
+): Record<string, unknown> | undefined {
+  const hasDefault = isPlainObject(defaultStyle);
+  const hasSlide = isPlainObject(slideStyle);
+
+  if (!hasDefault && !hasSlide) return undefined;
+  if (!hasDefault) return deepClone(slideStyle!);
+  if (!hasSlide) return deepClone(defaultStyle!);
+
+  return mergePlainObjects(defaultStyle!, slideStyle!, 2);
+}
+
 /**
  * Normalize a single visual object and sanitize its kind against path traversal.
  */
@@ -105,6 +151,18 @@ export function normalizeDeck(data: SlideData): NormalizedSlideData {
   const result = deepClone(data);
   const isBatchWrapper = result.deckName === undefined && result.totalSlides === undefined;
 
+  const rawDeckColorPalette = isPlainObject(result.colorPalette)
+    ? (result.colorPalette as Record<string, string>)
+    : undefined;
+  const rawDefaultStyle = isPlainObject(result.defaultStyle) ? result.defaultStyle : undefined;
+  const hasExplicitTheme = typeof result.theme === 'string' && result.theme.trim().length > 0;
+
+  // Build effective deck base style with priority: slide.style > defaultStyle > deck.colorPalette
+  const baseStyle = mergeStyle(
+    rawDeckColorPalette ? { colorPalette: deepClone(rawDeckColorPalette) } : undefined,
+    rawDefaultStyle
+  );
+
   // Normalize each slide while preserving valid positive integer slideNumbers
   const slides = Array.isArray(result.slides)
     ? result.slides.map((slide, index) => {
@@ -116,25 +174,42 @@ export function normalizeDeck(data: SlideData): NormalizedSlideData {
         if (!hasValidSlideNumber) {
           normalizedSlide.slideNumber = index + 1;
         }
+        if (baseStyle) {
+          const slideStyle = isPlainObject(normalizedSlide.style)
+            ? normalizedSlide.style
+            : undefined;
+          const mergedStyle = mergeStyle(baseStyle, slideStyle);
+          if (mergedStyle) {
+            normalizedSlide.style = mergedStyle;
+          }
+        }
         return normalizedSlide;
       })
     : [];
 
-  // Default color palette
-  const colorPalette = result.colorPalette || {
-    primary: '#2E5266',
-    secondary: '#6E8898',
-    accent: '#9FB1BC',
-    text: '#2C3E50',
-    background: '#FFFFFF',
-  };
+  // Resolve root colorPalette without fabricating a light palette over an explicit deck theme
+  const defaultStylePalette = isPlainObject(rawDefaultStyle?.colorPalette)
+    ? (deepClone(rawDefaultStyle.colorPalette) as Record<string, string>)
+    : undefined;
+  const colorPalette =
+    rawDeckColorPalette ||
+    defaultStylePalette ||
+    (hasExplicitTheme
+      ? undefined
+      : {
+          primary: '#2E5266',
+          secondary: '#6E8898',
+          accent: '#9FB1BC',
+          text: '#2C3E50',
+          background: '#FFFFFF',
+        });
 
   // Preserve Stage 4A batch-wrapper semantics (omitting deckName & totalSlides)
   // so multi-batch decks starting at slideNumber > 1 remain valid under validateAll.
   if (isBatchWrapper) {
     return {
       ...result,
-      colorPalette,
+      ...(colorPalette ? { colorPalette } : {}),
       slides,
     } as NormalizedSlideData;
   }
@@ -152,7 +227,7 @@ export function normalizeDeck(data: SlideData): NormalizedSlideData {
     ...result,
     deckName,
     totalSlides,
-    colorPalette,
+    ...(colorPalette ? { colorPalette } : {}),
     slides,
   };
 }

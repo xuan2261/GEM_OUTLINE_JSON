@@ -60,6 +60,13 @@ export {
 export {
   SlideBuilder,
   buildPresentation,
+  HtmlBuilder,
+  buildHtmlDeck,
+  escapeHtml,
+  sanitizeSvg,
+  hasNativeHtmlVisual,
+  exportPptMasterHandoff,
+  formatPptMasterHandoff,
   getLayout,
   shouldShowVisual,
   LAYOUTS,
@@ -68,9 +75,18 @@ export {
   createTheme,
   type BuilderConfig,
   type BuildResult,
+  type HtmlBuilderConfig,
+  type HtmlBuildResult,
+  type PptMasterExportResult,
   type ColorPalette,
   type LayoutConfig,
 } from './slides/index.js';
 
 // Pipeline
-export { Pipeline, convert, type PipelineConfig, type PipelineResult } from './pipeline.js';
+export {
+  Pipeline,
+  convert,
+  type OutputFormat,
+  type PipelineConfig,
+  type PipelineResult,
+} from './pipeline.js';

@@ -73,6 +73,8 @@ export interface GeneratorResult {
 export interface VisualSpec {
   kind: string;
   description?: string;
+  renderDescription?: string;
+  sourceAnchor?: string;
   mode?: string;
   [key: string]: unknown;
 }

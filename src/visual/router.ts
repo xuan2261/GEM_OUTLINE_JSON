@@ -53,8 +53,10 @@ export async function routeVisual(
   const spec: VisualSpec = {
     ...((visual.visualSpec as Record<string, unknown>) || {}),
     ...(visual.mermaidExport ? { mermaidExport: visual.mermaidExport } : {}),
+    ...(visual.sourceAnchor ? { sourceAnchor: visual.sourceAnchor } : {}),
     kind,
     description: visual.description || '',
+    renderDescription: visual.renderDescription || '',
     mode: visual.mode || 'conceptual',
   };
 

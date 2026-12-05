@@ -5,7 +5,12 @@
 
 import { Command } from 'commander';
 import chalk from 'chalk';
-import { Pipeline, type PipelineConfig, type PipelineResult } from './pipeline.js';
+import {
+  Pipeline,
+  type OutputFormat,
+  type PipelineConfig,
+  type PipelineResult,
+} from './pipeline.js';
 import { getThemeNames } from './slides/themes.js';
 import type { SlideData } from './schema-validator.js';
 import { readFileSync } from 'fs';
@@ -14,6 +19,9 @@ import { dirname, join, resolve } from 'path';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
+
+const VALID_OUTPUT_FORMATS = new Set<OutputFormat>(['pptx', 'html', 'both']);
+const VALID_EXPORT_TARGETS = new Set<string>(['ppt-master']);
 
 // Read version from package.json
 let version = '1.0.0';
@@ -29,15 +37,16 @@ const program = new Command();
 
 program
   .name('json2slides')
-  .description('Convert Universal JSON to PowerPoint presentations')
+  .description('Convert Universal JSON to PowerPoint and interactive offline HTML presentations')
   .version(version);
 
 program
   .command('convert')
-  .description('Convert JSON file(s) to PowerPoint')
+  .description('Convert JSON file(s) to PowerPoint and/or interactive offline HTML')
   .argument('<input>', 'Input JSON file or directory')
   .option('-o, --output <path>', 'Output file or directory')
   .option('-t, --theme <name>', 'Theme name (default: education)')
+  .option('-f, --format <format>', 'Output format: pptx, html, or both (default: pptx)', 'pptx')
   .option('--skip-visuals', 'Skip visual generation')
   .option('--cache <dir>', 'Cache directory for visuals')
   .option('--strict', 'Enforce Stage 4A academic quality gates')
@@ -46,16 +55,28 @@ program
   .action(async (input: string, options: {
     output?: string;
     theme?: string;
+    format?: string;
     skipVisuals?: boolean;
     cache?: string;
     strict?: boolean;
     lenient?: boolean;
     verbose?: boolean;
   }) => {
+    const rawFormat = (options.format || 'pptx').trim().toLowerCase() as OutputFormat;
+    if (!VALID_OUTPUT_FORMATS.has(rawFormat)) {
+      console.error(
+        chalk.red(
+          `Error: Invalid format '${options.format}'. Allowed values: pptx, html, both`
+        )
+      );
+      process.exit(1);
+    }
+
     const inputPath = resolve(input);
 
     const config: PipelineConfig = {
-      theme: options.theme || 'education',
+      theme: options.theme,
+      format: rawFormat,
       skipVisuals: options.skipVisuals || false,
       cacheDir: options.cache,
       strict: options.strict || false,
@@ -64,8 +85,10 @@ program
     };
 
     const pipeline = new Pipeline(config);
+    const formatLabel =
+      rawFormat === 'both' ? 'PowerPoint + HTML' : rawFormat === 'html' ? 'Offline HTML' : 'PowerPoint';
 
-    console.log(chalk.blue('json2slides') + ' - Converting JSON to PowerPoint\n');
+    console.log(chalk.blue('json2slides') + ` - Converting JSON to ${formatLabel}\n`);
 
     try {
       const stats = await import('fs/promises').then((fs) => fs.stat(inputPath));
@@ -96,7 +119,14 @@ program
       }
 
       for (const r of successful) {
-        console.log(chalk.gray(`    → ${r.outputPath} (${r.slides} slides, ${r.visuals} visuals)`));
+        if (r.htmlOutputPath && r.htmlOutputPath !== r.outputPath) {
+          console.log(
+            chalk.gray(`    → PPTX: ${r.outputPath} (${r.slides} slides, ${r.visuals} visuals)`)
+          );
+          console.log(chalk.gray(`    → HTML: ${r.htmlOutputPath}`));
+        } else {
+          console.log(chalk.gray(`    → ${r.outputPath} (${r.slides} slides, ${r.visuals} visuals)`));
+        }
       }
 
       process.exit(failed.length > 0 ? 1 : 0);
@@ -200,6 +230,87 @@ program
       console.log(
         chalk.green(
           `✓ Merged ${files.length} file(s) into ${merged.totalSlides} slides → ${outPath}`
+        )
+      );
+      process.exit(0);
+    } catch (error) {
+      console.error(chalk.red(`Error: ${error instanceof Error ? error.message : error}`));
+      process.exit(1);
+    }
+  });
+
+program
+  .command('export')
+  .description('Export a Stage 4A JSON deck to an external handoff specification')
+  .argument('<input>', 'Input JSON file')
+  .option('--target <target>', 'Export target (supported: ppt-master)', 'ppt-master')
+  .option('-o, --output <path>', 'Output handoff Markdown file path')
+  .option('--strict', 'Enforce Stage 4A academic quality gates')
+  .option('--lenient', 'Warn and continue on validation errors instead of failing')
+  .option('-v, --verbose', 'Verbose output')
+  .action(async (input: string, options: {
+    target?: string;
+    output?: string;
+    strict?: boolean;
+    lenient?: boolean;
+    verbose?: boolean;
+  }) => {
+    const target = (options.target || 'ppt-master').trim().toLowerCase();
+    if (!VALID_EXPORT_TARGETS.has(target)) {
+      console.error(
+        chalk.red(`Error: Unsupported export target '${options.target}'. Allowed values: ppt-master`)
+      );
+      process.exit(1);
+    }
+
+    const { readFile } = await import('fs/promises');
+    const { cleanAndParse } = await import('./json-cleaner.js');
+    const { validateAll } = await import('./schema-validator.js');
+    const { normalizeDeck } = await import('./normalizer.js');
+    const { exportPptMasterHandoff } = await import('./slides/ppt-master-exporter.js');
+
+    const inputPath = resolve(input);
+    const defaultOutput = `${inputPath.replace(/\.json$/i, '')}-ppt-master-handoff.md`;
+    const outputPath = options.output ? resolve(options.output) : defaultOutput;
+
+    if (options.verbose) {
+      console.log(chalk.blue('json2slides') + ` - Exporting ${inputPath} (target: ${target})\n`);
+    }
+
+    try {
+      const rawJson = await readFile(inputPath, 'utf-8');
+      const data = cleanAndParse<SlideData>(rawJson);
+      const { valid, errors, warnings } = validateAll(data, { strict: options.strict });
+
+      if (warnings.length > 0 && options.verbose) {
+        console.log(chalk.yellow(`Validation warnings (${warnings.length}):`));
+        for (const w of warnings) {
+          console.log(chalk.yellow(`  ⚠ ${w}`));
+        }
+      }
+
+      if (!valid && errors.length > 0) {
+        if (!options.lenient) {
+          console.error(chalk.red(`✗ Validation failed (${errors.length} error(s)):`));
+          for (const err of errors) {
+            console.error(chalk.red(`  - ${err}`));
+          }
+          process.exit(1);
+        }
+        console.warn(
+          chalk.yellow(`⚠ Validation errors bypassed (--lenient): ${errors.length} error(s)`)
+        );
+        for (const err of errors) {
+          console.warn(chalk.yellow(`  - ${err}`));
+        }
+      }
+
+      const normalized = normalizeDeck(data);
+      const result = await exportPptMasterHandoff(normalized, outputPath);
+
+      console.log(
+        chalk.green(
+          `✓ Exported ${result.slides} slides (${target}) → ${result.path}`
         )
       );
       process.exit(0);

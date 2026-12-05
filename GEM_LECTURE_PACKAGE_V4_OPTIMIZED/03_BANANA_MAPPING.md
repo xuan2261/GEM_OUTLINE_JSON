@@ -1,10 +1,10 @@
-# UNIVERSAL JSON → BANANA-READY JSON (Mapping Guide) v4.4.1
+# UNIVERSAL JSON → BANANA-READY JSON (Mapping Guide) v4.5.0
 
-> **Summary:** Universal JSON (25 canonical types, 11 visual kinds) → Banana JSON (4 types) mapping rules.
+> **Summary:** Universal JSON (25 canonical types, 11 visual kinds) → Banana JSON (4 types, archived compat) mapping rules.
 
-**Version:** 4.4.1 | **Updated:** 2026-12-05 | **Synced with MASTER_SPEC:** ✓
+**Version:** 4.5.0 | **Updated:** 2026-12-05 | **Synced with MASTER_SPEC:** ✓
 
-Mục tiêu: chuyển Universal JSON (Stage 4A) sang **Banana-ready JSON** (Stage 4B) cho Nano Banana JSON mode. *(Nếu dán prompt văn liền mạch vào Google Slides AI / Nano Banana prose mode → chạy **Stage 3.5** trong `02_PROMPTS.md`.)*
+Mục tiêu: chuyển Universal JSON (Stage 4A) sang **Banana-ready JSON** (Stage 4B) cho Nano Banana JSON mode. *(Gợi ý hiện đại 2026: để xuất Google Slides/PPTX miễn phí, dùng quy trình **2 bước Gem → Gemini Canvas** từ dàn ý đã chốt `Pending = 0`; hoặc chạy **Stage 3.5 `EDU_DS_V1_MINI`** trong `02_PROMPTS.md` cho Google Slides AI.)*
 
 ---
 
@@ -130,4 +130,4 @@ Mục tiêu: chuyển Universal JSON (Stage 4A) sang **Banana-ready JSON** (Stag
 
 ---
 
-*UNIVERSAL JSON → BANANA-READY JSON v4.4.1 | 2026-12-05 | Synced with MASTER_SPEC v4.4.1*
+*UNIVERSAL JSON → BANANA-READY JSON v4.5.0 | 2026-12-05 | Synced with MASTER_SPEC v4.5.0*

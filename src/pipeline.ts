@@ -8,7 +8,19 @@ import { cleanAndParse } from './json-cleaner.js';
 import { validateAll, type SlideData, type NormalizedSlideData } from './schema-validator.js';
 import { normalizeDeck } from './normalizer.js';
 import { batchRouteVisuals, VisualCache, getVisualStats, type GeneratorResult } from './visual/index.js';
-import { SlideBuilder, type BuilderConfig, type BuildResult } from './slides/index.js';
+import {
+  SlideBuilder,
+  HtmlBuilder,
+  hasNativeHtmlVisual,
+  type BuilderConfig,
+  type BuildResult,
+  type HtmlBuilderConfig,
+  type HtmlBuildResult,
+} from './slides/index.js';
+
+export type OutputFormat = 'pptx' | 'html' | 'both';
+
+const VALID_FORMATS = new Set<OutputFormat>(['pptx', 'html', 'both']);
 
 export interface PipelineConfig {
   skipVisuals?: boolean;
@@ -16,6 +28,8 @@ export interface PipelineConfig {
   palette?: Record<string, string>;
   cacheDir?: string;
   verbose?: boolean;
+  /** Output format: 'pptx' (default), 'html', or 'both'. */
+  format?: OutputFormat;
   /** Enforce Stage 4A academic quality gates during validation. */
   strict?: boolean;
   /** Warn and continue on validation errors instead of failing closed. */
@@ -25,10 +39,42 @@ export interface PipelineConfig {
 export interface PipelineResult {
   success: boolean;
   outputPath?: string;
+  htmlOutputPath?: string;
   slides?: number;
   visuals?: number;
   errors?: string[];
   warnings?: string[];
+}
+
+function replaceExtOrAppend(filePath: string, stripPattern: RegExp, newExt: string): string {
+  if (stripPattern.test(filePath)) {
+    return filePath.replace(stripPattern, newExt);
+  }
+  return `${filePath}${newExt}`;
+}
+
+function resolveOutputPaths(
+  inputPath: string,
+  outputPath: string | undefined,
+  format: OutputFormat
+): { pptxOutputPath?: string; htmlOutputPath?: string; baseDir: string } {
+  if (format === 'pptx') {
+    const pptxOutputPath = outputPath || replaceExtOrAppend(inputPath, /\.json$/i, '.pptx');
+    return { pptxOutputPath, baseDir: dirname(pptxOutputPath) };
+  }
+
+  if (format === 'html') {
+    const htmlOutputPath = outputPath || replaceExtOrAppend(inputPath, /\.json$/i, '.html');
+    return { htmlOutputPath, baseDir: dirname(htmlOutputPath) };
+  }
+
+  // format === 'both'
+  const base = outputPath
+    ? outputPath.replace(/\.(pptx|html?)$/i, '')
+    : inputPath.replace(/\.json$/i, '');
+  const pptxOutputPath = `${base}.pptx`;
+  const htmlOutputPath = `${base}.html`;
+  return { pptxOutputPath, htmlOutputPath, baseDir: dirname(pptxOutputPath) };
 }
 
 class ValidationFailureError extends Error {
@@ -64,35 +110,60 @@ export class Pipeline {
     this.logger(`Processing: ${inputPath}`);
 
     try {
+      const format: OutputFormat = this.config.format || 'pptx';
+      if (!VALID_FORMATS.has(format)) {
+        return {
+          success: false,
+          errors: [`Invalid format '${String(format)}'. Expected one of: pptx, html, both`],
+        };
+      }
+
       // Phase 1: Load and validate JSON (fail-closed unless lenient=true)
       this.logger('Phase 1: JSON Validation');
       const { data, warnings } = await this.loadAndValidate(inputPath);
 
-      // Compute final output path early so visuals/ lives beside outputPath, never mutating input dir
-      const finalOutput = outputPath || inputPath.replace(/\.json$/i, '.pptx');
-      await mkdir(dirname(finalOutput), { recursive: true });
+      // Compute final output path(s) early so visuals/ lives beside output, never mutating input dir
+      const { pptxOutputPath, htmlOutputPath, baseDir } = resolveOutputPaths(
+        inputPath,
+        outputPath,
+        format
+      );
+      await mkdir(baseDir, { recursive: true });
 
       // Phase 2: Generate visuals
       let visualMap = new Map<number, GeneratorResult>();
       if (!this.config.skipVisuals) {
         this.logger('Phase 2: Visual Generation');
-        const visualDir = join(dirname(finalOutput), 'visuals');
-        visualMap = await this.generateVisuals(data, visualDir);
+        const visualDir = join(baseDir, 'visuals');
+        visualMap = await this.generateVisuals(data, visualDir, format);
         this.logger(`Generated ${visualMap.size} visuals`);
       } else {
         this.logger('Phase 2: Skipped (--skip-visuals)');
       }
 
       // Phase 3: Render slides
-      this.logger('Phase 3: Slide Rendering');
-      const result = await this.renderSlides(data, visualMap, finalOutput);
+      this.logger(`Phase 3: Slide Rendering (${format})`);
+      let pptxResult: BuildResult | undefined;
+      let htmlResult: HtmlBuildResult | undefined;
 
-      this.logger(`Output: ${result.path}`);
+      if ((format === 'pptx' || format === 'both') && pptxOutputPath) {
+        pptxResult = await this.renderSlides(data, visualMap, pptxOutputPath);
+        this.logger(`Output PPTX: ${pptxResult.path}`);
+      }
+
+      if ((format === 'html' || format === 'both') && htmlOutputPath) {
+        htmlResult = await this.renderHtmlSlides(data, visualMap, htmlOutputPath);
+        this.logger(`Output HTML: ${htmlResult.path}`);
+      }
+
+      const primaryOutput = pptxResult?.path || htmlResult?.path;
+      const slideCount = pptxResult?.slides ?? htmlResult?.slides ?? data.slides.length;
 
       return {
         success: true,
-        outputPath: result.path,
-        slides: result.slides,
+        outputPath: primaryOutput,
+        ...(htmlResult ? { htmlOutputPath: htmlResult.path } : {}),
+        slides: slideCount,
         visuals: visualMap.size,
         ...(warnings.length > 0 ? { warnings } : {}),
       };
@@ -126,13 +197,15 @@ export class Pipeline {
     const finalOutputDir = outputDir || join(inputDir, 'output');
     await mkdir(finalOutputDir, { recursive: true });
 
+    const format: OutputFormat = this.config.format || 'pptx';
+    const batchExt = format === 'html' ? '.html' : '.pptx';
     const results: PipelineResult[] = [];
 
     for (let i = 0; i < jsonFiles.length; i++) {
       const jsonFile = jsonFiles[i];
       this.logger(`[${i + 1}/${jsonFiles.length}] ${basename(jsonFile)}`);
 
-      const outputPath = join(finalOutputDir, basename(jsonFile).replace(/\.json$/i, '.pptx'));
+      const outputPath = join(finalOutputDir, basename(jsonFile).replace(/\.json$/i, batchExt));
       const result = await this.run(jsonFile, outputPath);
       results.push(result);
     }
@@ -182,24 +255,45 @@ export class Pipeline {
     }
 
     const normalized = normalizeDeck(data);
-    this.logger(`Loaded ${normalized.totalSlides} slides`);
+    this.logger(`Loaded ${normalized.totalSlides ?? normalized.slides.length} slides`);
 
     return { data: normalized, warnings: combinedWarnings };
   }
 
   /**
-   * Generate visuals for all slides.
+   * Generate visuals for slides.
+   * In HTML-only mode, skips Puppeteer generation for structured `table`/`comparison`/`list`
+   * visuals (which HtmlBuilder renders natively as semantic HTML), while still generating
+   * SVGs for `diagram`/`flowchart`/`process`/`timeline`/`tree`/`circuit`/`image`.
    */
   private async generateVisuals(
     data: SlideData,
-    outputDir: string
+    outputDir: string,
+    format: OutputFormat = 'pptx'
   ): Promise<Map<number, GeneratorResult>> {
+    const targetData: SlideData =
+      format === 'html'
+        ? {
+            ...data,
+            slides: (data.slides || []).filter((slide) => !hasNativeHtmlVisual(slide)),
+          }
+        : data;
+
+    const slidesNeedingVisuals = (targetData.slides || []).filter(
+      (slide) => slide.visual && slide.visual.kind && slide.visual.kind !== 'text'
+    );
+
+    if (slidesNeedingVisuals.length === 0) {
+      this.logger('No external visual assets required');
+      return new Map<number, GeneratorResult>();
+    }
+
     await mkdir(outputDir, { recursive: true });
 
-    const stats = getVisualStats(data);
+    const stats = getVisualStats(targetData);
     this.logger(`Visual types: ${JSON.stringify(stats)}`);
 
-    const visualMap = await batchRouteVisuals(data, outputDir, {
+    const visualMap = await batchRouteVisuals(targetData, outputDir, {
       cache: this.cache,
       onProgress: (current, total, msg) => {
         if (current % 5 === 0 || current === total) {
@@ -225,6 +319,25 @@ export class Pipeline {
     };
 
     const builder = new SlideBuilder(builderConfig);
+    await builder.build(data, visualMap);
+
+    return builder.save(outputPath);
+  }
+
+  /**
+   * Render slides to deterministic offline interactive HTML.
+   */
+  private async renderHtmlSlides(
+    data: SlideData,
+    visualMap: Map<number, GeneratorResult>,
+    outputPath: string
+  ): Promise<HtmlBuildResult> {
+    const htmlConfig: HtmlBuilderConfig = {
+      theme: this.config.theme,
+      palette: this.config.palette,
+    };
+
+    const builder = new HtmlBuilder(htmlConfig);
     await builder.build(data, visualMap);
 
     return builder.save(outputPath);

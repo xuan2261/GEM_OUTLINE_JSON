@@ -1,6 +1,6 @@
 """Normalizer - Normalize visualSpec structure for consistency."""
 from copy import deepcopy
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 # Default visualSpec structures per kind
 DEFAULT_SPECS = {
@@ -16,6 +16,44 @@ DEFAULT_SPECS = {
     'list': {'list': {'items': []}},
     'text': {},
 }
+
+
+def _merge_dicts(
+    base: Dict[str, Any],
+    override: Dict[str, Any],
+    max_depth: int,
+) -> Dict[str, Any]:
+    """Recursively merge plain dicts up to max_depth nested levels using deepcopy."""
+    merged = deepcopy(base)
+    for key, value in override.items():
+        if value is None:
+            continue
+        existing = merged.get(key)
+        if max_depth > 0 and isinstance(existing, dict) and isinstance(value, dict):
+            merged[key] = _merge_dicts(existing, value, max_depth - 1)
+        else:
+            merged[key] = deepcopy(value)
+    return merged
+
+
+def merge_style(
+    default_style: Optional[Dict[str, Any]],
+    slide_style: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """Merge deck-level defaultStyle with per-slide style (slide overrides win).
+
+    Merges top-level keys and up to 2 nested dict levels (e.g., colorPalette,
+    typography, typographyPt, layout, layout.signatureOverlay) using deepcopy.
+    """
+    has_default = isinstance(default_style, dict)
+    has_slide = isinstance(slide_style, dict)
+    if not has_default and not has_slide:
+        return None
+    if not has_default:
+        return deepcopy(slide_style)
+    if not has_slide:
+        return deepcopy(default_style)
+    return _merge_dicts(default_style, slide_style, 2)
 
 
 def normalize_visual(visual: Dict[str, Any]) -> Dict[str, Any]:
@@ -98,9 +136,32 @@ def normalize_deck(data: Dict[str, Any]) -> Dict[str, Any]:
     """
     result = deepcopy(data)
 
-    # Normalize each slide
+    raw_deck_palette = result.get('colorPalette')
+    deck_palette = raw_deck_palette if isinstance(raw_deck_palette, dict) else None
+    raw_default_style = result.get('defaultStyle')
+    default_style = raw_default_style if isinstance(raw_default_style, dict) else None
+
+    # Priority: slide.style > defaultStyle > deck.colorPalette
+    base_style = merge_style(
+        {'colorPalette': deepcopy(deck_palette)} if deck_palette is not None else None,
+        default_style,
+    )
+
+    # Normalize each slide and apply deck-level defaultStyle
     if 'slides' in result:
-        result['slides'] = [normalize_slide(s) for s in result['slides']]
+        normalized_slides = []
+        for s in result['slides']:
+            norm_slide = normalize_slide(s)
+            if base_style is not None:
+                slide_style = norm_slide.get('style')
+                merged_style = merge_style(
+                    base_style,
+                    slide_style if isinstance(slide_style, dict) else None,
+                )
+                if merged_style is not None:
+                    norm_slide['style'] = merged_style
+            normalized_slides.append(norm_slide)
+        result['slides'] = normalized_slides
 
     # Ensure deckName exists
     if 'deckName' not in result:

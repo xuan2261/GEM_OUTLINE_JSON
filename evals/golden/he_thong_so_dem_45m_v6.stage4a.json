@@ -1,0 +1,690 @@
+{
+  "deckName": "Điện tử số — Chương 1, Buổi 2: Biểu diễn số nhị phân có dấu & Bù 2",
+  "totalSlides": 10,
+  "theme": "education",
+  "colorPalette": {
+    "name": "Education/Learning",
+    "primary": "#2E5266",
+    "secondary": "#6E8898",
+    "accent": "#9FB1BC",
+    "text": "#2C3E50",
+    "background": "#FFFFFF",
+    "wcagStandard": "AAA"
+  },
+  "defaultStyle": {
+    "colorPalette": {
+      "name": "Education/Learning",
+      "primary": "#2E5266",
+      "secondary": "#6E8898",
+      "accent": "#9FB1BC",
+      "text": "#2C3E50",
+      "background": "#FFFFFF",
+      "wcagStandard": "AAA"
+    },
+    "typography": {
+      "fontFamily": "Arial",
+      "h1": 44,
+      "h2": 32,
+      "h3": 26,
+      "body": 26,
+      "bullets": 24,
+      "caption": 20,
+      "lineSpacing": 1.25
+    },
+    "layout": {
+      "aspectRatio": "16:9",
+      "marginPx": 30,
+      "maxBullets": 6,
+      "preferredBullets": "4–6",
+      "visualTextRatio": "60/40",
+      "signatureOverlay": {
+        "enabled": false,
+        "position": "bottom-right",
+        "heightPx": 24
+      }
+    }
+  },
+  "slides": [
+    {
+      "slideNumber": 1,
+      "title": "KIỂM TRA BÀI CŨ (TỰ LUẬN): CHUYỂN ĐỔI CƠ SỐ",
+      "type": "check_previous_essay",
+      "session": "Buổi 2",
+      "section": "S1 - Kiểm tra kiến thức Buổi 1",
+      "coveredKUs": ["KU-03", "KU-04"],
+      "objective": "Đánh giá khả năng giải thích quy tắc chia liên tiếp và gom nhóm bit từ Buổi 1.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Câu hỏi: Vì sao đổi thập phân sang nhị phân phải đọc phần dư ngược?",
+        "Yêu cầu: Nêu quy tắc gom nhóm bit đổi nhanh sang bát phân và hex.",
+        "Suy nghĩ cá nhân hai phút rồi hai sinh viên trình bày ngắn trước lớp."
+      ],
+      "densityLevel": 1,
+      "keyTerms": ["Chia liên tiếp", "Bit có trọng số thấp nhất (LSB)", "Gom nhóm bit"],
+      "guidingQuestions": [
+        {
+          "type": "reflection",
+          "question": "Nếu quên đảo ngược thứ tự các phần dư sau khi chia liên tiếp cho 2, giá trị nhận được sai lệch như thế nào?",
+          "purpose": "Kiểm tra mức độ hiểu bản chất vị trí trọng số LSB và MSB của sinh viên",
+          "timing": "before_explain"
+        }
+      ],
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "low",
+        "sourceAnchor": "Bài giảng Điện tử số – Chương 1, Mục 1.1.6 – Trang 10–14",
+        "kind": "list",
+        "description": "Ba tiêu chí chấm điểm nhanh cho phần trả lời tự luận đầu giờ Buổi 2.",
+        "renderDescription": "VISUAL TYPE: ordered checklist card. TITLE: Tiêu chí chấm tự luận đầu giờ. ITEMS: 1. Nêu đúng vai trò phần dư đầu tiên là LSB; 2. Giải thích đúng quy tắc nhóm 3 bit (bát phân) và 4 bit (hex); 3. Nêu hướng đệm số 0 bên trái phần nguyên. STYLE: clean academic list, primary #2E5266.",
+        "altText": "Danh sách ba tiêu chí đánh giá câu trả lời tự luận về thuật toán chia liên tiếp và gom nhóm bit.",
+        "caption": "Hình 2.1: Tiêu chí tự kiểm tra kiến thức chuyển đổi cơ số từ Buổi 1.",
+        "mustIncludeLabels": ["Phần dư đầu tiên (LSB)", "Gom 3 bit / 4 bit", "Đệm bit 0"],
+        "mustNotInclude": ["bài giải chi tiết toàn bộ ví dụ"],
+        "visualSpec": {
+          "list": {
+            "title": "Tiêu chí đánh giá tự luận (4–5 phút)",
+            "ordered": true,
+            "items": [
+              "Xác định đúng phần dư đầu tiên là LSB và đọc ngược lên MSB",
+              "Nêu đúng cơ sở gom 3 bit (8 = 2^3) và 4 bit (16 = 2^4)",
+              "Chỉ rõ quy tắc đệm số 0 bên trái cho nhóm bit phần nguyên"
+            ]
+          }
+        }
+      },
+      "speakerNotes": "Chào các em, chúng ta bắt đầu Buổi 2 của Chương 1 về Hệ thống số đếm. Trước khi học số nhị phân có dấu, cả lớp dành hai phút cho câu hỏi tự luận ôn tập Buổi 1. Các em hãy giải thích vì sao thuật toán chia liên tiếp cho 2 phải đọc phần dư từ dưới lên, đồng thời nêu lại cách gom nhóm bit đổi sang bát phân và thập lục phân. Sau khi hai bạn trình bày và đối chiếu ba tiêu chí bên phải, chúng ta sẽ làm nhanh câu trắc nghiệm ở slide kế tiếp.",
+      "sources": [
+        "Bài giảng Điện tử số – Chương 1, Mục 1.1.6 Chuyển đổi cơ số – Trang 10–14"
+      ],
+      "pacing": {
+        "suggestedMinutes": 4.5,
+        "basis": "session-template-45m"
+      }
+    },
+    {
+      "slideNumber": 2,
+      "title": "KIỂM TRA BÀI CŨ (TRẮC NGHIỆM): GOM NHÓM BIT SANG HEX",
+      "type": "check_previous_mcq",
+      "session": "Buổi 2",
+      "section": "S1 - Kiểm tra kiến thức Buổi 1",
+      "coveredKUs": ["KU-04"],
+      "objective": "Củng cố tốc độ và độ chính xác khi chuyển đổi chuỗi nhị phân 8 bit sang thập lục phân.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Câu hỏi: Chuỗi nhị phân không dấu 10110110_2 tương ứng số thập lục phân nào?",
+        "A. A6_16 (nhầm nhóm bốn bit cao 1011 tương ứng giá trị 10)",
+        "B. B6_16 (nhóm bốn bit cao 1011 bằng B, nhóm thấp 0110 bằng 6)",
+        "C. B5_16 (nhầm trọng số nhóm bốn bit thấp 0110 thành giá trị 5)",
+        "D. C6_16 (cộng dư trọng số bit cao nhất trong nhóm bốn bit đầu)"
+      ],
+      "densityLevel": 1,
+      "keyTerms": ["Thập lục phân (Hexadecimal)", "Nibble (4 bit)", "Số nhị phân không dấu"],
+      "miniCheck": {
+        "question": "Chuỗi nhị phân không dấu 10110110_2 tương ứng số thập lục phân nào?",
+        "answer": "B. B6_16 (1011_2 = 11_10 = B_16 và 0110_2 = 6_10 = 6_16).",
+        "hint": "Tách chuỗi 8 bit thành hai cụm 4 bit từ phải sang trái: 1011 và 0110."
+      },
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "medium",
+        "sourceAnchor": "Bài giảng Điện tử số – Chương 1, Mục 1.1.6C – Trang 13–14",
+        "kind": "table",
+        "description": "Bảng tách cụm 4 bit và bốn phương án trắc nghiệm đối chiếu chuyển đổi sang hệ 16.",
+        "renderDescription": "DIAGRAM TYPE: table. TITLE: Đối chiếu cụm 4 bit (Nibble) cho 10110110_2. COLUMNS: Phương án, Nhóm cao (1011), Nhóm thấp (0110), Kết quả Hex. ROWS: A|A|6|A6_16; B|B|6|B6_16; C|B|5|B5_16; D|C|6|C6_16. STYLE: academic striped table, header #2E5266.",
+        "altText": "Bảng đối chiếu bốn phương án trắc nghiệm A, B, C, D khi chuyển chuỗi nhị phân 10110110 sang hệ thập lục phân.",
+        "caption": "Bảng 2.1: Phân tách hai cụm 4 bit của 10110110_2 trong câu hỏi trắc nghiệm đầu giờ.",
+        "mustIncludeLabels": ["1011", "0110", "A6_16", "B6_16", "B5_16", "C6_16"],
+        "mustNotInclude": ["đánh dấu nổi bật đáp án đúng trên slide"],
+        "visualSpec": {
+          "table": {
+            "title": "Đối chiếu phương án đổi 10110110_2 sang Hex",
+            "columns": ["Phương án", "Cụm cao (1011_2)", "Cụm thấp (0110_2)", "Giá trị Hex"],
+            "rows": [
+              ["A", "A (10)", "6", "A6_16"],
+              ["B", "B (11)", "6", "B6_16"],
+              ["C", "B (11)", "5", "B5_16"],
+              ["D", "C (12)", "6", "C6_16"]
+            ]
+          }
+        }
+      },
+      "speakerNotes": "Phần trả lời tự luận vừa rồi đã củng cố rất chắc nguyên tắc trọng số và gom nhóm bit. Tiếp theo, cả lớp làm nhanh câu trắc nghiệm một phút: chuỗi nhị phân không dấu 10110110 hệ 2 tương ứng số hex nào? Các em tách thành hai cụm 4 bit 1011 và 0110 rồi giơ tay chọn A, B, C hay D. Rất chính xác, đáp án B là B6 hệ 16 vì 1011 bằng 11 tức chữ B và 0110 bằng 6. Nhưng nếu bit đầu tiên dùng để biểu diễn dấu âm thì sao? Hãy xem lộ trình Buổi 2 ngay sau đây.",
+      "sources": [
+        "Bài giảng Điện tử số – Chương 1, Mục 1.1.6C Chuyển đổi nhanh – Trang 13–14"
+      ],
+      "pacing": {
+        "suggestedMinutes": 2.5,
+        "basis": "session-template-45m"
+      }
+    },
+    {
+      "slideNumber": 3,
+      "title": "MỤC TIÊU & LỘ TRÌNH BUỔI 2: SỐ NHỊ PHÂN CÓ DẤU",
+      "type": "purpose",
+      "session": "Buổi 2",
+      "section": "S2 - Định hướng buổi học",
+      "coveredKUs": ["KU-05", "KU-06", "KU-07", "KU-08"],
+      "objective": "Trình bày rõ bốn chuẩn đầu ra và cấu trúc phân bổ thời lượng 45 phút cho Buổi 2.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Phân biệt ba dạng số có dấu: dấu - độ lớn, bù 1, bù 2.",
+        "Thành thạo quy trình tạo mã bù 1 và mã bù 2 cho số âm.",
+        "Thực hiện phép cộng trừ bù 2 và nhận diện đúng cờ tràn số.",
+        "Giải thích nguyên lý mạch cộng - trừ thống nhất bên trong khối ALU."
+      ],
+      "densityLevel": 1,
+      "keyTerms": ["Số có dấu (Signed integer)", "Bù 2 (2's Complement)", "Tràn số (Overflow)", "ALU"],
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "medium",
+        "sourceAnchor": "Bài giảng Điện tử số – Chương 1, Mục 1.2 – Trang 18–23",
+        "kind": "timeline",
+        "description": "Tiến trình bốn chặng thời lượng trong tiết học chuẩn 45 phút của Buổi 2.",
+        "renderDescription": "DIAGRAM TYPE: timeline. TITLE: Lộ trình tiết học 45 phút (Buổi 2). EVENTS: 00–07p Kiểm tra bài cũ (Tự luận & Trắc nghiệm); 07–10p Mục tiêu & Đặt vấn đề; 10–40p Nội dung cốt lõi (Dấu - độ lớn, Bù 1/2, Phép toán, ALU, Quiz); 40–45p Tổng kết & Hướng dẫn tự học. STYLE: academic horizontal timeline #2E5266.",
+        "altText": "Sơ đồ trục thời gian phân bổ 45 phút của Buổi 2 gồm kiểm tra đầu giờ, định hướng, nội dung cốt lõi và tổng kết.",
+        "caption": "Hình 2.2: Phân bổ thời lượng 45 phút (1 tiết) cho Buổi 2 Chương 1.",
+        "mustIncludeLabels": ["00–07p", "07–10p", "10–40p", "40–45p"],
+        "mustNotInclude": ["nội dung buổi 3"],
+        "visualSpec": {
+          "timeline": {
+            "title": "Lộ trình Buổi 2 (45 phút = 1 tiết)",
+            "events": [
+              {
+                "period": "00–07 phút",
+                "items": ["Kiểm tra bài cũ: Tự luận → Trắc nghiệm"]
+              },
+              {
+                "period": "07–10 phút",
+                "items": ["Mục tiêu & bài toán biểu diễn số âm"]
+              },
+              {
+                "period": "10–40 phút",
+                "items": ["Dấu - độ lớn, Bù 1, Bù 2, Phép toán & ALU", "Kiểm tra nhanh tại lớp"]
+              },
+              {
+                "period": "40–45 phút",
+                "items": ["Tổng kết & hướng dẫn tự học mã BCD/Gray"]
+              }
+            ]
+          }
+        }
+      },
+      "speakerNotes": "Ở Buổi 1, chúng ta chỉ mới xét số nguyên không âm. Trong thực tế, mọi bộ xử lý đều cần biểu diễn giá trị âm và thực hiện phép trừ liên tục. Do đó trong 30 phút nội dung cốt lõi hôm nay, lớp sẽ đạt bốn mục tiêu: hiểu vai trò bit dấu, nắm vững quy tắc tạo bù 1 và bù 2, tính đúng phép cộng trừ 8 bit kèm phát hiện tràn số, và giải thích cách ALU dùng chung một bộ cộng duy nhất. Chúng ta hãy đi ngay vào biểu diễn đầu tiên là dấu - độ lớn.",
+      "sources": [
+        "Bài giảng Điện tử số – Chương 1, Mục 1.2 Biểu diễn số có dấu – Trang 18–23"
+      ],
+      "pacing": {
+        "suggestedMinutes": 3.0,
+        "basis": "session-template-45m"
+      }
+    },
+    {
+      "slideNumber": 4,
+      "title": "BIỂU DIỄN SỐ CÓ DẤU: DẤU - ĐỘ LỚN VÀ BIT DẤU MSB",
+      "type": "concept",
+      "session": "Buổi 2",
+      "section": "S3 - Biểu diễn số nhị phân có dấu",
+      "coveredKUs": ["KU-05"],
+      "objective": "Giải thích cấu trúc thanh ghi n bit theo chuẩn dấu - độ lớn và hai nhược điểm cốt lõi.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Thanh ghi n bit tách thành một bit dấu MSB và n−1 bit độ lớn.",
+        "Quy ước: MSB bằng 0 biểu thị số dương, bằng 1 biểu thị số âm.",
+        "Dải biểu diễn đối xứng nằm từ −(2^(n−1)−1) đến +(2^(n−1)−1).",
+        "Hạn chế: tồn tại hai mã số 0 (+0, −0) và mạch cộng phức tạp."
+      ],
+      "densityLevel": 2,
+      "definitionBox": {
+        "label": "ĐỊNH NGHĨA CHUẨN",
+        "text": "Biểu diễn dấu - độ lớn (Sign-Magnitude) dùng bit MSB lưu dấu (0: dương, 1: âm) và n−1 bit còn lại lưu giá trị tuyệt đối của số nguyên."
+      },
+      "keyTerms": ["Bit dấu (Sign bit)", "Bit có trọng số cao nhất (MSB)", "Dấu - độ lớn (Sign-Magnitude)", "Số 0 kép"],
+      "guidingQuestions": [
+        {
+          "type": "critical",
+          "question": "Tại sao sự tồn tại đồng thời của 00000000 (+0) và 10000000 (−0) lại gây phức tạp cho lệnh so sánh bằng 0 trong CPU?",
+          "purpose": "Dẫn dắt sinh viên nhận ra động cơ kỹ thuật phải phát triển sang mã bù 2",
+          "timing": "after_diagram"
+        }
+      ],
+      "visual": {
+        "mode": "reconstruct",
+        "criticality": "high",
+        "sourceAnchor": "Bài giảng Điện tử số – Mục 1.2.1 Biểu diễn dấu - độ lớn – Trang 18",
+        "kind": "diagram",
+        "description": "Sơ đồ cấu trúc từ nhị phân 8 bit có dấu phân tách bit MSB làm bit dấu và 7 bit thấp làm phần độ lớn.",
+        "renderDescription": "DIAGRAM TYPE: block diagram (LR). NODES: Thanh ghi 8 bit có dấu -> Bit b7 (MSB: 0 dương / 1 âm) + 7 bit b6..b0 (Độ lớn 0..127) -> Ví dụ +25 = 00011001 và -25 = 10011001. STYLE: academic blue #2E5266, highlight MSB block.",
+        "altText": "Sơ đồ khối phân tách từ nhị phân 8 bit dấu - độ lớn gồm bit dấu b7 và 7 bit độ lớn b6 đến b0 kèm ví dụ +25 và -25.",
+        "caption": "Hình 2.3: Cấu trúc 8 bit dấu - độ lớn và minh họa +25 (00011001_2) với −25 (10011001_2).",
+        "mustIncludeLabels": ["MSB b7 (Bit dấu)", "b6..b0 (Độ lớn)", "+25 = 00011001", "-25 = 10011001"],
+        "mustNotInclude": ["biểu diễn dấu phẩy động IEEE 754"],
+        "visualSpec": {
+          "diagram": {
+            "direction": "LR",
+            "layoutHint": "left-to-right",
+            "nodes": [
+              { "id": "R8", "label": "Số 8 bit có dấu", "shape": "rect" },
+              { "id": "MSB", "label": "Bit b7 (MSB): Dấu 0(+)/1(-)", "shape": "rect" },
+              { "id": "MAG", "label": "Bit b6..b0: Độ lớn (0..127)", "shape": "rect" },
+              { "id": "POS", "label": "+25 = 0 0011001", "shape": "rect" },
+              { "id": "NEG", "label": "-25 = 1 0011001", "shape": "rect" }
+            ],
+            "edges": [
+              { "from": "R8", "to": "MSB", "label": "1 bit" },
+              { "from": "R8", "to": "MAG", "label": "7 bit" },
+              { "from": "MSB", "to": "POS", "label": "b7=0" },
+              { "from": "MSB", "to": "NEG", "label": "b7=1" }
+            ]
+          }
+        },
+        "mermaidExport": {
+          "type": "flowchart",
+          "code": "flowchart LR\n    R8[\"Số 8 bit có dấu\"] -->|1 bit| MSB[\"Bit b7 (MSB): 0(+) / 1(-)\"]\n    R8 -->|7 bit| MAG[\"Bit b6..b0: Độ lớn 0..127\"]\n    MSB -->|b7=0| POS[\"+25 = 0 0011001\"]\n    MSB -->|b7=1| NEG[\"-25 = 1 0011001\"]",
+          "theme": "neutral",
+          "renderFormat": "svg"
+        }
+      },
+      "speakerNotes": "Cách trực quan nhất để biểu diễn số âm là dành riêng bit ngoài cùng bên trái MSB làm bit dấu. Với thanh ghi 8 bit, MSB bằng 0 chỉ số dương, bằng 1 chỉ số âm, còn 7 bit thấp giữ độ lớn từ 0 đến 127. Như sơ đồ minh họa, +25 và −25 chỉ khác đúng bit b7. Tuy nhiên chuẩn này vấp phải hai nhược điểm lớn: tồn tại hai mã số 0 (+0 và −0) và mạch cộng phải so sánh dấu trước khi tính. Để khắc phục triệt để, chúng ta chuyển sang cơ chế số bù 1 và bù 2.",
+      "sources": [
+        "Bài giảng Điện tử số – Chương 1, Mục 1.2.1 Biểu diễn dấu - độ lớn – Trang 18"
+      ],
+      "pacing": {
+        "suggestedMinutes": 5.0,
+        "basis": "core-45m"
+      }
+    },
+    {
+      "slideNumber": 5,
+      "title": "CƠ CHẾ TẠO SỐ BÙ 1 VÀ SỐ BÙ 2 (TWO'S COMPLEMENT)",
+      "type": "mechanism",
+      "session": "Buổi 2",
+      "section": "S3 - Biểu diễn số nhị phân có dấu",
+      "coveredKUs": ["KU-06"],
+      "objective": "Vận dụng chính xác quy trình chuyển số nguyên âm sang mã bù 1 và mã bù 2 trên n bit.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Số dương và số 0 giữ nguyên biểu diễn nhị phân chuẩn có MSB = 0.",
+        "Số bù 1 (1's complement) tạo bằng cách đảo toàn bộ từng bit (0↔1).",
+        "Số bù 2 (2's complement) bằng số bù 1 cộng thêm 1 tại vị trí LSB.",
+        "Mẹo nhanh: giữ nguyên từ phải tới bit 1 đầu tiên, đảo mọi bit trái.",
+        "Giá trị bù 2 n bit gán trọng số âm −2^(n−1) cho bit dấu MSB."
+      ],
+      "densityLevel": 2,
+      "rememberBox": {
+        "label": "GHI NHỚ QUY TẮC TÌM BÙ 2",
+        "items": [
+          "Công thức chuẩn: Bù 2(X) = Đảo bit(X) + 1 (bỏ bit nhớ tràn ngoài bit thứ n).",
+          "Áp dụng bù 2 hai lần liên tiếp luôn trả về đúng giá trị nhị phân ban đầu."
+        ]
+      },
+      "commonMistakes": [
+        "Đảo nhầm luôn bit 1 đầu tiên tính từ phải sang trái khi dùng mẹo tìm nhanh bù 2.",
+        "Quên viết đủ độ rộng cố định n bit (thêm số 0 bên trái) trước khi thực hiện đảo bit."
+      ],
+      "keyTerms": ["Số bù 1 (1's Complement)", "Số bù 2 (2's Complement)", "Đảo bit (Bitwise NOT)", "Trọng số âm −2^(n−1)"],
+      "guidingQuestions": [
+        {
+          "type": "prediction",
+          "question": "Điều gì xảy ra khi ta lấy bù 2 của số 00000000_2 trên thanh ghi 8 bit và bỏ bit nhớ tràn thứ 9?",
+          "purpose": "Giúp sinh viên tự chứng minh vì sao mã bù 2 chỉ có duy nhất một biểu diễn của số 0",
+          "timing": "after_diagram"
+        }
+      ],
+      "visual": {
+        "mode": "reconstruct",
+        "criticality": "high",
+        "sourceAnchor": "Bài giảng Điện tử số – Mục 1.2.2 & 1.2.3 Số bù 1 và bù 2 – Trang 19–20",
+        "kind": "flowchart",
+        "description": "Lưu đồ quy trình chuyển đổi số nguyên có dấu X trên n bit sang mã bù 2 kèm ví dụ −13 trên 8 bit.",
+        "renderDescription": "DIAGRAM TYPE: flowchart (TD). NODES: Nhập số X và độ rộng n bit -> X >= 0? -> Yes: Biểu diễn nhị phân n bit (MSB=0) -> No: Biểu diễn |X| dạng n bit -> Đảo toàn bộ bit (Bù 1: 11110010) -> Cộng thêm 1 vào LSB (Bù 2: 11110011 = -13). STYLE: vertical academic flowchart #2E5266.",
+        "altText": "Lưu đồ thuật toán tạo mã bù 2 trên n bit phân nhánh theo dấu của X kèm minh họa chuyển đổi số âm −13 sang 11110011.",
+        "caption": "Hình 2.4: Lưu đồ tạo mã bù 1 và bù 2 trên thanh ghi 8 bit (minh họa X = −13).",
+        "mustIncludeLabels": ["X >= 0?", "Biểu diễn |X| đủ n bit", "Đảo bit (Bù 1)", "Cộng 1 (Bù 2)"],
+        "mustNotInclude": ["bù 9 và bù 10 thập phân"],
+        "visualSpec": {
+          "flowchart": {
+            "direction": "TD",
+            "nodes": [
+              { "id": "IN", "label": "Nhập số nguyên X, độ rộng n bit", "shape": "rect" },
+              { "id": "DEC", "label": "X >= 0 ?", "shape": "diamond" },
+              { "id": "POS", "label": "Viết nhị phân n bit (MSB=0)", "shape": "rect" },
+              { "id": "ABS", "label": "Viết |X| đủ n bit (VD +13 = 00001101)", "shape": "rect" },
+              { "id": "C1", "label": "Đảo tất cả bit → Bù 1 (11110010)", "shape": "rect" },
+              { "id": "C2", "label": "Cộng 1 vào LSB → Bù 2 (11110011 = -13)", "shape": "rect" }
+            ],
+            "edges": [
+              { "from": "IN", "to": "DEC" },
+              { "from": "DEC", "to": "POS", "label": "Đúng" },
+              { "from": "DEC", "to": "ABS", "label": "Sai (X < 0)" },
+              { "from": "ABS", "to": "C1" },
+              { "from": "C1", "to": "C2" }
+            ]
+          }
+        },
+        "mermaidExport": {
+          "type": "flowchart",
+          "code": "flowchart TD\n    IN[\"Nhập số nguyên X, độ rộng n bit\"] --> DEC{\"X >= 0 ?\"}\n    DEC -->|Đúng| POS[\"Viết nhị phân n bit (MSB=0)\"]\n    DEC -->|Sai| ABS[\"Viết |X| đủ n bit (+13 = 00001101)\"]\n    ABS --> C1[\"Đảo tất cả bit → Bù 1 (11110010)\"]\n    C1 --> C2[\"Cộng 1 vào LSB → Bù 2 (11110011 = -13)\"]",
+          "theme": "neutral",
+          "renderFormat": "svg"
+        }
+      },
+      "speakerNotes": "Để bỏ số 0 kép và tối giản mạch số học, máy tính chuẩn hóa mã bù 2 theo lưu đồ bên phải. Nếu X không âm, ta viết nhị phân đủ n bit với MSB bằng 0. Nếu X âm, ta viết |X| đủ n bit trước, đảo toàn bộ bit để thu bù 1, rồi cộng thêm 1 vào LSB để nhận bù 2. Ví dụ với −13 trên 8 bit: +13 là 00001101, đảo bit ra 11110010, cộng 1 được 11110011. Vậy bù 2 vượt trội bù 1 ở những tiêu chí nào? Ta cùng đối chiếu trực tiếp ở bảng tiếp theo.",
+      "sources": [
+        "Bài giảng Điện tử số – Chương 1, Mục 1.2.2–1.2.3 Số bù 1 và Số bù 2 – Trang 19–20"
+      ],
+      "pacing": {
+        "suggestedMinutes": 5.5,
+        "basis": "core-45m"
+      }
+    },
+    {
+      "slideNumber": 6,
+      "title": "SO SÁNH BIỂU DIỄN BÙ 1 VÀ BÙ 2 TRÊN THANH GHI n BIT",
+      "type": "comparison",
+      "session": "Buổi 2",
+      "section": "S3 - Biểu diễn số nhị phân có dấu",
+      "coveredKUs": ["KU-05", "KU-06"],
+      "objective": "Phân biệt chính xác dải giá trị, biểu diễn số 0 và cơ chế cộng bit nhớ giữa bù 1 và bù 2.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Bù 1 vẫn tồn tại hai mã số 0 (+0: 00000000, −0: 11111111).",
+        "Bù 2 chỉ giữ một số 0 nên mở rộng thêm giá trị −2^(n−1).",
+        "Trên 8 bit, bù 2 phủ dải [−128, +127], rộng hơn bù 1 một giá trị.",
+        "Cộng bù 2 không cần cộng vòng bit nhớ cuối như mạch bù 1."
+      ],
+      "densityLevel": 2,
+      "keyTerms": ["Dải biểu diễn bất đối xứng", "Số 0 duy nhất", "Cộng vòng bit nhớ (End-around carry)", "Chuẩn CPU"],
+      "guidingQuestions": [
+        {
+          "type": "comparison",
+          "question": "Tại sao dải biểu diễn 8 bit bù 2 là [−128, +127] mà không đối xứng ở [−127, +127] như bù 1?",
+          "purpose": "Củng cố mối liên hệ giữa việc loại bỏ mã −0 và việc giải phóng tổ hợp 10000000 cho −128",
+          "timing": "after_diagram"
+        }
+      ],
+      "visual": {
+        "mode": "reconstruct",
+        "criticality": "high",
+        "sourceAnchor": "Bài giảng Điện tử số – Mục 1.2.3 So sánh các mã số có dấu – Trang 20–21",
+        "kind": "comparison",
+        "description": "Bảng so sánh đối chiếu năm tiêu chí kỹ thuật cốt lõi giữa mã bù 1 và mã bù 2 trên thanh ghi n bit.",
+        "renderDescription": "DIAGRAM TYPE: comparison table. TITLE: So sánh Bù 1 vs Bù 2 (n bit). COLUMNS: Tiêu chí, Bù 1 (1's Complement), Bù 2 (2's Complement). ROWS: Cách tạo số âm | Đảo toàn bộ bit | Đảo bit rồi cộng 1; Biểu diễn số 0 | Hai mã (+0 và -0) | Duy nhất một mã (00...0); Dải n bit | [-(2^(n-1)-1), +(2^(n-1)-1)] | [-2^(n-1), +(2^(n-1)-1)]; Dải 8 bit | [-127, +127] | [-128, +127]; Cộng số học | Cần cộng vòng bit nhớ cuối | Cộng thẳng, bỏ Carry Out. STYLE: academic table #2E5266.",
+        "altText": "Bảng so sánh năm tiêu chí giữa mã bù 1 và mã bù 2 gồm cách tạo số âm, số 0, dải giá trị n bit, dải 8 bit và cơ chế cộng.",
+        "caption": "Bảng 2.2: Đối chiếu đặc tính kỹ thuật giữa biểu diễn Bù 1 và Bù 2.",
+        "mustIncludeLabels": ["Bù 1 (1's Complement)", "Bù 2 (2's Complement)", "[-127, +127]", "[-128, +127]", "Duy nhất 00...0"],
+        "mustNotInclude": ["mã quá K (Excess-K)"],
+        "visualSpec": {
+          "comparison": {
+            "title": "So sánh Bù 1 và Bù 2 trên thanh ghi n bit",
+            "features": [
+              "Cách tạo số âm",
+              "Biểu diễn số 0",
+              "Dải tổng quát (n bit)",
+              "Dải cụ thể (8 bit)",
+              "Xử lý phép cộng"
+            ],
+            "items": [
+              {
+                "name": "Bù 1 (1's Complement)",
+                "features": {
+                  "Cách tạo số âm": "Đảo toàn bộ bit (0 ↔ 1)",
+                  "Biểu diễn số 0": "Hai mã: 00000000 (+0) và 11111111 (−0)",
+                  "Dải tổng quát (n bit)": "−(2^(n−1) − 1) đến +(2^(n−1) − 1)",
+                  "Dải cụ thể (8 bit)": "−127 đến +127",
+                  "Xử lý phép cộng": "Phải cộng vòng bit nhớ cuối (end-around carry)"
+                }
+              },
+              {
+                "name": "Bù 2 (2's Complement)",
+                "features": {
+                  "Cách tạo số âm": "Đảo toàn bộ bit rồi cộng thêm 1",
+                  "Biểu diễn số 0": "Duy nhất một mã: 00000000",
+                  "Dải tổng quát (n bit)": "−2^(n−1) đến +(2^(n−1) − 1)",
+                  "Dải cụ thể (8 bit)": "−128 đến +127",
+                  "Xử lý phép cộng": "Cộng nhị phân trực tiếp, bỏ bit nhớ tràn ngoài MSB"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "speakerNotes": "Bảng so sánh bên phải cho thấy vì sao hầu hết CPU hiện đại đều chọn bù 2 thay vì bù 1. Ưu thế đầu tiên là số 0 duy nhất: khi bỏ mã âm không, tổ hợp 10000000 trên 8 bit biểu diễn chính xác −128, tạo dải [−128, +127]. Ưu thế thứ hai là tốc độ phần cứng: cộng bù 1 cần thêm chu kỳ cộng vòng bit nhớ cuối, còn cộng bù 2 chỉ cộng thẳng và bỏ bit nhớ ngoài MSB. Giờ hãy xem bốn ví dụ cộng trừ 8 bit để nắm chắc cách phát hiện tràn số.",
+      "sources": [
+        "Bài giảng Điện tử số – Chương 1, Mục 1.2.3 So sánh biểu diễn số có dấu – Trang 20–21"
+      ],
+      "pacing": {
+        "suggestedMinutes": 5.0,
+        "basis": "core-45m"
+      }
+    },
+    {
+      "slideNumber": 7,
+      "title": "VÍ DỤ TÍNH TOÁN: PHÉP CỘNG TRỪ BÙ 2 TRÊN 8 BIT",
+      "type": "example",
+      "session": "Buổi 2",
+      "section": "S4 - Phép toán số học và tràn số",
+      "coveredKUs": ["KU-07"],
+      "objective": "Thực hiện đúng phép trừ bằng cộng bù 2 và nhận diện chính xác tràn số có dấu (Overflow).",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Phép trừ A − B chuyển trực tiếp thành phép cộng A + Bù2(B).",
+        "Cộng hai số khác dấu trong dải 8 bit không bao giờ gây tràn số.",
+        "Bit nhớ ra ngoài MSB (Carry Out) bị bỏ qua, không báo tràn có dấu.",
+        "Tràn số có dấu (Overflow) xảy ra khi hai số cùng dấu cho tổng khác dấu.",
+        "Điều kiện phần cứng kiểm tra tràn: V = C_in(MSB) XOR C_out(MSB)."
+      ],
+      "densityLevel": 2,
+      "commonMistakes": [
+        "Nhầm lẫn cờ nhớ Carry Out (C_out = 1) khi cộng (+25) + (−13) là lỗi tràn số có dấu."
+      ],
+      "keyTerms": ["Phép trừ bằng cộng bù 2", "Tràn số có dấu (Overflow)", "Bit nhớ (Carry Out)", "Dải [−128, +127]"],
+      "guidingQuestions": [
+        {
+          "type": "application",
+          "question": "Trong phép cộng (+70) + (+65) trên 8 bit, vì sao kết quả nhị phân 10000111_2 lại cho ra số âm −121?",
+          "purpose": "Giúp sinh viên hiểu trực quan hậu quả của tràn số khi kết quả vượt ngưỡng +127",
+          "timing": "after_diagram"
+        }
+      ],
+      "visual": {
+        "mode": "reconstruct",
+        "criticality": "high",
+        "sourceAnchor": "Bài giảng Điện tử số – Mục 1.2.4 Phép cộng trừ bù 2 & Ví dụ 1.22 – Trang 21–22",
+        "kind": "table",
+        "description": "Bảng bốn ví dụ cộng trừ bù 2 trên 8 bit đối chiếu trường hợp hợp lệ và trường hợp tràn số dương/âm.",
+        "renderDescription": "DIAGRAM TYPE: table. TITLE: 4 ví dụ cộng trừ bù 2 (8 bit, dải [-128, +127]). COLUMNS: Phép tính, Biểu diễn 8 bit, Tổng 8 bit (Carry), Kết luận Overflow. ROWS: 25-13 (+25+(-13)) | 00011001 + 11110011 | 00001100 (+12, C=1) | Hợp lệ (V=0); 13-25 (+13+(-25)) | 00001101 + 11100111 | 11110100 (-12, C=0) | Hợp lệ (V=0); (+70)+(+65) | 01000110 + 01000001 | 10000111 (-121, C=0) | TRÀN DƯƠNG (V=1); (-70)+(-65) | 10111010 + 10111111 | 01111001 (+121, C=1) | TRÀN ÂM (V=1). STYLE: academic table #2E5266.",
+        "altText": "Bảng bốn ví dụ phép cộng trừ 8 bit bù 2 minh họa hai trường hợp hợp lệ (+12, −12) và hai trường hợp tràn số dương và âm.",
+        "caption": "Bảng 2.3: Kiểm chứng bốn trường hợp cộng trừ bù 2 trên thanh ghi 8 bit.",
+        "mustIncludeLabels": ["00001100 (+12)", "11110100 (-12)", "10000111 (-121)", "01111001 (+121)", "V=1"],
+        "mustNotInclude": ["phép nhân Booth"],
+        "visualSpec": {
+          "table": {
+            "title": "Bốn trường hợp cộng trừ bù 2 trên 8 bit (dải [−128, +127])",
+            "columns": ["Phép tính", "Toán hạng 8 bit", "Tổng 8 bit & Carry", "Trạng thái (V)"],
+            "rows": [
+              ["25 − 13 = (+25) + (−13)", "00011001 + 11110011", "00001100 (+12), C=1", "Hợp lệ (V=0)"],
+              ["13 − 25 = (+13) + (−25)", "00001101 + 11100111", "11110100 (−12), C=0", "Hợp lệ (V=0)"],
+              ["(+70) + (+65) = +135", "01000110 + 01000001", "10000111 (−121), C=0", "TRÀN SỐ (V=1)"],
+              ["(−70) + (−65) = −135", "10111010 + 10111111", "01111001 (+121), C=1", "TRÀN SỐ (V=1)"]
+            ]
+          }
+        }
+      },
+      "speakerNotes": "Bốn ví dụ trong bảng bên phải giúp phân biệt rạch ròi giữa bit nhớ và tràn số. Ở dòng đầu, 25 trừ 13 thành cộng 00011001 với 11110011; bit nhớ C bằng 1 bị bỏ đi và kết quả +12 hoàn toàn hợp lệ. Ngược lại, ở dòng ba, cộng +70 và +65 vượt ngưỡng +127 làm MSB lật sang 1 ra −121 dù C bằng 0. Tương tự ở dòng bốn, hai số âm cộng nhau ra +121 là tràn âm. Vậy phần cứng ALU triển khai phép cộng trừ và cờ tràn như thế nào? Ta sang slide tiếp theo.",
+      "sources": [
+        "Bài giảng Điện tử số – Chương 1, Mục 1.2.4 Phép cộng trừ bù 2 & Tràn số – Trang 21–22"
+      ],
+      "pacing": {
+        "suggestedMinutes": 5.5,
+        "basis": "core-45m"
+      }
+    },
+    {
+      "slideNumber": 8,
+      "title": "ỨNG DỤNG PHẦN CỨNG: MẠCH CỘNG - TRỪ BÙ 2 TRONG ALU",
+      "type": "application",
+      "session": "Buổi 2",
+      "section": "S4 - Phép toán số học và tràn số",
+      "coveredKUs": ["KU-08"],
+      "objective": "Giải thích cơ chế tái sử dụng một bộ cộng toàn phần n bit cho cả cộng và trừ trong ALU.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "ALU chỉ cần một bộ cộng toàn phần (Full Adder) cho cả cộng lẫn trừ.",
+        "Khi Sub = 0, toán hạng B giữ nguyên và chân nhớ C_in = 0.",
+        "Khi Sub = 1, cổng XOR đảo B thành ~B và đặt C_in = 1.",
+        "Cổng XOR nối C_(n−1) với C_n xuất trực tiếp tín hiệu báo cờ tràn V."
+      ],
+      "densityLevel": 2,
+      "definitionBox": {
+        "label": "NGUYÊN LÝ MẠCH CỘNG - TRỪ ALU",
+        "text": "Khi Sub = 1, toán hạng B qua cổng XOR thành ~B và chân nhớ đầu vào C_in = 1, nên bộ cộng tự động tính A + (~B) + 1 = A − B."
+      },
+      "keyTerms": ["Khối số học logic (ALU)", "Cổng XOR điều khiển", "Bộ cộng toàn phần (Full Adder)", "Cờ tràn V"],
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "medium",
+        "sourceAnchor": "Bài giảng Điện tử số – Mục 1.2.5 Ứng dụng mạch cộng trừ bù 2 – Trang 23",
+        "kind": "process",
+        "description": "Chuỗi xử lý bốn giai đoạn bên trong mạch cộng - trừ bù 2 của ALU khi nhận tín hiệu điều khiển Sub.",
+        "renderDescription": "DIAGRAM TYPE: process (LR). STEPS: 1. Nhận A, B và bit điều khiển Sub | 2. Cổng XOR (B ⊕ Sub) giữ nguyên B hoặc đảo thành ~B | 3. Bộ cộng n bit tính A + (B ⊕ Sub) + Sub | 4. Xuất tổng S và cờ tràn V = C_(n-1) ⊕ C_n. STYLE: horizontal process blocks #2E5266.",
+        "altText": "Sơ đồ quy trình bốn bước của mạch cộng trừ bù 2 trong ALU từ đầu vào A, B, Sub qua cổng XOR, bộ cộng n bit tới tổng S và cờ tràn V.",
+        "caption": "Hình 2.5: Luồng xử lý tín hiệu trong mạch cộng - trừ bù 2 thống nhất của ALU.",
+        "mustIncludeLabels": ["A, B, Sub", "B ⊕ Sub (XOR)", "Full Adder n bit", "Tổng S & Cờ tràn V"],
+        "mustNotInclude": ["mạch nhân mảng song song"],
+        "visualSpec": {
+          "process": {
+            "direction": "LR",
+            "steps": [
+              "Đầu vào A, B & tín hiệu Sub (0: Cộng, 1: Trừ)",
+              "Cổng XOR tạo (B ⊕ Sub): giữ B hoặc đảo ~B",
+              "Bộ cộng n bit tính A + (B ⊕ Sub) + C_in(Sub)",
+              "Xuất kết quả S và cờ tràn V = C_(n−1) ⊕ C_n"
+            ]
+          }
+        }
+      },
+      "speakerNotes": "Đây là ưu thế lớn nhất của mã bù 2 trong thiết kế vi mạch. Thay vì xây hai mạch tách biệt cho cộng và trừ, ALU chỉ cần một bộ cộng toàn phần n bit ghép cùng dãy cổng XOR. Khi tín hiệu Sub bằng 0, B giữ nguyên và C_in bằng 0 nên mạch tính A cộng B. Khi Sub bằng 1, cổng XOR đảo B thành bù 1 và C_in bằng 1 cộng thêm 1 để tạo đúng A trừ B, đồng thời cổng XOR cuối xuất cờ tràn V. Trước khi tổng kết, hãy làm câu kiểm tra nhanh ở slide sau.",
+      "sources": [
+        "Bài giảng Điện tử số – Chương 1, Mục 1.2.5 Ứng dụng trong ALU – Trang 23"
+      ],
+      "pacing": {
+        "suggestedMinutes": 5.0,
+        "basis": "core-45m"
+      }
+    },
+    {
+      "slideNumber": 9,
+      "title": "KIỂM TRA NHANH: BIỂU DIỄN BÙ 2 CỦA −45 TRÊN 8 BIT",
+      "type": "quiz",
+      "session": "Buổi 2",
+      "section": "S4 - Kiểm tra tại lớp",
+      "coveredKUs": ["KU-06", "KU-07"],
+      "objective": "Đánh giá nhanh khả năng tìm chính xác mã bù 2 8 bit của số âm −45 ngay tại lớp.",
+      "selfReadingHint": false,
+      "bulletsOnSlide": [
+        "Câu hỏi: Biểu diễn bù 2 trên thanh ghi 8 bit của −45 là chuỗi nào?",
+        "A. 10101101_2 (dạng dấu - độ lớn khi chỉ đổi bit MSB từ 0 sang 1)",
+        "B. 11010010_2 (dạng bù 1 khi mới đảo toàn bộ bit mà chưa cộng 1)",
+        "C. 11010011_2 (dạng bù 2 thu được sau khi đảo bit rồi cộng thêm 1)",
+        "D. 11010100_2 (cộng dư một đơn vị vào kết quả bù 2, tương ứng −44)"
+      ],
+      "densityLevel": 1,
+      "keyTerms": ["Mã bù 2 8 bit", "Kiểm chứng trọng số âm", "Bẫy nhầm bù 1"],
+      "miniCheck": {
+        "question": "Biểu diễn bù 2 trên thanh ghi 8 bit của số nguyên có dấu −45 là chuỗi nào?",
+        "answer": "C. 11010011_2 (+45 = 00101101_2 → bù 1 = 11010010_2 → cộng 1 = 11010011_2).",
+        "hint": "Đổi +45 = 32 + 8 + 4 + 1 = 00101101_2, giữ nguyên bit 1 ngoài cùng bên phải rồi đảo 7 bit còn lại."
+      },
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "medium",
+        "sourceAnchor": "Bài giảng Điện tử số – Bài tập luyện tập Mục 1.2 – Trang 23",
+        "kind": "table",
+        "description": "Bảng phân tách bốn phương án bit 8 bit giúp sinh viên tự kiểm tra nhanh trọng số từng nhóm nibble.",
+        "renderDescription": "DIAGRAM TYPE: table. TITLE: Bốn phương án 8 bit cho −45. COLUMNS: Phương án, 4 bit cao, 4 bit thấp, Giá trị gốc +45. ROWS: A|1010|1101|0010 1101; B|1101|0010|0010 1101; C|1101|0011|0010 1101; D|1101|0100|0010 1101. STYLE: academic table #2E5266.",
+        "altText": "Bảng liệt kê bốn chuỗi nhị phân 8 bit A, B, C, D chia theo hai cụm 4 bit để sinh viên chọn mã bù 2 đúng của −45.",
+        "caption": "Bảng 2.4: Đối chiếu các ứng viên 8 bit cho số âm −45 trong câu hỏi kiểm tra tại lớp.",
+        "mustIncludeLabels": ["1010 1101", "1101 0010", "1101 0011", "1101 0100"],
+        "mustNotInclude": ["đánh dấu đáp án đúng trên bảng"],
+        "visualSpec": {
+          "table": {
+            "title": "Các phương án mã nhị phân 8 bit cho −45",
+            "columns": ["Phương án", "Nibble cao (b7..b4)", "Nibble thấp (b3..b0)", "Gợi ý kiểm chứng"],
+            "rows": [
+              ["A", "1010", "1101", "So sánh với +45 = 0010 1101"],
+              ["B", "1101", "0010", "Kiểm tra bước đảo bit"],
+              ["C", "1101", "0011", "Kiểm tra bước đảo bit + 1"],
+              ["D", "1101", "0100", "Kiểm tra tổng trọng số âm"]
+            ]
+          }
+        }
+      },
+      "speakerNotes": "Bây giờ cả lớp dành hai phút giải nhanh câu hỏi kiểm tra: đâu là mã bù 2 trên 8 bit của số âm −45? Gợi ý là +45 bằng 00101101. Hãy tránh nhầm giữa dấu - độ lớn, bù 1 và bù 2 nhé. Rất tốt, đáp án đúng là C, 11010011; nhiều bạn hay chọn nhầm B vì quên cộng thêm 1 sau khi đảo bit. Kiểm chứng lại: −128 + 64 + 16 + 2 + 1 đúng bằng −45. Sau đây chúng ta cùng chốt lại kiến thức trọng tâm Buổi 2 và nhiệm vụ tự học.",
+      "sources": [
+        "Bài giảng Điện tử số – Chương 1, Mục 1.2 & Bài tập cuối mục – Trang 20–23"
+      ],
+      "pacing": {
+        "suggestedMinutes": 4.0,
+        "basis": "core-45m"
+      }
+    },
+    {
+      "slideNumber": 10,
+      "title": "TỔNG KẾT BUỔI 2 & HƯỚNG DẪN TỰ HỌC CHƯƠNG 1",
+      "type": "conclusion_guidance",
+      "session": "Buổi 2",
+      "section": "S5 - Tổng kết & Tự học",
+      "coveredKUs": ["KU-05", "KU-06", "KU-07", "KU-08"],
+      "objective": "Hệ thống hóa toàn bộ kiến thức bù 2 và định hướng nội dung tự đọc chuẩn bị cho Buổi 3.",
+      "selfReadingHint": true,
+      "selfReadingNote": "Sinh viên tự đọc Mục 1.3 (Mã BCD 8421, mã Gray và mã ASCII, trang 24–30) và hoàn thành bài tập 1.12–1.18 trước Buổi 3.",
+      "bulletsOnSlide": [
+        "Bù 2 là chuẩn số có dấu với một số 0, dải [−2^(n−1), 2^(n−1)−1].",
+        "Phép trừ chuyển thành cộng bù 2, tái sử dụng một bộ cộng ALU.",
+        "Luôn phân biệt Carry Out với cờ tràn có dấu V = C_(n−1) XOR C_n.",
+        "Chuẩn bị Buổi 3: tự đọc Mục 1.3 về mã BCD, Gray và ASCII."
+      ],
+      "densityLevel": 2,
+      "rememberBox": {
+        "label": "NHIỆM VỤ TỰ HỌC TRƯỚC BUỔI 3",
+        "items": [
+          "Hoàn thành bài tập 1.12–1.18 (cộng trừ bù 2 và xác định cờ tràn V trên 8 bit).",
+          "Đọc trước Mục 1.3 (trang 24–30): nguyên tắc mã BCD 8421, mã Gray và ASCII."
+        ]
+      },
+      "keyTerms": ["Chuẩn bù 2", "Cờ tràn V", "Mã BCD 8421", "Mã Gray"],
+      "visual": {
+        "mode": "conceptual",
+        "criticality": "low",
+        "sourceAnchor": "Bài giảng Điện tử số – Chương 1, Mục 1.2–1.3 – Trang 18–30",
+        "kind": "list",
+        "description": "Danh sách bốn đầu mục ôn tập và tự học chuẩn bị cho kiểm tra đầu giờ Buổi 3.",
+        "renderDescription": "VISUAL TYPE: ordered study checklist. TITLE: Lộ trình ôn tập & tự học sau Buổi 2. ITEMS: 1. Ôn công thức và mẹo tìm nhanh bù 2 trên 8/16 bit; 2. Luyện bài tập 1.12–1.18 kèm kiểm tra cờ tràn V; 3. Đọc trước Mục 1.3 về mã BCD 8421 và mã Gray; 4. Chuẩn bị 1 câu tự luận kiểm tra đầu giờ Buổi 3. STYLE: clean academic list #2E5266.",
+        "altText": "Danh sách bốn bước ôn tập kiến thức bù 2 và hướng dẫn tự đọc Mục 1.3 chuẩn bị cho Buổi 3.",
+        "caption": "Hình 2.6: Checklist ôn tập và tự học sau Buổi 2 (chuẩn bị Buổi 3).",
+        "mustIncludeLabels": ["Bù 2", "Bài tập 1.12–1.18", "Mục 1.3 BCD/Gray", "Kiểm tra đầu giờ Buổi 3"],
+        "mustNotInclude": ["nội dung Chương 2 đại số Boole"],
+        "visualSpec": {
+          "list": {
+            "title": "Checklist ôn tập & tự học trước Buổi 3",
+            "ordered": true,
+            "items": [
+              "Ôn vững quy tắc tạo mã bù 2 và dải biểu diễn [−2^(n−1), 2^(n−1)−1]",
+              "Giải bài tập 1.12–1.18 (phép cộng trừ 8 bit bù 2 và cờ tràn V)",
+              "Tự đọc Mục 1.3 (trang 24–30): mã BCD 8421, mã Gray và mã ASCII",
+              "Chuẩn bị giải thích bằng lời lý do ALU chỉ cần một bộ cộng cho cộng và trừ"
+            ]
+          }
+        }
+      },
+      "speakerNotes": "Như vậy trong 45 phút Buổi 2, chúng ta đã hoàn thành chuyên đề số nhị phân có dấu và mã bù 2. Các em nhớ ba ý chính: mã bù 2 chỉ có một số 0 với dải 8 bit từ −128 đến +127; phép trừ đổi thành cộng bù 2 giúp ALU tối ưu mạch; và cờ tràn V hoàn toàn khác Carry Out. Về nhà, lớp làm bài tập 1.12 đến 1.18 và tự đọc Mục 1.3 trang 24 đến 30 về mã BCD, Gray và ASCII để sẵn sàng kiểm tra đầu giờ Buổi 3. Chào các em!",
+      "sources": [
+        "Bài giảng Điện tử số – Chương 1, Mục 1.2–1.3 – Trang 18–30"
+      ],
+      "pacing": {
+        "suggestedMinutes": 5.0,
+        "basis": "session-template-45m"
+      }
+    }
+  ]
+}

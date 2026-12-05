@@ -1,17 +1,18 @@
-# PROMPT TEMPLATES — Lecture Hall EDU v4.4.1
+# PROMPT TEMPLATES — Lecture Hall EDU v4.5.0
 
-> **Summary:** Copy-paste prompts for Stage 1/1.1/2A/2B/3/3.5/4A/4B & fix commands. SSOT: `01_MASTER_SPEC.md` v4.4.1.
+> **Summary:** Copy-paste prompts for Stage 1/1.1/2A/2B/3/3.5/4A/4B, 2-step Gem→Canvas handoff & fix commands. SSOT: `01_MASTER_SPEC.md` v4.5.0.
 
-**Version:** 4.4.1 | **Updated:** 2026-12-05 | **Synced with MASTER_SPEC:** ✓
+**Version:** 4.5.0 | **Updated:** 2026-12-05 | **Synced with MASTER_SPEC:** ✓
 
-> **Quick Ref (`01_MASTER_SPEC.md`):** Pipeline A–H (§4) | Coverage Gate (§1.3) | Check-Previous Essay→MCQ 2 slides/buổi 45p (§6) | Session Cap 10–15 [Core 6–11], hard cap 18 (90p opt-in: 20–30 / 35) & `BaseSlidesKU = ceil(KU × 1.5)` (§8) | 25 Canonical Types (§9) | Bullets 4–6 Core / 0–6 [0–3 preferred] cho 13 Level 1 types & Oral Notes 80–120 từ (§10) | VISUAL LOCK & 11 `visual.kind` (§11) | 16:9 & Safe Margin 30px (§15) | JSON Schema & 12 cổng kiểm định (§16).
+> **Quick Ref (`01_MASTER_SPEC.md`):** Pipeline A–H (§4) | Coverage Gate (§1.3) | Check-Previous Essay→MCQ 2 slides/buổi 45p (§6) | Session Cap 10–15 [Core 6–11], hard cap 18 (90p opt-in: 20–30 / 35) & `BaseSlidesKU = ceil(KU × 1.5)` (§8) | 25 Canonical Types (§9) | Bullets 4–6 Core / 0–6 [0–3 preferred] cho 13 Level 1 types & Oral Notes 80–120 từ (§10) | VISUAL LOCK & 11 `visual.kind` (§11) | 16:9 & Safe Margin 30px (§15) | JSON Schema (hỗ trợ tùy chọn root `defaultStyle` v6.0) & 12 cổng kiểm định (§16).
 
 ---
 
-## BATCHING PROTOCOL (ÁP DỤNG CHUNG CHO STAGE 2B / 3 / 3.5 / 4A)
+## BATCHING PROTOCOL & SINGLE-SHOT 45M (STAGE 2B / 3 / 3.5 / 4A)
 
-- **Batch size chuẩn:** Stage 2B = `10–15` slides (nếu deck > 25 slides); Stage 3 / 3.5 = `5–8` slides; Stage 4A = `3–5` slides.
-- **Trước batch 1:** Xác nhận `FinalN` và báo tổng số slides + batch size.
+- **Single-shot 45m (1 buổi `<= 15` slides):** Sau Stage 1 / 2A (`Pending KU = 0`), có thể xuất trọn 1 buổi trong **1 lượt duy nhất** (khuyến nghị đặt `defaultStyle` ở root để tiết kiệm ~28% token). Nếu trình duyệt bị cắt ngang → gõ **`RESUME FROM SLIDE X`**.
+- **Batch size chuẩn (`> 15` slides / nhiều buổi):** Stage 2B = `10–15` slides; Stage 3 / 3.5 = `5–8` slides; Stage 4A = `3–5` slides.
+- **Trước batch 1 (khi chia lô):** Xác nhận `FinalN` và báo tổng số slides + batch size.
 - **Sau mỗi batch:** Báo `✅ Đã xuất: Slide X–Y (Y/FinalN)` + `Còn lại: Slide Z–FinalN` + hỏi `"Gõ 'CONTINUE' hoặc 'TIẾP TỤC' cho batch kế tiếp, hoặc 'DỪNG'."`
 - **BẮT BUỘC DỪNG** và chờ user xác nhận trước khi xuất batch tiếp theo. KHÔNG tự chạy nối tiếp.
 
@@ -175,31 +176,33 @@ Keep all content inside a uniform 30px safe zone on all four sides of the 16:9 c
 
 ---
 
-## STAGE 4A — UNIVERSAL JSON (BATCH 3–5 SLIDES)
+## STAGE 4A — UNIVERSAL JSON (1-SHOT `<=15` SLIDES HOẶC BATCH `3–5` SLIDES)
 
-> Ref: `01_MASTER_SPEC.md` §16.1–§16.2
+> Ref: `01_MASTER_SPEC.md` §16.1–§16.2 *(Mẹo 2 bước Gem → Gemini Canvas: sau khi chốt `Pending = 0`, có thể yêu cầu Gem xuất Bảng kiểm tra độ phủ + Canvas-ready Markdown để dán sang một chat Gemini Canvas mới và bấm Export to Google Slides).*
 
 ```
 RUN STAGE 4A.
 
 ⚠️ PRE-CHECK (COVERAGE GATE): Pending KU = 0? Nếu Pending > 0 → DỪNG, liệt kê KU thiếu, KHÔNG xuất JSON.
 
-Xuất UNIVERSAL JSON theo đúng schema `01_MASTER_SPEC.md` §16.1, bọc trong wrapper `{ "slides": [ ... ] }` theo BATCHING PROTOCOL (3–5 slides/lô; ghép nhiều lô thành deck bằng `json2slides merge`).
+Xuất UNIVERSAL JSON theo đúng schema `01_MASTER_SPEC.md` §16.1:
+- 1 buổi 45p (<=15 slides): xuất trọn 1 lần (single-shot; nếu bị cắt gõ `RESUME FROM SLIDE X`). Deck >15 slides: chia lô 3–5 slides/lô theo BATCHING PROTOCOL rồi ghép bằng `json2slides merge`.
+- Tùy chọn v6.0: có thể đặt `theme` và `defaultStyle` 1 lần ở root (bỏ lặp `style` trên từng slide & `notesElaboration` tùy chọn để tiết kiệm ~28% token), hoặc giữ `style` đầy đủ từng slide.
 
 ⚠️ RÀNG BUỘC CỨNG MỖI SLIDE JSON (khớp 12 cổng kiểm định `lint-gem-output.mjs --strict --session-minutes 45|90`):
-- `type`: 1 trong 25 canonical types (§9); `visual.kind`: 1 trong 11 canonical kinds (§11).
+- `type`: 1 trong 25 canonical types (§9); `visual.kind`: 1 trong 11 canonical kinds (§11); có compact `visualSpec` cho 9 structured kinds khi dựng bằng `json2slides`.
 - `bulletsOnSlide`: 4–6 bullets (max 6, 10–16 từ) cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 mở đầu/phân cách/tham khảo/phụ lục) cho 13 LEVEL_1_TYPES; lược bỏ field tùy chọn không áp dụng (KHÔNG ghi "N/A").
 - `speakerNotes`: 80–120 từ, script văn nói tự nhiên có chuyển ý; `sources`: không rỗng (trừ title/session_divider); `visual.altText`: bắt buộc; `coveredKUs`: bắt buộc trên 9 core content types.
-- Include `style` đầy đủ trong mọi slide: `ratio: "16:9"`, `marginPx: 30`, `maxBullets: 6`, `preferredBullets: "4–6"`, `typographyPt` (H1 40–46, H2 30–34, body >=26, bullets >=22–24, caption >=18–20), `signatureOverlay: { "enabled": false, "position": "bottom-right", "heightPx": 24 }`.
+- `defaultStyle` ở root (hoặc `style` trên mỗi slide): `ratio: "16:9"`, `marginPx: 30`, `maxBullets: 6`, `preferredBullets: "4–6"`, `typographyPt` (H1 40–46, H2 30–34, body >=26, bullets >=22–24, caption >=18–20), `signatureOverlay: { "enabled": false, "position": "bottom-right", "heightPx": 24 }`.
 
-⚠️ SAU LÔ CUỐI, XUẤT THÊM PHẦN C (§16.2):
+⚠️ SAU DECK / LÔ CUỐI, XUẤT THÊM PHẦN C (§16.2):
 1. COURSE METADATA JSON
 2. QUALITY REPORT CHECKLIST (Time/Session Cap 10–15 slides/buổi 45p [Core 6–11, hard cap ≤18], Essay→MCQ 2 slides/buổi 45p [tùy chọn 90p: 3–4 slides, cap 20–30/35], Pending=0, Visual 100% / ≥40%, Bullets ≤6, Notes 80–120 từ, marginPx=30, AltText & Sources không rỗng, đủ 12 cổng kiểm định).
 ```
 
 ---
 
-## STAGE 4B — BANANA-READY JSON (1 SLIDE)
+## STAGE 4B — BANANA-READY JSON (1 SLIDE — ARCHIVED COMPAT)
 
 > Ref: `03_BANANA_MAPPING.md`
 
@@ -223,7 +226,7 @@ CHỈ XUẤT 1 SLIDE DUY NHẤT.
 REGENERATE SLIDE X.
 
 GIỮ NGUYÊN: coveredKUs, objective, sources.
-SỬA: rút bulletsOnSlide về 4–6 bullets (max 6 cho Core/Closing Level 2–3; 0–6 [ưu tiên 0–3 mở đầu/phân cách/tham khảo/phụ lục] cho 13 Level 1 types), 10–16 từ/bullet (≤ 20 max), max 2 dòng, không giảm font <22pt; đẩy diễn giải sang notesElaboration (20–35 từ/bullet); giữ Speaker Notes 80–120 từ văn nói; lược bỏ field tùy chọn không áp dụng (không ghi "N/A").
+SỬA: rút bulletsOnSlide về 4–6 bullets (max 6 cho Core/Closing Level 2–3; 0–6 [ưu tiên 0–3 mở đầu/phân cách/tham khảo/phụ lục] cho 13 Level 1 types), 10–16 từ/bullet (≤ 20 max), max 2 dòng, không giảm font <22pt; đẩy diễn giải sang speakerNotes (80–120 từ văn nói) hoặc notesElaboration (20–35 từ/bullet); lược bỏ field tùy chọn không áp dụng (không ghi "N/A").
 
 Xuất lại Slide X theo đầy đủ 18 fields chuẩn (Stage 2B) hoặc JSON schema (§16.1).
 ```
@@ -232,7 +235,7 @@ Xuất lại Slide X theo đầy đủ 18 fields chuẩn (Stage 2B) hoặc JSON 
 ```
 EXPAND VISUAL SPEC for Slide X.
 
-Bổ sung đầy đủ VISUAL LOCK (§11): mode, criticality, sourceAnchor, kind (11 canonical), mustIncludeLabels (3–8 nhãn), mustNotInclude, allowedSymbols, assumptions, layoutIntent, caption, validationChecklist (3–6 items), visualSpec (_purpose: "Documentation only"), renderDescription (DIAGRAM TYPE/NODES/CONNECTIONS/STYLE/LABELS), mermaidExport (tùy chọn), altText (BẮT BUỘC).
+Bổ sung đầy đủ VISUAL LOCK (§11): mode, criticality, sourceAnchor, kind (11 canonical), mustIncludeLabels (3–8 nhãn), mustNotInclude, allowedSymbols, assumptions, layoutIntent, caption, validationChecklist (3–6 items), compact visualSpec (cho 9 structured kinds), renderDescription (DIAGRAM TYPE/NODES/CONNECTIONS/STYLE/LABELS), mermaidExport (tùy chọn), altText (BẮT BUỘC).
 
 Xuất lại JSON Slide X với object `visual` đầy đủ.
 ```
@@ -245,7 +248,7 @@ Kiểm tra & báo lỗi + đề xuất sửa (không viết lại toàn deck):
 1. Coverage & Sizing: Pending=0; BaseSlidesKU=ceil(KU×1.5); 10–15 slides/buổi 45p (hard cap ≤18; tùy chọn 90p: 20–30, hard cap ≤35); 100% đúng 25 canonical types & 11 visual.kind.
 2. Session Template (từ Buổi 2, chuẩn 45p): 2 slides Check-Previous (1 check_previous_essay TRƯỚC → 1 check_previous_mcq SAU) + 1 purpose + 6–11 Core (28–32p) + 1 conclusion_guidance (tùy chọn 90p: 3–4 Check-Previous + 1 purpose + 1–3 conclusion_guidance).
 3. Visual & Sources: 100% slide có 1 visual chính; ≥40% academic visual kinds (diagram/table/flowchart/timeline/process/circuit/comparison/tree); đủ mode/altText/renderDescription; sources không rỗng (trừ title/session_divider).
-4. Bullets & Notes: 4–6 (max 6) cho Core/Closing Level 2–3, 0–6 (ưu tiên 0–3 mở đầu/phân cách/tham khảo/phụ lục) cho 13 Level 1 types, 10–16 từ/bullet (≤ 20 max) + 20–35 từ notes; Speaker Notes 80–120 từ văn nói; lược bỏ field tùy chọn (không "N/A").
+4. Bullets & Notes: 4–6 (max 6) cho Core/Closing Level 2–3, 0–6 (ưu tiên 0–3 mở đầu/phân cách/tham khảo/phụ lục) cho 13 Level 1 types, 10–16 từ/bullet (≤ 20 max); Speaker Notes 80–120 từ văn nói; lược bỏ field tùy chọn (không "N/A").
 5. Glossary Lock: nhất quán thuật ngữ & đã điền firstSlideNumber.
 6. Design & Pedagogy: 16:9; marginPx=30 uniform 4 cạnh; signatureOverlay.enabled=false mặc định; H1 40–46, H2 30–34, Body ≥26, Bullets ≥22–24, Caption ≥18–20; WCAG AA ≥4.5:1; ≥10% selfReadingHint; ≥30% guidingQuestions.
 ```
@@ -259,12 +262,12 @@ FIX COVERAGE GAP.
 3. Verify Pending = 0 → quay lại RUN STAGE 2B hoặc RUN STAGE 4A.
 ```
 
-### CONTINUE OUTPUT (Tiếp tục batch hoặc khi bị cắt)
+### CONTINUE / RESUME OUTPUT (Tiếp tục batch hoặc phục hồi khi bị cắt)
 ```
-CONTINUE (hoặc: Tiếp tục từ Slide X).
+RESUME FROM SLIDE X (hoặc: CONTINUE / Tiếp tục từ Slide X).
 
-Xuất tiếp batch kế tiếp của Stage hiện tại từ Slide X.
-Giữ nguyên format, đủ 18 fields chuẩn (Stage 2B; lược bỏ field tùy chọn thay vì ghi "N/A") hoặc JSON schema (§16.1), và tiếp tục dừng sau batch theo BATCHING PROTOCOL.
+Xuất tiếp liền mạch từ Slide X của Stage hiện tại (hoặc lô kế tiếp).
+Giữ nguyên format, root `defaultStyle` (nếu dùng), đủ 18 fields chuẩn (Stage 2B) hoặc JSON schema (§16.1), và dừng sau batch nếu đang ở chế độ chia lô >15 slides.
 ```
 
 ---
@@ -284,10 +287,10 @@ Giữ nguyên format, đủ 18 fields chuẩn (Stage 2B; lược bỏ field tùy
 | VISUAL LOCK & 11 `visual.kind` | `01_MASTER_SPEC.md` §11 |
 | Glossary Lock, EDER & Guiding Questions | `01_MASTER_SPEC.md` §12–§13 |
 | Fit Check & Design System (16:9, Safe Margin 30px) | `01_MASTER_SPEC.md` §14–§15 |
-| Output Format, JSON Schema, 12 cổng kiểm định & Controls | `01_MASTER_SPEC.md` §16–§18 |
-| Stage 3.5 (`EDU_DS_V1_MINI` Prose) | `04_SLIDE_DESIGN_AND_GEM_KB.md` §2 |
-| Banana Mapping (25 → 4 types) | `03_BANANA_MAPPING.md` |
+| Output Format, JSON Schema (root `defaultStyle` opt.), 12 cổng kiểm định & Controls | `01_MASTER_SPEC.md` §16–§18 |
+| Stage 3.5 (`EDU_DS_V1_MINI` Prose) & 2-step Gem→Canvas | `04_SLIDE_DESIGN_AND_GEM_KB.md` §2, §17 |
+| Banana Mapping (25 → 4 types, archived compat) | `03_BANANA_MAPPING.md` |
 
 ---
 
-*PROMPT TEMPLATES v4.4.1 | 2026-12-05 | Synced with MASTER_SPEC v4.4.1*
+*PROMPT TEMPLATES v4.5.0 | 2026-12-05 | Synced with MASTER_SPEC v4.5.0*

@@ -73,14 +73,14 @@ Mỗi slide chọn đúng **1 `type`** trong 25 giá trị chuẩn dưới đây
 - **Định dạng `check_previous_mcq` (`<= 20` từ/bullet):** Tách mỗi câu hỏi thành từng bullet gọn `<= 20` từ (stem ngắn + 4 phương án súc tích hoặc đưa bảng lựa chọn A/B/C/D sang visual `table`) để không vượt ngưỡng linter `20` từ/bullet.
 - **Trường tùy chọn không áp dụng:** **Lược bỏ (omit)** các trường `definitionBox`, `rememberBox`, `miniCheck`, `commonMistakes`, `keyTerms` (Level 1), `selfReadingNote` (khi `false`), `mermaidExport` — **KHÔNG** điền `"N/A"`, `"none"`, `"TBD"` hay `"-"`.
 
-### 2.2 Bullet Two-Tier Mode (Mặc định BẬT)
+### 2.2 Bullet Two-Tier Mode (Mặc định BẬT ở Stage 2B; tùy chọn ở Stage 4A JSON)
 | Vị trí | Độ dài mục tiêu | Giới hạn số lượng |
 |---|---|---|
 | **On-slide (`bulletsOnSlide`)** | `10–16` từ/bullet (`<= 20` max) | `4–6` (max `6`) cho Core/Closing Level 2–3; `0–6` (ưu tiên `0–3` mở đầu/phân cách/tham khảo/phụ lục) cho 13 Level 1 types; tối đa `2` dòng |
-| **Notes (`notesElaboration`)** | `20–35` từ/bullet | 1 câu diễn giải tương ứng cho từng bullet trên slide |
+| **Notes (`notesElaboration`)** | `20–35` từ/bullet *(tùy chọn trong Stage 4A JSON)* | 1 câu diễn giải tương ứng từng bullet trong Stage 2B; có thể **lược bỏ ở Stage 4A / Fast Track 45m** khi `speakerNotes` đã diễn giải đầy đủ (tiết kiệm ~28% token) |
 
 - Nếu user bật `LongBulletsOnSlide=true`: on-slide cho phép `20–26` từ/bullet, giữ `<= 5` bullets, `<= 3` dòng, font `>= 22pt`.
-- Nếu slide tràn chữ: ưu tiên rút bullet on-slide về `10–16` từ và đẩy chi tiết sang `notesElaboration` trước khi tách slide.
+- Nếu slide tràn chữ: ưu tiên rút bullet on-slide về `10–16` từ và đẩy chi tiết sang `notesElaboration` / `speakerNotes` trước khi tách slide.
 
 ### 2.3 Speaker Notes Script (Bắt buộc 80–120 từ văn nói)
 Speaker Notes là **kịch bản nói hoàn chỉnh** cho giảng viên (không chép nguyên văn bullet, không gạch đầu dòng cụt lủn):
@@ -120,8 +120,8 @@ Mục tiêu: khóa chặt nội dung trực quan để tránh sai lệch với g
   - `assumptions`: giả định tối thiểu nếu nguồn thiếu (ghi rõ BỔ SUNG nếu từ kiến thức nền).
 - Khuyến nghị: `layoutIntent` (`{ twoColumn, visualPercent, captionPosition }`), `caption` (ưu tiên khi `criticality = high/medium`), `validationChecklist` (`3–6` câu tự kiểm tra: đủ nhãn, đúng chiều mũi tên, đủ node/step).
 
-### 3.4 `renderDescription` (Ưu tiên cho AI Image Gen / Nano Banana)
-Viết theo template 5 phần có định hướng không gian rõ ràng (được ưu tiên hơn fallback khi chuyển sang Banana JSON):
+### 3.4 `renderDescription` (Cho Gemini Canvas / `ppt-master` / Image-Gen Prompts)
+Dùng cho **Gemini Canvas**, **`json2slides export --target ppt-master`**, **Google Slides AI (`EDU_DS_V1_MINI`)**, và các công cụ sinh ảnh. Viết theo template 5 phần có định hướng không gian rõ ràng:
 ```text
 DIAGRAM TYPE: [flowchart|sequence|block|process|timeline]
 NODES: [danh sách kèm vị trí left/center/right/top/bottom]
@@ -130,12 +130,19 @@ STYLE: [hướng bố cục, dạng khối, Education/Learning blue theme, 30px 
 LABELS: [các nhãn tiếng Việt/ký hiệu bắt buộc hiển thị]
 ```
 
-### 3.5 `visualSpec` (Documentation Only) & `mermaidExport` (Tùy chọn)
-> **Lưu ý:** `visualSpec` chỉ phục vụ tài liệu hóa/kiểm chứng thủ công và future-proofing — trình sinh ảnh đọc `renderDescription`/`description`, KHÔNG đọc raw JSON `visualSpec`.
-- **Table/Comparison:** `{ "_purpose": "Documentation only", "table": { "columns": [...], "rows": [[...]], "highlight": { "cellsOrColumn": "...", "reason": "..." } } }`
-- **Diagram/Mechanism/Flowchart/Circuit:** `{ "_purpose": "Documentation only", "diagram": { "nodes": [{"id":"N1","label":"..."}], "edges": [{"from":"N1","to":"N2","label":"..."}], "layoutHint": "left-to-right", "legend": [...] } }`
-- **Timeline/Process:** `{ "_purpose": "Documentation only", "process": { "steps": [...], "inputs": [...], "outputs": [...] } }`
-- **`mermaidExport` (tùy chọn):** Chỉ dùng khi cần render tất định qua `mmdc` cho flowchart thuật toán, sequence giao thức, state machine/FSM, ER hoặc class diagram: `{ "type": "flowchart|sequence|class|state|er|gantt|mindmap", "code": "<valid Mermaid>", "theme": "neutral|default|forest|dark", "renderFormat": "png|svg|pdf" }`. Escape ký tự đặc biệt (`#quot;`, `#semi;`); nếu lỗi cú pháp khi render, fallback về `renderDescription`.
+### 3.5 `visualSpec` (BẮT BUỘC cho `json2slides` Structured Visuals) & `mermaidExport` (Tùy chọn)
+> **Hợp đồng dữ liệu v6.0 (`visualSpec` vs `renderDescription`):**
+> - **Compact `visualSpec` là BẮT BUỘC** cho 9 loại `visual.kind` có cấu trúc (**`table`, `comparison`, `diagram`, `flowchart`, `process`, `timeline`, `tree`, `circuit`, `list`**) khi xuất Stage 4A JSON cho **`json2slides`** và **`scripts/build_pptx_mini.py`** — trình dựng PPTX/HTML đọc trực tiếp `visualSpec` để vẽ bảng PowerPoint gốc (`add_table`), sơ đồ khối/mạch/quy trình và bảng HTML tất định.
+> - **`renderDescription`** phục vụ **Gemini Canvas**, **`ppt-master`**, **Stage 3.5 `EDU_DS_V1_MINI`**, và các trình sinh ảnh (image-gen / legacy Banana).
+- **Table:** `{ "table": { "columns": ["..."], "rows": [["..."]], "title": "..." } }`
+- **Comparison:** `{ "comparison": { "features": ["Tiêu chí 1", ...], "items": [{ "name": "Đối tượng A", "features": { "Tiêu chí 1": "..." } }] } }` *(hoặc bảng `table.columns/rows` tương đương)*
+- **Diagram / Flowchart:** `{ "diagram": { "nodes": [{"id":"N1","label":"..."}], "edges": [{"from":"N1","to":"N2","label":"..."}], "layoutHint": "LR" } }` *(hoặc `flowchart: { nodes, edges | steps, direction }`)*
+- **Process:** `{ "process": { "steps": ["Bước 1", "Bước 2", ...], "direction": "LR" } }`
+- **Timeline:** `{ "timeline": { "title": "...", "events": [{"period": "Giai đoạn 1", "items": ["..."]}] } }`
+- **Tree:** `{ "tree": { "root": "Gốc", "children": [{"label": "Nhánh A", "children": ["..."]}] } }`
+- **Circuit:** `{ "circuit": { "type": "rc_lowpass|rc_highpass|custom", "components": [{"kind":"resistor|capacitor|ground","label":"R","value":"10kΩ"}], "description": "..." } }`
+- **List:** `{ "list": { "items": ["Mục 1", "Mục 2"], "ordered": false } }`
+- **`mermaidExport` (tùy chọn):** Dùng khi muốn render tất định qua `mmdc` cho flowchart thuật toán, sequence giao thức, state machine/FSM, ER hoặc class diagram: `{ "type": "flowchart|sequence|class|state|er|gantt|mindmap", "code": "<valid Mermaid>", "theme": "neutral|default|forest|dark", "renderFormat": "png|svg|pdf" }`. Escape ký tự đặc biệt (`#quot;`, `#semi;`); nếu lỗi cú pháp khi render, fallback về `visualSpec`/`renderDescription`.
 
 ### 3.6 Ví dụ Visual Lock hoàn chỉnh
 ```json
@@ -156,11 +163,10 @@ LABELS: [các nhãn tiếng Việt/ký hiệu bắt buộc hiển thị]
     "assumptions": [],
     "validationChecklist": ["Đủ 3 tầng RC?", "Chiều hồi tiếp đúng?", "Có nhãn A(ω)?"],
     "visualSpec": {
-      "_purpose": "Documentation only",
       "diagram": {
         "nodes": [{"id": "Vin", "label": "Vin"}, {"id": "Amp", "label": "Khuếch đại A(ω)"}, {"id": "RC", "label": "Mạng RC 3 tầng"}, {"id": "Vout", "label": "Vout"}],
         "edges": [{"from": "Vin", "to": "Amp"}, {"from": "Amp", "to": "Vout"}, {"from": "Vout", "to": "RC", "label": "hồi tiếp"}, {"from": "RC", "to": "Amp", "label": "β"}],
-        "layoutHint": "left-to-right"
+        "layoutHint": "LR"
       }
     },
     "mermaidExport": {
@@ -177,9 +183,9 @@ LABELS: [các nhãn tiếng Việt/ký hiệu bắt buộc hiển thị]
 | Field | Bắt buộc | Đích sử dụng |
 |---|---|---|
 | `mode`, `kind`, `description`, `altText` | Có | Schema + Accessibility + Renderer |
-| `renderDescription` | Khuyến nghị | AI image gen / Nano Banana (ưu tiên) |
+| `visualSpec` (compact) | **Có** cho 9 structured kinds (`table`, `comparison`, `diagram`, `flowchart`, `process`, `timeline`, `tree`, `circuit`, `list`) | `json2slides` PPTX/HTML & `scripts/build_pptx_mini.py` (native tables, shapes, diagrams) |
+| `renderDescription` | Khuyến nghị (bắt buộc cho Canvas/prompt) | Gemini Canvas, `ppt-master`, Stage 3.5 `EDU_DS_V1_MINI`, AI image gen |
 | `sourceAnchor` + constraints | Khi `reproduce`/`reconstruct` | Khóa bám sát giáo trình |
-| `visualSpec` | Tùy chọn | Documentation / kiểm tra thủ công |
 | `mermaidExport` | Tùy chọn | Render tất định qua `mmdc` |
 
 ---
@@ -257,7 +263,7 @@ DANH SÁCH 18 FIELDS CHUẨN MỖI SLIDE:
 6.  Covered KUs ([KU-..])
 7.  Self-reading hint: true/false (nếu true kèm selfReadingNote; >=10% slides toàn deck)
 8.  Bullets (On-slide): 4–6 bullets (max 6), 10–16 từ/bullet cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 trên title/hook/section/session_divider/references/appendix) cho 13 LEVEL_1_TYPES (title, hook, outcomes, agenda, session_divider, check_previous_essay, check_previous_mcq, purpose, section, exercise, quiz, references, appendix); mỗi bullet check_previous_mcq tách gọn <= 20 từ
-9.  Notes elaboration: 20–35 từ/bullet tương ứng từng bullet trên slide
+9.  Notes elaboration (tùy chọn trong Stage 4A JSON): 20–35 từ/bullet tương ứng từng bullet trên slide (có thể lược bỏ khi xuất Stage 4A / Fast Track 45m vì `speakerNotes` đã diễn giải đầy đủ)
 10. Guiding questions (>=30% slides): 1–2 câu hỏi gợi mở (9 loại chuẩn + timing)
 11. Speaker Notes Script: 80–120 từ văn nói tự nhiên có chuyển ý (nếu self-reading thêm "📚 TỰ HỌC: ...")
 12. Density level: Level 1|2|3
@@ -265,25 +271,26 @@ DANH SÁCH 18 FIELDS CHUẨN MỖI SLIDE:
 14. Remember box (tùy chọn — lược bỏ nếu không áp dụng): "GHI NHỚ"
 15. Key terms (tùy chọn với Level 1 — lược bỏ nếu không áp dụng): 2–5 thuật ngữ
 16. Mini-check / Common mistakes (tùy chọn — lược bỏ nếu không áp dụng)
-17. Visual suggestion: mode, criticality, sourceAnchor, kind (11 canonical), description, renderDescription, altText (BẮT BUỘC), constraints, visualSpec, mermaidExport (tùy chọn)
+17. Visual suggestion: mode, criticality, sourceAnchor, kind (11 canonical), description, renderDescription (cho Canvas/ppt-master/prompt), altText (BẮT BUỘC), constraints, compact visualSpec (BẮT BUỘC cho 9 structured kinds: table|comparison|diagram|flowchart|process|timeline|tree|circuit|list), mermaidExport (tùy chọn)
 18. Sources (BẮT BUỘC trừ title/session_divider — file + mục/đoạn/trang, không rỗng)
 
 QUY TẮC:
-- Field tùy chọn không áp dụng (#13–#16, #10 nếu không phù hợp): LƯỢC BỎ (omit), KHÔNG điền "N/A".
+- Field tùy chọn không áp dụng (#9 khi ở Stage 4A, #13–#16, #10 nếu không phù hợp): LƯỢC BỎ (omit), KHÔNG điền "N/A".
 - Cập nhật firstSlideNumber trong Glossary sau slide cuối. Nếu dừng ở Stage 2B, xuất kèm Course Metadata + Quality Report (xem references/04a-stage4a-json-pptx.md).
 - Thiếu field bắt buộc → tự bổ sung trước khi trả kết quả.
 ```
 
 ---
 
-## 7. Batching Protocol (Áp dụng cho Stage 2B / 3 / 3.5 / 4A)
+## 7. Batching Protocol & Fast Track 45m (v6.0)
 
-- **Batch size chuẩn:**
-  - Stage 2B: `10–15` slides/lô (khi deck `> 25` slides).
+- **Fast Track 45m (1 buổi `<= 15` slides — Mặc định):** Sau Stage 1 / Stage 2A (`Pending KU = 0`), có thể xuất trọn 1 buổi trong **1 shot duy nhất** (dùng root `defaultStyle`, bỏ `notesElaboration` dư thừa). Nếu web UI bị cắt giữa chừng → dùng `RESUME FROM SLIDE X`.
+- **Multi-Session / 90m (`> 15` slides) — Batch size chuẩn:**
+  - Stage 2B: `10–15` slides/lô (1 buổi/lô khi `> 15` slides).
   - Stage 3 / 3.5: `5–8` slides/lô.
-  - Stage 4A: `3–5` slides/lô.
-  - Stage 4B: `1` slide/lần.
-- **Trước batch 1:** Xác nhận `FinalN`, tổng số slides và batch size.
+  - Stage 4A: `3–5` slides/lô (fallback an toàn khi `> 15` slides).
+  - Stage 4B (legacy): `1` slide/lần.
+- **Trước batch 1 (khi chia lô):** Xác nhận `FinalN`, tổng số slides và batch size.
 - **Sau mỗi batch:** Báo:
   `✅ Đã xuất: Slide X–Y (Y/FinalN) | Còn lại: Slide Z–FinalN`
   `"Gõ 'CONTINUE' hoặc 'TIẾP TỤC' cho batch kế tiếp, hoặc 'DỪNG'."`
@@ -293,23 +300,27 @@ QUY TẮC:
 
 ## 8. Recovery & FIX Command Playbook
 
+### `RESUME FROM SLIDE {X}` (Phục hồi khi web UI cắt ngang bản xuất 1-shot)
+- Dùng khi giao diện web (Gemini Web, ChatGPT Web, Claude Web) ngắt output giữa chừng trong Fast Track 45m hoặc Stage 4A/HTML.
+- Bắt đầu lại chính xác từ **Slide X**, giữ nguyên `slideNumber` liên tiếp, root `defaultStyle`/`theme` đã chốt và kết thúc bằng Course Metadata + Quality Report sau slide cuối.
+
 ### `REGENERATE SLIDE {X}` (Tràn chữ / quá nhiều bullet)
 - **Giữ nguyên:** `coveredKUs`, `objective`, `sources`.
-- **Sửa:** rút `bulletsOnSlide` về `4–6` bullets (max `6` cho Core/Closing Level 2–3; `0–6` cho 13 Level 1 types, ưu tiên `0–3` mở đầu/phân cách/tham khảo/phụ lục), `10–16` từ/bullet (`<= 20` max), tối đa `2` dòng, không giảm font `< 22pt`; đẩy chi tiết sang `notesElaboration` (`20–35` từ/bullet); giữ `speakerNotes` `80–120` từ văn nói; lược bỏ field tùy chọn không áp dụng (không ghi `"N/A"`).
+- **Sửa:** rút `bulletsOnSlide` về `4–6` bullets (max `6` cho Core/Closing Level 2–3; `0–6` cho 13 Level 1 types, ưu tiên `0–3` mở đầu/phân cách/tham khảo/phụ lục), `10–16` từ/bullet (`<= 20` max), tối đa `2` dòng, không giảm font `< 22pt`; đẩy chi tiết sang `speakerNotes` (`80–120` từ văn nói) hoặc `notesElaboration` (tùy chọn); lược bỏ field tùy chọn không áp dụng (không ghi `"N/A"`).
 - Xuất lại Slide X theo đủ 18 fields (Stage 2B) hoặc Universal JSON (Stage 4A).
 
 ### `EXPAND VISUAL SPEC for Slide {X}` (Visual sai / lệch giáo trình)
-- Bổ sung đầy đủ Visual Lock: `mode`, `criticality`, `sourceAnchor`, `kind` (11 canonical), `mustIncludeLabels` (`3–8` nhãn), `mustNotInclude`, `allowedSymbols`, `assumptions`, `layoutIntent`, `caption`, `validationChecklist` (`3–6` items), `visualSpec` (`_purpose: "Documentation only"`), `renderDescription` (`DIAGRAM TYPE/NODES/CONNECTIONS/STYLE/LABELS`), `mermaidExport` (tùy chọn), `altText` (BẮT BUỘC).
+- Bổ sung đầy đủ Visual Lock: `mode`, `criticality`, `sourceAnchor`, `kind` (11 canonical), `mustIncludeLabels` (`3–8` nhãn), `mustNotInclude`, `allowedSymbols`, `assumptions`, `layoutIntent`, `caption`, `validationChecklist` (`3–6` items), **compact `visualSpec`** (bắt buộc cho 9 structured kinds: `table`/`comparison`/`diagram`/`flowchart`/`process`/`timeline`/`tree`/`circuit`/`list`), `renderDescription` (`DIAGRAM TYPE/NODES/CONNECTIONS/STYLE/LABELS`), `mermaidExport` (tùy chọn), `altText` (BẮT BUỘC).
 - Xuất lại object `visual` đầy đủ cho Slide X.
 
 ### `CONSISTENCY CHECK` (Kiểm toán toàn deck không viết lại)
 Kiểm tra và báo lỗi + đề xuất sửa trên 6 trục:
 1. **Coverage & Sizing:** `Pending = 0`; `10–15` slides/buổi 45p (1 tiết, hard cap `<= 18`; nếu ghi đè 90p: `20–30`, hard cap `<= 35`); 100% đúng 25 canonical types & 11 `visual.kind`.
 2. **Session Template (buổi 45p, từ Buổi 2):** `2` Check-Previous (`1` `check_previous_essay` TRƯỚC `4–5`p → `1` `check_previous_mcq` SAU `2–3`p) + `1` `purpose` (`2–3`p) + `6–11` Core (`28–32`p) + `1` `conclusion_guidance` (`4–5`p) — tổng `45` phút, `10–15` slides *(ghi đè 90p: `3–4` Check-Previous + `1` `purpose` + `1–3` `conclusion_guidance`)*.
-3. **Visual & Sources:** 100% slide có 1 visual chính; `>= 40%` academic visual kinds; đủ `mode`/`altText`/`renderDescription`; `sources` không rỗng (trừ `title`/`session_divider`).
-4. **Bullets & Notes:** `4–6` (max `6`) cho Core/Closing Level 2–3, `0–6` (ưu tiên `0–3` mở đầu/phân cách/tham khảo/phụ lục) cho 13 Level 1 types, `10–16` từ/bullet (`<= 20` max) + `20–35` từ notes; `speakerNotes` `80–120` từ văn nói (`>= 60` min); không ghi `"N/A"` cho field tùy chọn.
+3. **Visual & Sources:** 100% slide có 1 visual chính; `>= 40%` academic visual kinds; đủ `mode`/`altText`/`renderDescription` và compact `visualSpec` cho 9 structured kinds; `sources` không rỗng (trừ `title`/`session_divider`).
+4. **Bullets & Notes:** `4–6` (max `6`) cho Core/Closing Level 2–3, `0–6` (ưu tiên `0–3` mở đầu/phân cách/tham khảo/phụ lục) cho 13 Level 1 types, `10–16` từ/bullet (`<= 20` max); `speakerNotes` `80–120` từ văn nói (`>= 60` min); không ghi `"N/A"` cho field tùy chọn.
 5. **Glossary Lock:** Nhất quán thuật ngữ xuyên suốt và đã điền `firstSlideNumber`.
-6. **Design & Pedagogy:** `16:9`; `marginPx = 30` uniform 4 cạnh; `signatureOverlay.enabled = false` mặc định; Typography H1 `40–46`, H2 `30–34`, Body `>= 26`, Bullets `>= 22–24`, Caption `>= 18–20`; WCAG AA `>= 4.5:1`; `>= 10%` `selfReadingHint`; `>= 30%` `guidingQuestions`.
+6. **Design & Pedagogy:** `16:9`; `marginPx = 30` uniform 4 cạnh (qua root `defaultStyle` hoặc per-slide `style`); `signatureOverlay.enabled = false` mặc định; Typography H1 `40–46`, H2 `30–34`, Body `>= 26`, Bullets `>= 22–24`, Caption `>= 18–20`; WCAG AA `>= 4.5:1`; `>= 10%` `selfReadingHint`; `>= 30%` `guidingQuestions`.
 
 ### `FIX COVERAGE GAP` (Khi `Pending > 0`)
 1. Liệt kê Pending KUs: `| KU ID | Title | Type | Suggested Action (ADD sau Slide X / MERGE vào Slide X) |`.

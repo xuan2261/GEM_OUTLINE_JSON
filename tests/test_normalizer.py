@@ -1,5 +1,5 @@
 """Tests for normalizer module."""
-from src.normalizer import normalize_deck, normalize_slide, normalize_visual
+from src.normalizer import merge_style, normalize_deck, normalize_slide, normalize_visual
 
 
 class TestNormalizeVisual:
@@ -119,3 +119,84 @@ class TestNormalizeDeck:
         result = normalize_deck(data)
         for slide in result['slides']:
             assert 'bulletsOnSlide' in slide
+
+    def test_default_style_inheritance_and_priority(self):
+        """Apply defaultStyle onto slides with priority slide.style > defaultStyle > deck.colorPalette."""
+        data = {
+            'deckName': 'DefaultStyle Parity Deck',
+            'theme': 'dark',
+            'colorPalette': {
+                'primary': '#111111',
+                'accent': '#AAAAAA',
+                'background': '#0F172A',
+            },
+            'defaultStyle': {
+                'colorPalette': {
+                    'primary': '#222222',
+                    'text': '#F8FAFC',
+                },
+                'typographyPt': {'h1': 40, 'bullets': 22},
+                'layout': {
+                    'ratio': '16:9',
+                    'marginPx': 30,
+                    'signatureOverlay': {
+                        'enabled': False,
+                        'position': 'bottom-right',
+                        'heightPx': 24,
+                    },
+                },
+            },
+            'slides': [
+                {'slideNumber': 1, 'title': 'Inherits All'},
+                {
+                    'slideNumber': 2,
+                    'title': 'Partial Override',
+                    'style': {
+                        'colorPalette': {'primary': '#38BDF8'},
+                        'layout': {
+                            'visualTextRatio': '50/50',
+                            'signatureOverlay': {'enabled': True},
+                        },
+                    },
+                },
+            ],
+        }
+
+        result = normalize_deck(data)
+
+        # Slide 1 inherits defaultStyle > deck.colorPalette
+        s1_style = result['slides'][0]['style']
+        assert s1_style['colorPalette']['primary'] == '#222222'
+        assert s1_style['colorPalette']['accent'] == '#AAAAAA'
+        assert s1_style['colorPalette']['background'] == '#0F172A'
+        assert s1_style['colorPalette']['text'] == '#F8FAFC'
+        assert s1_style['typographyPt'] == {'h1': 40, 'bullets': 22}
+        assert s1_style['layout']['marginPx'] == 30
+        assert s1_style['layout']['signatureOverlay']['enabled'] is False
+
+        # Slide 2 overrides primary & signatureOverlay.enabled without losing sibling keys
+        s2_style = result['slides'][1]['style']
+        assert s2_style['colorPalette']['primary'] == '#38BDF8'
+        assert s2_style['colorPalette']['text'] == '#F8FAFC'
+        assert s2_style['colorPalette']['accent'] == '#AAAAAA'
+        assert s2_style['layout']['marginPx'] == 30
+        assert s2_style['layout']['visualTextRatio'] == '50/50'
+        assert s2_style['layout']['signatureOverlay'] == {
+            'enabled': True,
+            'position': 'bottom-right',
+            'heightPx': 24,
+        }
+
+        # Deepcopy isolation: mutating slide 1 style must not affect slide 2 or input data
+        s1_style['layout']['signatureOverlay']['heightPx'] = 99
+        assert result['slides'][1]['style']['layout']['signatureOverlay']['heightPx'] == 24
+        assert data['defaultStyle']['layout']['signatureOverlay']['heightPx'] == 24
+
+    def test_merge_style_handles_none_inputs(self):
+        """merge_style handles None inputs cleanly without mutating dicts."""
+        assert merge_style(None, None) is None
+        only_default = {'layout': {'marginPx': 30}}
+        merged = merge_style(only_default, None)
+        assert merged == {'layout': {'marginPx': 30}}
+        merged['layout']['marginPx'] = 10
+        assert only_default['layout']['marginPx'] == 30

@@ -146,7 +146,7 @@ export function getDefaultChatGptPluginRelZip(version) {
 }
 
 const DEFAULT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '5.1.1';
+export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '6.0.0';
 export const DEFAULT_OUT_REL_ZIP = getDefaultOutRelZip(EXPECTED_PLUGIN_VERSION);
 export const DEFAULT_CHATGPT_PLUGIN_REL_ZIP = getDefaultChatGptPluginRelZip(EXPECTED_PLUGIN_VERSION);
 
@@ -1083,11 +1083,17 @@ out_zip = os.path.abspath(sys.argv[2])
 
 entries = []
 for dirpath, dirnames, filenames in os.walk(skill_dir):
-    dirnames.sort()
+    # Gemini Safety Valve: exclude scripts/ (*.py) from Gemini App Skills ZIP
+    # (ChatGPT Plugin ZIP includes skills/<name>/scripts/build_pptx_mini.py)
+    dirnames[:] = sorted(d for d in dirnames if not (dirpath == skill_dir and d == 'scripts'))
     filenames.sort()
     for fname in filenames:
+        if fname.lower().endswith('.py'):
+            continue
         abs_path = os.path.join(dirpath, fname)
         rel_path = os.path.relpath(abs_path, skill_dir).replace(os.sep, '/')
+        if rel_path == 'scripts' or rel_path.startswith('scripts/'):
+            continue
         entries.append((rel_path, abs_path))
 
 # Deterministic order with SKILL.md guaranteed first at ZIP root
@@ -1113,7 +1119,8 @@ print(json.dumps({
 `.trim();
 
 /**
- * Package `skillDir` into a clean deterministic ZIP with `SKILL.md` at ZIP root.
+ * Package `skillDir` into a clean deterministic Gemini App Skills ZIP with
+ * `SKILL.md` at ZIP root, excluding `scripts/` (`*.py`) as a Gemini Safety Valve.
  * Uses Python's stdlib `zipfile` via `execFileSync('python3', ['-c', ...])`.
  *
  * @param {string} skillDir

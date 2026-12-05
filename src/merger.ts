@@ -3,11 +3,16 @@
  */
 
 import type { SlideData, NormalizedSlideData, SlideItem } from './schema-validator.js';
-import { normalizeDeck } from './normalizer.js';
+import { mergeStyle, normalizeDeck } from './normalizer.js';
+import { canonicalStringify } from './visual/cache.js';
 
 export interface MergeDecksOptions {
   /** Override deckName on the merged deck. */
   deckName?: string;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -22,29 +27,58 @@ export function mergeDecks(
     throw new Error('mergeDecks requires at least one input deck');
   }
 
-  const mergedSlides: SlideItem[] = [];
-  let inferredDeckName: string | undefined;
-  let colorPalette: Record<string, string> | undefined;
-  let courseMetadata: Record<string, unknown> | undefined;
-
+  // First pass: validate inputs and detect whether batches have differing defaultStyle objects
+  const defaultStyleSignatures = new Set<string>();
   for (let deckIdx = 0; deckIdx < decks.length; deckIdx++) {
     const deck = decks[deckIdx];
     if (!deck || !Array.isArray(deck.slides)) {
       throw new Error(`Input deck at index ${deckIdx} is missing a valid 'slides' array`);
     }
+    if (isPlainObject(deck.defaultStyle)) {
+      defaultStyleSignatures.add(canonicalStringify(deck.defaultStyle));
+    }
+  }
+  const hasDifferingDefaultStyles = defaultStyleSignatures.size > 1;
+
+  const mergedSlides: SlideItem[] = [];
+  let inferredDeckName: string | undefined;
+  let colorPalette: Record<string, string> | undefined;
+  let defaultStyle: Record<string, unknown> | undefined;
+  let theme: string | undefined;
+  let courseMetadata: Record<string, unknown> | undefined;
+
+  for (let deckIdx = 0; deckIdx < decks.length; deckIdx++) {
+    const deck = decks[deckIdx];
 
     if (!inferredDeckName && typeof deck.deckName === 'string' && deck.deckName.trim().length > 0) {
       inferredDeckName = deck.deckName.trim();
     }
-    if (!colorPalette && deck.colorPalette) {
+    if (!colorPalette && isPlainObject(deck.colorPalette)) {
       colorPalette = { ...deck.colorPalette };
+    }
+    if (!defaultStyle && isPlainObject(deck.defaultStyle)) {
+      defaultStyle = JSON.parse(JSON.stringify(deck.defaultStyle)) as Record<string, unknown>;
+    }
+    if (!theme && typeof deck.theme === 'string' && deck.theme.trim().length > 0) {
+      theme = deck.theme.trim();
     }
     if (!courseMetadata && deck.courseMetadata) {
       courseMetadata = JSON.parse(JSON.stringify(deck.courseMetadata)) as Record<string, unknown>;
     }
 
+    const batchDefaultStyle = isPlainObject(deck.defaultStyle) ? deck.defaultStyle : undefined;
+
     for (const slide of deck.slides) {
       const cloned: SlideItem = JSON.parse(JSON.stringify(slide));
+      if (hasDifferingDefaultStyles && batchDefaultStyle) {
+        const mergedSlideStyle = mergeStyle(
+          batchDefaultStyle,
+          isPlainObject(cloned.style) ? cloned.style : undefined
+        );
+        if (mergedSlideStyle) {
+          cloned.style = mergedSlideStyle;
+        }
+      }
       mergedSlides.push(cloned);
     }
   }
@@ -63,7 +97,9 @@ export function mergeDecks(
   const merged: SlideData = {
     deckName,
     totalSlides: renumberedSlides.length,
+    ...(theme ? { theme } : {}),
     ...(colorPalette ? { colorPalette } : {}),
+    ...(defaultStyle ? { defaultStyle } : {}),
     ...(courseMetadata ? { courseMetadata } : {}),
     slides: renumberedSlides,
   };

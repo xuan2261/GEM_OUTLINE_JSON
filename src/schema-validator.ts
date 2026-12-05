@@ -151,6 +151,8 @@ export interface SlideData {
   totalSlides?: number;
   slides: SlideItem[];
   colorPalette?: Record<string, string>;
+  defaultStyle?: Record<string, unknown>;
+  theme?: string;
   courseMetadata?: Record<string, unknown>;
 }
 
