@@ -76,6 +76,7 @@ program
 
     const config: PipelineConfig = {
       theme: options.theme,
+      themeExplicit: options.theme !== undefined,
       format: rawFormat,
       skipVisuals: options.skipVisuals || false,
       cacheDir: options.cache,

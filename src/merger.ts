@@ -28,6 +28,8 @@ export function mergeDecks(
   }
 
   // First pass: validate inputs and detect whether batches have differing defaultStyle objects
+  // Batches WITHOUT defaultStyle receive the distinct '__NONE__' signature so a later batch's
+  // defaultStyle never leaks retroactively onto earlier unstyled batches.
   const defaultStyleSignatures = new Set<string>();
   for (let deckIdx = 0; deckIdx < decks.length; deckIdx++) {
     const deck = decks[deckIdx];
@@ -36,9 +38,12 @@ export function mergeDecks(
     }
     if (isPlainObject(deck.defaultStyle)) {
       defaultStyleSignatures.add(canonicalStringify(deck.defaultStyle));
+    } else {
+      defaultStyleSignatures.add('__NONE__');
     }
   }
   const hasDifferingDefaultStyles = defaultStyleSignatures.size > 1;
+  const hasUnstyledBatch = defaultStyleSignatures.has('__NONE__');
 
   const mergedSlides: SlideItem[] = [];
   let inferredDeckName: string | undefined;
@@ -56,7 +61,11 @@ export function mergeDecks(
     if (!colorPalette && isPlainObject(deck.colorPalette)) {
       colorPalette = { ...deck.colorPalette };
     }
-    if (!defaultStyle && isPlainObject(deck.defaultStyle)) {
+    if (
+      !(hasDifferingDefaultStyles && hasUnstyledBatch) &&
+      !defaultStyle &&
+      isPlainObject(deck.defaultStyle)
+    ) {
       defaultStyle = JSON.parse(JSON.stringify(deck.defaultStyle)) as Record<string, unknown>;
     }
     if (!theme && typeof deck.theme === 'string' && deck.theme.trim().length > 0) {

@@ -21,7 +21,7 @@
       "background": "#FFFFFF",
       "wcagStandard": "AAA"
     },
-    "typography": {
+    "typographyPt": {
       "fontFamily": "Arial",
       "h1": 44,
       "h2": 32,
@@ -32,7 +32,7 @@
       "lineSpacing": 1.25
     },
     "layout": {
-      "aspectRatio": "16:9",
+      "ratio": "16:9",
       "marginPx": 30,
       "maxBullets": 6,
       "preferredBullets": "4–6",

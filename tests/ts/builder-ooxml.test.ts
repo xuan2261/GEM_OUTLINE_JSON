@@ -1,11 +1,12 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtemp, readFile, rm } from 'fs/promises';
+import { mkdtemp, readFile, writeFile, rm, access } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { Pipeline } from '../../src/pipeline.js';
-import { SlideBuilder, isDarkColor } from '../../src/slides/builder.js';
+import { SlideBuilder, isDarkColor, getContrastingTextColor } from '../../src/slides/builder.js';
+import { getTheme, createTheme } from '../../src/slides/themes.js';
 import { mergeStyle, normalizeDeck } from '../../src/normalizer.js';
 import { mergeDecks } from '../../src/merger.js';
 import { validateAll, type SlideData } from '../../src/schema-validator.js';
@@ -14,12 +15,14 @@ import { MermaidGenerator } from '../../src/visual/mermaid-generator.js';
 import { PlaceholderGenerator } from '../../src/visual/base-generator.js';
 import { CircuitGenerator } from '../../src/visual/circuit-generator.js';
 import { ImageGenerator } from '../../src/visual/image-generator.js';
-import { routeVisual } from '../../src/visual/router.js';
+import { routeVisual, VisualCache } from '../../src/visual/router.js';
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = resolve(__dirname, '..', '..');
 const MINI_GOLDEN = join(REPO_ROOT, 'evals', 'golden', 'ky_thuat_xung_mini.stage4a.json');
 const BATCH2_GOLDEN = join(REPO_ROOT, 'evals', 'golden', 'batch2_he_thong_so_dem.stage4a.json');
+const GOLDEN_V6 = join(REPO_ROOT, 'evals', 'golden', 'he_thong_so_dem_45m_v6.stage4a.json');
+const CLI_PATH = join(REPO_ROOT, 'dist', 'cli.js');
 
 const tempDirs: string[] = [];
 
@@ -39,6 +42,7 @@ afterEach(async () => {
 interface SlideOoxmlReport {
   slideEntries: string[];
   notesEntries: string[];
+  mediaSvgs: Record<string, string>;
   slides: Record<
     string,
     {
@@ -48,10 +52,18 @@ interface SlideOoxmlReport {
       tblRows: number;
       tblTexts: string[];
       tblFills: string[];
+      tblHeaderTextColors: string[];
+      tblFontSizes: number[];
+      tblBottomsIn: number[];
       bgColor: string;
       bulletSizes: number[];
+      bulletColors: string[];
+      bulletIndents: number[];
       allTexts: string[];
       calloutFills: string[];
+      footerColors: string[];
+      slideNumRightIn: number | null;
+      slideNumBottomIn: number | null;
     }
   >;
   notes: Record<string, string>;
@@ -66,6 +78,7 @@ NS = {
     'p': 'http://schemas.openxmlformats.org/presentationml/2006/main',
     'a': 'http://schemas.openxmlformats.org/drawingml/2006/main',
 }
+EMU_PER_INCH = 914400.0
 
 pptx_path = sys.argv[1]
 with zipfile.ZipFile(pptx_path, 'r') as zf:
@@ -78,6 +91,10 @@ with zipfile.ZipFile(pptx_path, 'r') as zf:
         [n for n in names if re.fullmatch(r'ppt/notesSlides/notesSlide\\d+\\.xml', n)],
         key=lambda s: int(re.search(r'(\\d+)', s).group(1)),
     )
+    media_svgs = {}
+    for n in sorted(names):
+        if n.startswith('ppt/media/') and n.lower().endswith('.svg'):
+            media_svgs[n] = zf.read(n).decode('utf-8', errors='replace')
 
     slides_info = {}
     for entry in slide_entries:
@@ -97,34 +114,82 @@ with zipfile.ZipFile(pptx_path, 'r') as zf:
         ]
         tbl_texts = [t for t in tbl_texts if t]
         tbl_fills = []
+        tbl_header_colors = []
+        tbl_font_sizes = []
         for tbl in tbls:
             for srgb in tbl.findall('.//a:tcPr/a:solidFill/a:srgbClr', NS):
                 if 'val' in srgb.attrib:
                     tbl_fills.append(srgb.attrib['val'].upper())
+            trs = tbl.findall('./a:tr', NS)
+            if trs:
+                for srgb in trs[0].findall('.//a:rPr/a:solidFill/a:srgbClr', NS):
+                    if 'val' in srgb.attrib:
+                        tbl_header_colors.append(srgb.attrib['val'].upper())
+            for rpr in tbl.findall('.//a:rPr', NS):
+                if 'sz' in rpr.attrib:
+                    tbl_font_sizes.append(int(rpr.attrib['sz']))
+
+        tbl_bottoms = []
+        for gf in root.findall('.//p:graphicFrame', NS):
+            tbl = gf.find('.//a:tbl', NS)
+            if tbl is None:
+                continue
+            off = gf.find('./p:xfrm/a:off', NS)
+            y_emu = int(off.attrib.get('y', '0')) if off is not None else 0
+            row_h_sum = sum(int(tr.attrib.get('h', '0')) for tr in tbl.findall('./a:tr', NS))
+            tbl_bottoms.append(round((y_emu + row_h_sum) / EMU_PER_INCH, 4))
 
         bg_el = root.find('./p:cSld/p:bg/p:bgPr/a:solidFill/a:srgbClr', NS)
         bg_color = bg_el.attrib.get('val', '').upper() if bg_el is not None else ''
 
         bullet_sizes = []
+        bullet_colors = []
+        bullet_indents = []
         for p in root.findall('.//a:p', NS):
             ppr = p.find('a:pPr', NS)
             has_bullet = ppr is not None and (
                 ppr.find('a:buChar', NS) is not None or ppr.find('a:buAutoNum', NS) is not None
             )
             if has_bullet:
+                bullet_indents.append(int(ppr.attrib.get('lvl', '0')))
                 for r in p.findall('a:r', NS):
                     rpr = r.find('a:rPr', NS)
-                    if rpr is not None and 'sz' in rpr.attrib:
-                        bullet_sizes.append(int(rpr.attrib['sz']))
+                    if rpr is not None:
+                        if 'sz' in rpr.attrib:
+                            bullet_sizes.append(int(rpr.attrib['sz']))
+                        clr = rpr.find('./a:solidFill/a:srgbClr', NS)
+                        if clr is not None and 'val' in clr.attrib:
+                            bullet_colors.append(clr.attrib['val'].upper())
 
         all_texts = [''.join(t.text or '' for t in p.findall('.//a:t', NS)) for p in root.findall('.//a:p', NS)]
         all_texts = [t for t in all_texts if t.strip()]
 
+        footer_colors = []
+        for p in root.findall('.//a:p', NS):
+            ptxt = ''.join(t.text or '' for t in p.findall('.//a:t', NS))
+            if ptxt.startswith('Nguồn:') or ptxt.startswith('Sources:'):
+                for clr in p.findall('.//a:rPr/a:solidFill/a:srgbClr', NS):
+                    if 'val' in clr.attrib:
+                        footer_colors.append(clr.attrib['val'].upper())
+
         callout_fills = []
+        slide_num_right = None
+        slide_num_bottom = None
         for sp in root.findall('.//p:sp', NS):
             srgb = sp.find('./p:spPr/a:solidFill/a:srgbClr', NS)
             if srgb is not None and 'val' in srgb.attrib:
                 callout_fills.append(srgb.attrib['val'].upper())
+            ph = sp.find('./p:nvSpPr/p:nvPr/p:ph', NS)
+            if ph is not None and ph.attrib.get('type') == 'sldNum':
+                off = sp.find('./p:spPr/a:xfrm/a:off', NS)
+                ext = sp.find('./p:spPr/a:xfrm/a:ext', NS)
+                if off is not None and ext is not None:
+                    x_emu = int(off.attrib.get('x', '0'))
+                    y_emu = int(off.attrib.get('y', '0'))
+                    cx_emu = int(ext.attrib.get('cx', '0'))
+                    cy_emu = int(ext.attrib.get('cy', '0'))
+                    slide_num_right = round((x_emu + cx_emu) / EMU_PER_INCH, 4)
+                    slide_num_bottom = round((y_emu + cy_emu) / EMU_PER_INCH, 4)
 
         slides_info[entry] = {
             'picCount': len(pics),
@@ -133,10 +198,18 @@ with zipfile.ZipFile(pptx_path, 'r') as zf:
             'tblRows': tbl_rows,
             'tblTexts': tbl_texts,
             'tblFills': tbl_fills,
+            'tblHeaderTextColors': tbl_header_colors,
+            'tblFontSizes': tbl_font_sizes,
+            'tblBottomsIn': tbl_bottoms,
             'bgColor': bg_color,
             'bulletSizes': bullet_sizes,
+            'bulletColors': bullet_colors,
+            'bulletIndents': bullet_indents,
             'allTexts': all_texts,
             'calloutFills': callout_fills,
+            'footerColors': footer_colors,
+            'slideNumRightIn': slide_num_right,
+            'slideNumBottomIn': slide_num_bottom,
         }
 
     notes_info = {}
@@ -148,6 +221,7 @@ with zipfile.ZipFile(pptx_path, 'r') as zf:
     print(json.dumps({
         'slideEntries': slide_entries,
         'notesEntries': notes_entries,
+        'mediaSvgs': media_svgs,
         'slides': slides_info,
         'notes': notes_info,
     }, ensure_ascii=False))
@@ -157,7 +231,7 @@ with zipfile.ZipFile(pptx_path, 'r') as zf:
   return JSON.parse(stdout) as SlideOoxmlReport;
 }
 
-describe('OOXML PPTX quality & v5.1.1/v6.0.0 regressions', () => {
+describe('OOXML PPTX quality & v5.1.1/v6.0.0/v6.0.1 regressions', () => {
   it('converts ky_thuat_xung_mini.stage4a.json with native <a:tbl> for tables, <p:pic> for non-tables, >=20pt bullets, rich notes, callouts, and sources footers', async () => {
     const outDir = await makeTempDir('j2s-ooxml-mini-');
     const outPptx = join(outDir, 'ky_thuat_xung_mini.pptx');
@@ -167,7 +241,7 @@ describe('OOXML PPTX quality & v5.1.1/v6.0.0 regressions', () => {
     const res = await pipeline.run(MINI_GOLDEN, outPptx);
     expect(res.success).toBe(true);
     expect(res.slides).toBe(6);
-    expect(res.visuals).toBe(6);
+    expect(res.visuals).toBe(4);
 
     const ooxml = await inspectPptxOoxml(outPptx);
 
@@ -503,10 +577,11 @@ print("OK")
     const ooxml = await inspectPptxOoxml(outPptx);
     const slide1 = ooxml.slides['ppt/slides/slide1.xml'];
     expect(slide1.bgColor).toBe('1F2937');
-    expect(slide1.calloutFills).toContain('1E293B');
+    expect(slide1.calloutFills).toContain('283548');
     expect(slide1.calloutFills).toContain('2D2412');
     expect(slide1.calloutFills).not.toContain('EDF4F8');
     expect(slide1.calloutFills).not.toContain('FEF9E7');
+    expect(slide1.calloutFills).not.toContain('1E293B');
 
     const note1 = ooxml.notes['ppt/notesSlides/notesSlide1.xml'];
     expect(note1).toContain('Giảng viên giải thích định nghĩa trên nền tối.');
@@ -600,7 +675,7 @@ print("OK")
       heightPx: 24,
     });
 
-    // Batch wrapper normalization preserves batch semantics & priority: slide.style > defaultStyle > deck.colorPalette
+    // Batch wrapper normalization preserves batch semantics & unified priority: slide.style > defaultStyle > deck.colorPalette
     const batch1: SlideData = {
       theme: 'dark',
       colorPalette: { accent: '#AAAAAA', primary: '#111111' },
@@ -623,6 +698,9 @@ print("OK")
     expect(normBatch.deckName).toBeUndefined();
     expect(normBatch.totalSlides).toBeUndefined();
     expect(validateAll(normBatch, { strict: true }).valid).toBe(true);
+    // H6: root colorPalette and slide.style.colorPalette must agree (defaultStyle beats deck.colorPalette)
+    expect(normBatch.colorPalette?.primary).toBe('#38BDF8');
+    expect(normBatch.colorPalette?.accent).toBe('#AAAAAA');
     expect((normBatch.slides[0].style?.colorPalette as Record<string, string>)?.primary).toBe('#38BDF8');
     expect((normBatch.slides[0].style?.colorPalette as Record<string, string>)?.accent).toBe('#AAAAAA');
 
@@ -659,7 +737,7 @@ print("OK")
     const ooxml = await inspectPptxOoxml(outPptx);
     const slide1 = ooxml.slides['ppt/slides/slide1.xml'];
     expect(slide1.bgColor).toBe('0F172A');
-    expect(slide1.calloutFills).toContain('1E293B');
+    expect(slide1.calloutFills).toContain('283548');
     expect(slide1.calloutFills).not.toContain('EDF4F8');
   });
 
@@ -687,4 +765,541 @@ print("OK")
     expect(svg).not.toContain('AI image generation skipped');
     expect(svg).not.toContain('#e91e63');
   });
+
+  it('v6.0.1 Security & Themes: prototype-safe getTheme("toString"), hex validation in createTheme, WCAG dark contrast, schema enum & byte-identical skill asset', async () => {
+    // F5: prototype keys safely fall back to education
+    expect(getTheme('toString')).toEqual(getTheme('education'));
+    expect(getTheme('constructor')).toEqual(getTheme('education'));
+    expect(getTheme('__proto__')).toEqual(getTheme('education'));
+
+    // F3: invalid hex colors fall back to base theme defaults
+    const safeCustom = createTheme(
+      {
+        primary: 'not-a-hex',
+        secondary: 'javascript:alert(1)',
+        accent: '#12345', // only 5 digits
+        text: '#112233',
+        background: 'FFFFFF',
+      },
+      'education'
+    );
+    expect(safeCustom.primary).toBe('2E5266');
+    expect(safeCustom.secondary).toBe('6E8898');
+    expect(safeCustom.accent).toBe('9FB1BC');
+    expect(safeCustom.text).toBe('112233');
+    expect(safeCustom.background).toBe('FFFFFF');
+
+    // Dark theme WCAG AA contrast (>= 4.5:1 on #1F2937)
+    const dark = getTheme('dark');
+    expect(dark.secondary).toBe('93C5FD');
+    expect(dark.accent).toBe('A5B4FC');
+    const lum = (hex: string): number => {
+      const toLin = (c: number) => {
+        const s = c / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      };
+      return (
+        0.2126 * toLin(parseInt(hex.slice(0, 2), 16)) +
+        0.7152 * toLin(parseInt(hex.slice(2, 4), 16)) +
+        0.0722 * toLin(parseInt(hex.slice(4, 6), 16))
+      );
+    };
+    const contrast = (a: string, b: string) => {
+      const la = lum(a);
+      const lb = lum(b);
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    };
+    expect(contrast(dark.secondary, dark.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(dark.accent, dark.background)).toBeGreaterThanOrEqual(4.5);
+    expect(getContrastingTextColor('93C5FD')).toBe('1E293B');
+    expect(getContrastingTextColor('2E5266')).toBe('FFFFFF');
+
+    // Schema rejects theme: "toString" and accepts typography + aspectRatio
+    const badThemeRes = validateAll({
+      theme: 'toString',
+      slides: [{ slideNumber: 1, title: 'Bad Theme', type: 'concept' }],
+    });
+    expect(badThemeRes.valid).toBe(false);
+
+    const goodV6StyleRes = validateAll({
+      theme: 'dark',
+      defaultStyle: {
+        typography: { h1: 40, bullets: 22 },
+        layout: { aspectRatio: '16:9' },
+      },
+      slides: [{ slideNumber: 1, title: 'Valid Style', type: 'concept' }],
+    });
+    expect(goodV6StyleRes.valid).toBe(true);
+
+    // Byte-for-byte parity between src/schemas/slide-schema.json and skill asset copy
+    const srcSchema = await readFile(join(REPO_ROOT, 'src', 'schemas', 'slide-schema.json'));
+    const skillSchema = await readFile(
+      join(REPO_ROOT, 'skills', 'lecture-slide-architect', 'assets', 'slide-schema.json')
+    );
+    expect(srcSchema.equals(skillSchema)).toBe(true);
+  });
+
+  it('v6.0.1 Normalizer & Merger: strips prototype-pollution keys and prevents Batch 2 defaultStyle leaking onto Batch 1', () => {
+    const poisoned = JSON.parse(
+      '{"__proto__":{"polluted":true},"constructor":{"bad":1},"prototype":{"x":2},"layout":{"marginPx":30,"__proto__":{"deep":true}}}'
+    ) as Record<string, unknown>;
+    const merged = mergeStyle({ layout: { ratio: '16:9' } }, poisoned);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(merged!, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(merged!, 'constructor')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(merged!, 'prototype')).toBe(false);
+    expect((merged?.layout as Record<string, unknown>)?.marginPx).toBe(30);
+
+    // H7: Batch 1 without defaultStyle must NOT inherit Batch 2's defaultStyle
+    const batch1NoStyle: SlideData = {
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'Batch 1 Unstyled',
+          type: 'concept',
+          speakerNotes: 'Notes 1',
+          sources: ['Ref 1'],
+        },
+      ],
+    };
+    const batch2Styled: SlideData = {
+      defaultStyle: {
+        colorPalette: { primary: '#22C55E', background: '#111827', text: '#F9FAFB' },
+      },
+      slides: [
+        {
+          slideNumber: 2,
+          title: 'Batch 2 Dark Styled',
+          type: 'concept',
+          speakerNotes: 'Notes 2',
+          sources: ['Ref 2'],
+        },
+      ],
+    };
+
+    const mergedDeck = mergeDecks([batch1NoStyle, batch2Styled], { deckName: 'No Leak Deck' });
+    expect(mergedDeck.defaultStyle).toBeUndefined();
+    expect(mergedDeck.slides[0].style).toBeUndefined();
+    expect((mergedDeck.slides[1].style?.colorPalette as Record<string, string>)?.primary).toBe('#22C55E');
+    expect((mergedDeck.slides[1].style?.colorPalette as Record<string, string>)?.background).toBe('#111827');
+  });
+
+  it('v6.0.1 C1 Visuals: pure-TS Mermaid SVG vector fallback renders real nodes/tree/timeline, VisualCache skips isFallback & stale errors, ImageGenerator wraps <=36 chars', async () => {
+    const outDir = await makeTempDir('j2s-c1-vec-');
+    const cacheDir = await makeTempDir('j2s-c1-cache-');
+    const cache = new VisualCache(cacheDir);
+    const mermaid = new MermaidGenerator('flowchart');
+
+    // 1. Structured diagram -> pure-TS vector SVG with real nodes & edge labels, isFallback: false
+    const diagRes = await mermaid.generate(
+      {
+        kind: 'diagram',
+        description: 'Cấu trúc 8 bit có dấu',
+        diagram: {
+          direction: 'LR',
+          nodes: [
+            { id: 'R8', label: 'Thanh ghi 8 bit' },
+            { id: 'MSB', label: 'Bit dấu b7' },
+            { id: 'MAG', label: 'Độ lớn b6..b0' },
+          ],
+          edges: [
+            { from: 'R8', to: 'MSB', label: '1 bit' },
+            { from: 'R8', to: 'MAG', label: '7 bit' },
+          ],
+        },
+      },
+      outDir,
+      1
+    );
+    expect(diagRes.isFallback).toBe(false);
+    const diagSvg = await readFile(diagRes.path, 'utf-8');
+    expect(diagSvg).toContain('viewBox="0 0 800 450"');
+    expect(diagSvg).toContain('Thanh ghi 8 bit');
+    expect(diagSvg).toContain('Bit dấu b7');
+    expect(diagSvg).toContain('1 bit');
+    expect(diagSvg).not.toContain('Mermaid CLI not available');
+
+    // 2. Depth-2 tree -> renders root, level-1 branches, and level-2 recursive children
+    const treeRes = await mermaid.generate(
+      {
+        kind: 'tree',
+        description: 'Phân loại mã nhị phân',
+        tree: {
+          root: 'Số nhị phân có dấu',
+          children: [
+            { label: 'Dấu - độ lớn', children: ['Hai số 0', 'Dải [-127, +127]'] },
+            { label: 'Mã bù 2', children: ['Một số 0', 'Dải [-128, +127]'] },
+          ],
+        },
+      },
+      outDir,
+      2
+    );
+    expect(treeRes.isFallback).toBe(false);
+    const treeSvg = await readFile(treeRes.path, 'utf-8');
+    expect(treeSvg).toContain('Số nhị phân có dấu');
+    expect(treeSvg).toContain('Mã bù 2');
+    expect(treeSvg).toContain('Dải [-128, +127]');
+    expect(treeSvg).not.toContain('Mermaid CLI not available');
+
+    // 3. Empty diagram (no structured data) -> isFallback: true AND VisualCache must NOT store it
+    const emptyVisual = { kind: 'diagram', description: 'Empty diagram only' };
+    const routedEmpty = await routeVisual(emptyVisual, outDir, 3, cache);
+    expect(routedEmpty?.isFallback).toBe(true);
+    const statsAfterEmpty = await cache.getStats();
+    expect(statsAfterEmpty.files).toBe(0);
+
+    // 4. Stale poisoned cache entry containing "Mermaid CLI not available" is bypassed & replaced
+    const realVisual = {
+      kind: 'process',
+      description: 'ALU flow',
+      visualSpec: { process: { steps: ['Input A, B', 'XOR Gate', 'Full Adder'] } },
+    };
+    const cacheSpecKeyObj = {
+      ...(realVisual.visualSpec as Record<string, unknown>),
+      kind: 'process',
+      description: 'ALU flow',
+      renderDescription: '',
+      mode: 'conceptual',
+    };
+    const poisonedFile = join(outDir, 'poisoned.svg');
+    await writeFile(
+      poisonedFile,
+      '<svg xmlns="http://www.w3.org/2000/svg"><text>Mermaid CLI not available</text></svg>',
+      'utf-8'
+    );
+    await cache.put(cacheSpecKeyObj, poisonedFile);
+
+    const routedHealed = await routeVisual(realVisual, outDir, 4, cache);
+    expect(routedHealed?.isFallback).toBe(false);
+    const healedSvg = await readFile(routedHealed!.path, 'utf-8');
+    expect(healedSvg).toContain('Full Adder');
+    expect(healedSvg).not.toContain('Mermaid CLI not available');
+
+    // 5. HTMLGenerator pure-TS vector SVG for list & comparison without features[]
+    const htmlGen = new HTMLGenerator('list');
+    const listSvg = htmlGen.renderStructuredVectorSvg(
+      {
+        kind: 'list',
+        list: { title: 'Checklist', ordered: true, items: ['Bước 1', 'Bước 2'] },
+      },
+      'list'
+    );
+    expect(listSvg).not.toBeNull();
+    expect(listSvg!).toContain('Bước 1');
+    expect(listSvg!).not.toContain('Puppeteer not available');
+    expect(htmlGen.renderStructuredVectorSvg({ kind: 'list', list: { items: [] } }, 'list')).toBeNull();
+
+    // 6. ImageGenerator wraps long all-caps Vietnamese title at <=36 chars per line (M5)
+    const imgGen = new ImageGenerator();
+    const imgRes = await imgGen.generate(
+      {
+        kind: 'image',
+        description: 'SƠ ĐỒ NGUYÊN LÝ MẠCH CỘNG TRỪ BÙ HAI TRÊN THANH GHI TÁM BIT CỦA ALU',
+      },
+      outDir,
+      5
+    );
+    const imgSvg = await readFile(imgRes.path, 'utf-8');
+    const titleLineMatches = [...imgSvg.matchAll(/font-size="22"[^>]*>([^<]+)</g)];
+    expect(titleLineMatches.length).toBeGreaterThanOrEqual(2);
+    for (const m of titleLineMatches) {
+      expect(m[1].length).toBeLessThanOrEqual(36);
+    }
+  });
+
+  it('v6.0.1 C2/B1/H3/H5 PPTX Builder: preserves -128 bullets, slideNumber <=13.03in, 16-row table <7.5in, light primary dark header text, object cells, comparison without features[], dark-bg bullet guard, typography alias', async () => {
+    const outDir = await makeTempDir('j2s-v601-pptx-');
+    const outPptx = join(outDir, 'v601-regressions.pptx');
+
+    const rows16 = Array.from({ length: 16 }, (_, idx) => [
+      `R${idx + 1}`,
+      { label: `Label ${idx + 1}` },
+      { name: `Name ${idx + 1}` },
+      idx === 0 ? { text: 'Text Cell' } : idx === 1 ? { title: 'Title Cell' } : `Val ${idx + 1}`,
+    ]);
+
+    const deck: SlideData = {
+      deckName: 'v6.0.1 Builder Regression Deck',
+      totalSlides: 3,
+      defaultStyle: {
+        typography: { h2: 34, bullets: 22, caption: 15 },
+      },
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'Negative Numbers & 16-Row Dense Table',
+          type: 'table',
+          bulletsOnSlide: [
+            '-128 đến +127 là dải biểu diễn bù 2 trên 8 bit',
+            '- Sub-bullet hợp lệ với dấu gạch nối + khoảng trắng',
+            '– Sub-bullet hợp lệ với en-dash + khoảng trắng',
+          ],
+          style: {
+            colorPalette: {
+              primary: '#93C5FD', // light blue header -> MUST get dark 1E293B text!
+              secondary: '#6E8898',
+              accent: '#9FB1BC',
+              text: '#2C3E50',
+              background: '#FFFFFF',
+            },
+          },
+          visual: {
+            kind: 'table',
+            altText: '16-row dense table with object cells',
+            caption: 'Bảng kiểm tra 16 dòng và ô đối tượng',
+            visualSpec: {
+              table: {
+                title: 'Bảng 16 dòng',
+                columns: ['ID', 'Col Label', 'Col Name', 'Col Value'],
+                rows: rows16 as unknown as string[][],
+              },
+            },
+          },
+          speakerNotes: 'Verify negative bullet preservation and 16-row table fit.',
+          sources: ['Giáo trình Điện tử số – Trang 20'],
+        },
+        {
+          slideNumber: 2,
+          title: 'Comparison Without features[] Array',
+          type: 'comparison',
+          bulletsOnSlide: ['So sánh suy diễn khóa từ items[].features'],
+          visual: {
+            kind: 'comparison',
+            altText: 'Comparison table inferring feature keys',
+            visualSpec: {
+              comparison: {
+                items: [
+                  { name: 'SRAM', features: { 'Tốc độ': 'Rất nhanh', 'Chi phí': 'Cao' } },
+                  { name: 'DRAM', features: { 'Tốc độ': 'Trung bình', 'Chi phí': 'Thấp' } },
+                ],
+                // features intentionally omitted!
+              },
+            },
+          },
+          speakerNotes: 'Inferred comparison keys.',
+          sources: ['Giáo trình Kiến trúc Máy tính'],
+        },
+        {
+          slideNumber: 3,
+          title: 'Dark Background With Mismatched Dark Text Guard',
+          type: 'concept',
+          bulletsOnSlide: ['Bullet phải tự chuyển sang chữ sáng trên nền tối'],
+          style: {
+            colorPalette: {
+              primary: '#60A5FA',
+              secondary: '#93C5FD',
+              accent: '#A5B4FC',
+              text: '#2C3E50', // intentionally dark text on dark bg!
+              background: '#0F172A',
+            },
+          },
+          speakerNotes: 'Verify addBullets contrast guard.',
+          sources: ['WCAG 2.1 AA'],
+        },
+      ],
+    };
+
+    const builder = new SlideBuilder({ theme: 'education' });
+    await builder.build(deck);
+    await builder.save(outPptx);
+
+    const ooxml = await inspectPptxOoxml(outPptx);
+
+    // Slide 1 checks
+    const s1 = ooxml.slides['ppt/slides/slide1.xml'];
+    // C2: "-128 đến +127" is NEVER stripped to "128 đến +127"
+    expect(s1.allTexts).toContain('-128 đến +127 là dải biểu diễn bù 2 trên 8 bit');
+    expect(s1.allTexts).toContain('Sub-bullet hợp lệ với dấu gạch nối + khoảng trắng');
+    expect(s1.allTexts).toContain('Sub-bullet hợp lệ với en-dash + khoảng trắng');
+    expect(s1.bulletIndents).toEqual([0, 1, 1]);
+
+    // B1: 16-row table (17 rows incl. header) stays strictly < 7.5" with compact font (10–14pt)
+    expect(s1.tblCount).toBe(1);
+    expect(s1.tblRows).toBe(17);
+    expect(s1.tblBottomsIn.length).toBe(1);
+    expect(s1.tblBottomsIn[0]).toBeLessThan(7.5);
+    expect(Math.max(...s1.tblFontSizes)).toBeLessThanOrEqual(1400);
+    expect(Math.min(...s1.tblFontSizes)).toBeGreaterThanOrEqual(1000);
+
+    // B1: light primary (#93C5FD) gets dark header text ('1E293B'), never white ('FFFFFF')
+    expect(s1.tblHeaderTextColors).toContain('1E293B');
+    expect(s1.tblHeaderTextColors).not.toContain('FFFFFF');
+
+    // B1: object cells extract label/name/text/title (never "[object Object]")
+    expect(s1.tblTexts).toContain('Label 1');
+    expect(s1.tblTexts).toContain('Name 1');
+    expect(s1.tblTexts).toContain('Text Cell');
+    expect(s1.tblTexts).toContain('Title Cell');
+    expect(s1.tblTexts.some((t) => t.includes('[object Object]'))).toBe(false);
+
+    // H3: WCAG AA footer color #4A6572 on light bg
+    expect(s1.footerColors).toContain('4A6572');
+
+    // Slide 2: comparison without features[] still renders native <a:tbl> with inferred keys
+    const s2 = ooxml.slides['ppt/slides/slide2.xml'];
+    expect(s2.tblCount).toBe(1);
+    expect(s2.tblRows).toBe(3);
+    expect(s2.tblTexts).toContain('Tốc độ');
+    expect(s2.tblTexts).toContain('Chi phí');
+    expect(s2.tblTexts).toContain('Rất nhanh');
+
+    // Slide 3: dark-bg addBullets contrast guard forces white ('FFFFFF') instead of dark '#2C3E50'
+    const s3 = ooxml.slides['ppt/slides/slide3.xml'];
+    expect(s3.bgColor).toBe('0F172A');
+    expect(s3.bulletColors).toContain('FFFFFF');
+    expect(s3.bulletColors).not.toContain('2C3E50');
+    expect(s3.footerColors).toContain('CBD5E1');
+
+    // B1: Slide number box strictly inside 13.333" (<= 13.03") on ALL slides
+    for (const entry of ooxml.slideEntries) {
+      const info = ooxml.slides[entry];
+      expect(info.slideNumRightIn).not.toBeNull();
+      expect(info.slideNumRightIn!).toBeLessThanOrEqual(13.031);
+      expect(info.slideNumBottomIn!).toBeLessThan(7.5);
+    }
+  });
+
+  it('v6.0.1 H1 & M2 Pipeline/CLI: -t education overrides theme:"dark" and runBatch isolates visuals/<slug>/', async () => {
+    const workDir = await makeTempDir('j2s-h1-m2-');
+    const darkDeckPath = join(workDir, 'dark_deck.json');
+    const darkDeck: SlideData = {
+      deckName: 'Dark Override Deck',
+      totalSlides: 1,
+      theme: 'dark',
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'Dark Deck Overridden by -t education',
+          type: 'concept',
+          bulletsOnSlide: ['Must render on white background when -t education is passed'],
+          speakerNotes: 'Notes',
+          sources: ['Ref'],
+        },
+      ],
+    };
+    await writeFile(darkDeckPath, JSON.stringify(darkDeck), 'utf-8');
+
+    // 1. CLI `-t education` overrides `theme: "dark"`
+    const outOverridePptx = join(workDir, 'overridden.pptx');
+    await execFileAsync(process.execPath, [
+      CLI_PATH,
+      'convert',
+      darkDeckPath,
+      '-t',
+      'education',
+      '--skip-visuals',
+      '-o',
+      outOverridePptx,
+    ]);
+    const overrideOoxml = await inspectPptxOoxml(outOverridePptx);
+    expect(overrideOoxml.slides['ppt/slides/slide1.xml'].bgColor).toBe('FFFFFF');
+
+    // 2. CLI without `-t` preserves `theme: "dark"`
+    const outPreservedPptx = join(workDir, 'preserved.pptx');
+    await execFileAsync(process.execPath, [
+      CLI_PATH,
+      'convert',
+      darkDeckPath,
+      '--skip-visuals',
+      '-o',
+      outPreservedPptx,
+    ]);
+    const preservedOoxml = await inspectPptxOoxml(outPreservedPptx);
+    expect(preservedOoxml.slides['ppt/slides/slide1.xml'].bgColor).toBe('1F2937');
+
+    // 3. runBatch puts each deck's visuals in visuals/<slug>/ so diagram_slide1.svg is never clobbered
+    const batchIn = join(workDir, 'batch_in');
+    const batchOut = join(workDir, 'batch_out');
+    const { mkdir } = await import('fs/promises');
+    await mkdir(batchIn, { recursive: true });
+
+    const makeDeck = (label: string): SlideData => ({
+      deckName: label,
+      totalSlides: 1,
+      slides: [
+        {
+          slideNumber: 1,
+          title: label,
+          type: 'diagram',
+          visual: {
+            kind: 'diagram',
+            altText: label,
+            visualSpec: { diagram: { nodes: [{ id: 'A', label }], edges: [] } },
+          },
+          speakerNotes: 'Notes',
+          sources: ['Ref'],
+        },
+      ],
+    });
+    await writeFile(join(batchIn, 'alpha.json'), JSON.stringify(makeDeck('Alpha Node')), 'utf-8');
+    await writeFile(join(batchIn, 'beta.json'), JSON.stringify(makeDeck('Beta Node')), 'utf-8');
+
+    const batchPipe = new Pipeline({ strict: true });
+    const batchResults = await batchPipe.runBatch(batchIn, batchOut);
+    expect(batchResults).toHaveLength(2);
+    expect(batchResults.every((r) => r.success)).toBe(true);
+
+    const alphaSvgPath = join(batchOut, 'visuals', 'alpha', 'diagram_slide1.svg');
+    const betaSvgPath = join(batchOut, 'visuals', 'beta', 'diagram_slide1.svg');
+    await expect(access(alphaSvgPath)).resolves.toBeUndefined();
+    await expect(access(betaSvgPath)).resolves.toBeUndefined();
+    expect(await readFile(alphaSvgPath, 'utf-8')).toContain('Alpha Node');
+    expect(await readFile(betaSvgPath, 'utf-8')).toContain('Beta Node');
+  }, 30000);
+
+  it('v6.0.1 Full OOXML verification on evals/golden/he_thong_so_dem_45m_v6.stage4a.json', async () => {
+    const outDir = await makeTempDir('j2s-golden-v6-');
+    const outPptx = join(outDir, 'he_thong_so_dem_45m_v6.pptx');
+
+    const pipeline = new Pipeline({ strict: true });
+    const res = await pipeline.run(GOLDEN_V6, outPptx);
+    expect(res.success).toBe(true);
+    expect(res.slides).toBe(10);
+    // 10 slides total: 4 structured table/comparison slides (2, 6, 7, 9) rendered natively as <a:tbl>,
+    // 6 external visuals (1=list, 3=timeline, 4=diagram, 5=flowchart, 8=process, 10=list)
+    expect(res.visuals).toBe(6);
+
+    const ooxml = await inspectPptxOoxml(outPptx);
+    expect(ooxml.slideEntries).toHaveLength(10);
+    expect(ooxml.notesEntries).toHaveLength(10);
+
+    // Every slide's slideNumber box is strictly inside 13.333" x 7.5" canvas
+    for (const entry of ooxml.slideEntries) {
+      const info = ooxml.slides[entry];
+      expect(info.slideNumRightIn).not.toBeNull();
+      expect(info.slideNumRightIn!).toBeLessThanOrEqual(13.031);
+      expect(info.slideNumBottomIn!).toBeLessThan(7.5);
+      expect(info.footerColors).toContain('4A6572');
+      for (const sz of info.bulletSizes) {
+        expect(sz).toBeGreaterThanOrEqual(2000);
+      }
+      for (const bottom of info.tblBottomsIn) {
+        expect(bottom).toBeLessThan(7.5);
+      }
+    }
+
+    // Native editable tables on slides 2, 6, 7, 9 with zero duplicate <p:pic>
+    for (const tblSlide of [2, 6, 7, 9]) {
+      const info = ooxml.slides[`ppt/slides/slide${tblSlide}.xml`];
+      expect(info.tblCount).toBe(1);
+      expect(info.picCount).toBe(0);
+    }
+
+    // Visual embeds on slides 1, 3, 4, 5, 8, 10 with real altText
+    for (const picSlide of [1, 3, 4, 5, 8, 10]) {
+      const info = ooxml.slides[`ppt/slides/slide${picSlide}.xml`];
+      expect(info.picCount).toBeGreaterThanOrEqual(1);
+      expect(info.picDescrs.some((d) => d.length > 10)).toBe(true);
+    }
+
+    // Zero placeholder error strings across ALL embedded SVGs; real Vietnamese diagram/flowchart/timeline/process labels present
+    const allSvgContent = Object.values(ooxml.mediaSvgs).join('\n');
+    expect(allSvgContent).not.toContain('Mermaid CLI not available');
+    expect(allSvgContent).not.toContain('Puppeteer not available');
+    expect(allSvgContent).toContain('00–07 phút');
+    expect(allSvgContent).toContain('X &gt;= 0 ?');
+    expect(allSvgContent).toContain('Bit b7 (MSB)');
+    expect(allSvgContent).toContain('Cổng XOR');
+  }, 60000);
 });

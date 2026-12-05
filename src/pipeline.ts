@@ -17,6 +17,7 @@ import {
   type HtmlBuilderConfig,
   type HtmlBuildResult,
 } from './slides/index.js';
+import { hasNativePptxTable } from './slides/builder.js';
 
 export type OutputFormat = 'pptx' | 'html' | 'both';
 
@@ -25,6 +26,8 @@ const VALID_FORMATS = new Set<OutputFormat>(['pptx', 'html', 'both']);
 export interface PipelineConfig {
   skipVisuals?: boolean;
   theme?: string;
+  /** Explicitly mark whether `theme` was user/CLI overridden (e.g., `-t education` overrides `theme: "dark"`). */
+  themeExplicit?: boolean;
   palette?: Record<string, string>;
   cacheDir?: string;
   verbose?: boolean;
@@ -51,6 +54,19 @@ function replaceExtOrAppend(filePath: string, stripPattern: RegExp, newExt: stri
     return filePath.replace(stripPattern, newExt);
   }
   return `${filePath}${newExt}`;
+}
+
+function slugifyDeckFilename(filePath: string): string {
+  const stem = basename(filePath).replace(/\.json$/i, '');
+  const slug = stem
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '')
+    .toLowerCase();
+  return slug || 'deck';
 }
 
 function resolveOutputPaths(
@@ -106,7 +122,11 @@ export class Pipeline {
   /**
    * Run pipeline on single JSON file.
    */
-  async run(inputPath: string, outputPath?: string): Promise<PipelineResult> {
+  async run(
+    inputPath: string,
+    outputPath?: string,
+    runOptions?: { visualDir?: string }
+  ): Promise<PipelineResult> {
     this.logger(`Processing: ${inputPath}`);
 
     try {
@@ -134,7 +154,7 @@ export class Pipeline {
       let visualMap = new Map<number, GeneratorResult>();
       if (!this.config.skipVisuals) {
         this.logger('Phase 2: Visual Generation');
-        const visualDir = join(baseDir, 'visuals');
+        const visualDir = runOptions?.visualDir || join(baseDir, 'visuals');
         visualMap = await this.generateVisuals(data, visualDir, format);
         this.logger(`Generated ${visualMap.size} visuals`);
       } else {
@@ -187,6 +207,7 @@ export class Pipeline {
 
   /**
    * Run pipeline on all JSON files in directory.
+   * Isolates each deck's visuals under `visuals/<slug>/` so decks never clobber one another.
    */
   async runBatch(inputDir: string, outputDir?: string): Promise<PipelineResult[]> {
     const { glob } = await import('glob');
@@ -200,13 +221,20 @@ export class Pipeline {
     const format: OutputFormat = this.config.format || 'pptx';
     const batchExt = format === 'html' ? '.html' : '.pptx';
     const results: PipelineResult[] = [];
+    const usedSlugs = new Map<string, number>();
 
     for (let i = 0; i < jsonFiles.length; i++) {
       const jsonFile = jsonFiles[i];
       this.logger(`[${i + 1}/${jsonFiles.length}] ${basename(jsonFile)}`);
 
+      const baseSlug = slugifyDeckFilename(jsonFile);
+      const count = usedSlugs.get(baseSlug) ?? 0;
+      usedSlugs.set(baseSlug, count + 1);
+      const uniqueSlug = count === 0 ? baseSlug : `${baseSlug}-${count + 1}`;
+
       const outputPath = join(finalOutputDir, basename(jsonFile).replace(/\.json$/i, batchExt));
-      const result = await this.run(jsonFile, outputPath);
+      const visualDir = join(finalOutputDir, 'visuals', uniqueSlug);
+      const result = await this.run(jsonFile, outputPath, { visualDir });
       results.push(result);
     }
 
@@ -262,22 +290,24 @@ export class Pipeline {
 
   /**
    * Generate visuals for slides.
-   * In HTML-only mode, skips Puppeteer generation for structured `table`/`comparison`/`list`
-   * visuals (which HtmlBuilder renders natively as semantic HTML), while still generating
-   * SVGs for `diagram`/`flowchart`/`process`/`timeline`/`tree`/`circuit`/`image`.
+   * Skips HTMLGenerator / Puppeteer for structured `table` and `comparison` slides in ALL modes
+   * (SlideBuilder renders native `<a:tbl>`, HtmlBuilder renders native `<table>`), and also skips
+   * structured `list` visuals in HTML-only mode.
    */
   private async generateVisuals(
     data: SlideData,
     outputDir: string,
     format: OutputFormat = 'pptx'
   ): Promise<Map<number, GeneratorResult>> {
-    const targetData: SlideData =
-      format === 'html'
-        ? {
-            ...data,
-            slides: (data.slides || []).filter((slide) => !hasNativeHtmlVisual(slide)),
-          }
-        : data;
+    const targetData: SlideData = {
+      ...data,
+      slides: (data.slides || []).filter((slide) => {
+        if (format === 'html') {
+          return !hasNativeHtmlVisual(slide);
+        }
+        return !hasNativePptxTable(slide);
+      }),
+    };
 
     const slidesNeedingVisuals = (targetData.slides || []).filter(
       (slide) => slide.visual && slide.visual.kind && slide.visual.kind !== 'text'
@@ -305,6 +335,13 @@ export class Pipeline {
     return visualMap;
   }
 
+  private resolveThemeExplicit(): boolean {
+    if (this.config.themeExplicit !== undefined) {
+      return this.config.themeExplicit;
+    }
+    return typeof this.config.theme === 'string' && this.config.theme.trim().length > 0;
+  }
+
   /**
    * Render slides to PowerPoint.
    */
@@ -315,6 +352,7 @@ export class Pipeline {
   ): Promise<BuildResult> {
     const builderConfig: BuilderConfig = {
       theme: this.config.theme || 'education',
+      themeExplicit: this.resolveThemeExplicit(),
       palette: this.config.palette,
     };
 
@@ -332,8 +370,9 @@ export class Pipeline {
     visualMap: Map<number, GeneratorResult>,
     outputPath: string
   ): Promise<HtmlBuildResult> {
-    const htmlConfig: HtmlBuilderConfig = {
+    const htmlConfig: HtmlBuilderConfig & { themeExplicit?: boolean } = {
       theme: this.config.theme,
+      themeExplicit: this.resolveThemeExplicit(),
       palette: this.config.palette,
     };
 

@@ -9,7 +9,7 @@
  *   - .claude-plugin/plugin.json (Claude Code)
  *
  * Target version is read dynamically from `plugin.json` and cross-checked against
- * `.claude-plugin/plugin.json` and `SKILL.md` `metadata.version` (if present).
+ * `.claude-plugin/plugin.json`, `package.json` (if present), and `SKILL.md` `metadata.version` (if present).
  *
  * Usage:
  *   node scripts/pack-skill.mjs [--check-only] [--out <zipPath>]
@@ -146,7 +146,7 @@ export function getDefaultChatGptPluginRelZip(version) {
 }
 
 const DEFAULT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '6.0.0';
+export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '6.0.1';
 export const DEFAULT_OUT_REL_ZIP = getDefaultOutRelZip(EXPECTED_PLUGIN_VERSION);
 export const DEFAULT_CHATGPT_PLUGIN_REL_ZIP = getDefaultChatGptPluginRelZip(EXPECTED_PLUGIN_VERSION);
 
@@ -822,11 +822,17 @@ export function validateManifests(repoRoot) {
     '.claude-plugin/plugin.json',
     errors
   );
+  const packageJsonPath = join(rootResolved, 'package.json');
+  const packageJson = existsSync(packageJsonPath)
+    ? readJsonManifest(packageJsonPath, 'package.json', errors)
+    : null;
 
   /** @type {string | null} */
   let targetVersion = null;
   /** @type {string | null} */
   let claudeVersion = null;
+  /** @type {string | null} */
+  let packageVersion = null;
 
   // Validate plugin.json (Portable Agent Plugins 1.0)
   if (rootPlugin) {
@@ -1044,6 +1050,17 @@ export function validateManifests(repoRoot) {
     }
   }
 
+  // Validate package.json version (when present)
+  if (packageJson) {
+    if (typeof packageJson.version === 'string' && SEMVER_REGEX.test(packageJson.version)) {
+      packageVersion = packageJson.version;
+    } else {
+      errors.push(
+        `package.json: "version" must be a valid SemVer string (e.g. "6.0.1"), got "${String(packageJson.version ?? '')}"`
+      );
+    }
+  }
+
   // Cross-manifest consistency check
   if (rootPlugin && claudePlugin) {
     if (rootPlugin.name !== claudePlugin.name) {
@@ -1057,6 +1074,11 @@ export function validateManifests(repoRoot) {
       );
     }
   }
+  if (targetVersion && packageVersion && targetVersion !== packageVersion) {
+    errors.push(
+      `Manifest version mismatch: plugin.json ("${targetVersion}") vs package.json ("${packageVersion}")`
+    );
+  }
 
   return {
     valid: errors.length === 0,
@@ -1067,6 +1089,7 @@ export function validateManifests(repoRoot) {
       plugin: rootPlugin,
       marketplace,
       claudePlugin,
+      packageJson,
     },
   };
 }
@@ -1080,17 +1103,37 @@ import json, os, sys, zipfile
 
 skill_dir = os.path.abspath(sys.argv[1])
 out_zip = os.path.abspath(sys.argv[2])
+skill_dir_real = os.path.realpath(skill_dir)
+
+def is_strictly_inside(parent_real, child_real):
+    try:
+        return os.path.commonpath([parent_real, child_real]) == parent_real and child_real != parent_real
+    except ValueError:
+        return False
+
+if os.path.islink(skill_dir) or not os.path.isdir(skill_dir):
+    raise ValueError(f"skill_dir must be a regular non-symlink directory: {skill_dir!r}")
 
 entries = []
-for dirpath, dirnames, filenames in os.walk(skill_dir):
+for dirpath, dirnames, filenames in os.walk(skill_dir, followlinks=False):
+    for dname in dirnames:
+        abs_dir = os.path.join(dirpath, dname)
+        if os.path.islink(abs_dir):
+            raise ValueError(f"Symlink directory not allowed in skill_dir: {abs_dir!r}")
+        if not is_strictly_inside(skill_dir_real, os.path.realpath(abs_dir)):
+            raise ValueError(f"Skill directory realpath escapes skill_dir: {abs_dir!r}")
     # Gemini Safety Valve: exclude scripts/ (*.py) from Gemini App Skills ZIP
     # (ChatGPT Plugin ZIP includes skills/<name>/scripts/build_pptx_mini.py)
     dirnames[:] = sorted(d for d in dirnames if not (dirpath == skill_dir and d == 'scripts'))
     filenames.sort()
     for fname in filenames:
+        abs_path = os.path.join(dirpath, fname)
+        if os.path.islink(abs_path):
+            raise ValueError(f"Symlink file not allowed in skill_dir: {abs_path!r}")
+        if not is_strictly_inside(skill_dir_real, os.path.realpath(abs_path)):
+            raise ValueError(f"Skill file realpath escapes skill_dir: {abs_path!r}")
         if fname.lower().endswith('.py'):
             continue
-        abs_path = os.path.join(dirpath, fname)
         rel_path = os.path.relpath(abs_path, skill_dir).replace(os.sep, '/')
         if rel_path == 'scripts' or rel_path.startswith('scripts/'):
             continue
@@ -1130,8 +1173,16 @@ export function packSkillZip(skillDir, outZipPath) {
   const resolvedSkillDir = resolve(skillDir);
   const resolvedOutZip = resolve(outZipPath);
 
-  if (!existsSync(resolvedSkillDir) || !statSync(resolvedSkillDir).isDirectory()) {
+  let skillDirStat;
+  try {
+    skillDirStat = lstatSync(resolvedSkillDir);
+  } catch {
     throw new Error(`Skill directory does not exist: ${resolvedSkillDir}`);
+  }
+  if (skillDirStat.isSymbolicLink() || !skillDirStat.isDirectory()) {
+    throw new Error(
+      `Refusing to pack skill ZIP: skill directory must be a regular non-symlink directory (${resolvedSkillDir})`
+    );
   }
 
   if (!existsSync(join(resolvedSkillDir, 'SKILL.md'))) {
@@ -1492,9 +1543,20 @@ export function runPack(repoRoot, options = {}) {
       ? skillMetadata.version.trim()
       : null;
 
+  const packageVersion =
+    typeof manifests.manifests.packageJson?.version === 'string' &&
+    manifests.manifests.packageJson.version.trim() !== ''
+      ? manifests.manifests.packageJson.version.trim()
+      : null;
+
   if (manifests.version && skillMetaVersion && skillMetaVersion !== manifests.version) {
     parityErrors.push(
       `Version mismatch: plugin.json ("${manifests.version}") vs SKILL.md metadata.version ("${skillMetaVersion}")`
+    );
+  }
+  if (packageVersion && skillMetaVersion && skillMetaVersion !== packageVersion) {
+    parityErrors.push(
+      `Version mismatch: package.json ("${packageVersion}") vs SKILL.md metadata.version ("${skillMetaVersion}")`
     );
   }
 
@@ -1604,7 +1666,7 @@ export function formatSummary(result, repoRoot) {
     `Schema     : ${result.schemaSynced ? 'synced' : 'verified'} (sha256:${result.skill.stats.schemaSha256 ? result.skill.stats.schemaSha256.slice(0, 12) : 'missing'})`
   );
   lines.push(
-    `Manifests  : ${result.manifests.valid ? 'OK' : 'INVALID'} (plugin.json, .agents/plugins/marketplace.json, .claude-plugin/plugin.json)`
+    `Manifests  : ${result.manifests.valid ? 'OK' : 'INVALID'} (plugin.json, .agents/plugins/marketplace.json, .claude-plugin/plugin.json${result.manifests.manifests.packageJson ? ', package.json' : ''})`
   );
 
   if (result.zip) {

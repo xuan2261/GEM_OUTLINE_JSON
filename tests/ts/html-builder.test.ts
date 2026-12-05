@@ -22,6 +22,7 @@ import type { GeneratorResult } from '../../src/visual/base-generator.js';
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = resolve(__dirname, '..', '..');
 const GOLDEN_PATH = join(REPO_ROOT, 'evals', 'golden', 'ky_thuat_xung_mini.stage4a.json');
+const GOLDEN_V6_PATH = join(REPO_ROOT, 'evals', 'golden', 'he_thong_so_dem_45m_v6.stage4a.json');
 const CLI_PATH = join(REPO_ROOT, 'dist', 'cli.js');
 
 const tempDirs: string[] = [];
@@ -488,12 +489,11 @@ describe('ppt-master read-only handoff exporter & CLI integration', () => {
   });
 
   it('supports CLI convert --format html|both and export --target ppt-master via dist/cli.js', async () => {
-    // Check if dist/cli.js is built; run CLI smoke checks when present
-    try {
-      await access(CLI_PATH);
-    } catch {
-      return;
-    }
+    // Fail explicitly if dist/cli.js is missing instead of silently passing (no false-green skip)
+    await expect(
+      access(CLI_PATH),
+      'dist/cli.js must exist before running CLI integration tests (run `npm run build`)'
+    ).resolves.toBeUndefined();
 
     const workDir = await makeTempDir('j2s-cli-html-');
 
@@ -562,5 +562,526 @@ describe('ppt-master read-only handoff exporter & CLI integration', () => {
     expect(expRes.stdout).toContain('Exported 6 slides (ppt-master)');
     const exportedMd = await readFile(exportOut, 'utf-8');
     expect(exportedMd).toContain('PPT-Master Handoff Specification');
+  });
+});
+
+describe('v6.0.1 regressions: SVG sanitization, fallback guard, security, contrast, MCQ, layout, and exporter', () => {
+  it('C3 & F4: sanitizeSvg preserves online=1/only=2 in text & foreignObject, self-closes br/hr, and blocks PI/style/entity/ns/nested-svg vectors', () => {
+    const mermaidLikeSvg = `<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="https://evil.example/xsl.xsl"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 600 300" onload="alert(1)">
+  <style>#m .label { fill: #2E5266; marker-end: url(#arrow); }</style>
+  <style>@import url("https://evil.example/evil.css");</style>
+  <style>.x { background: url(https://evil.example/track.png); }</style>
+  <style>.y { background: url(javascript:alert(9)); }</style>
+  <svg:script>alert('ns-script')</svg:script>
+  <g>
+    <text x="10" y="20">Status: online=1 and only=2</text>
+    <foreignObject width="220" height="80">
+      <div xmlns="http://www.w3.org/1999/xhtml">
+        <span class="nodeLabel">online=1<br>only=2<hr class="sep">done</span>
+      </div>
+    </foreignObject>
+    <a xlink:href="&#x6a;avascript:alert(1)" ns:href="&#106;&#97;vascript&#58;alert(2)" href="data&#58;text/html,&lt;script&gt;x()&lt;/script&gt;">
+      <text x="10" y="60">Keep Link Label</text>
+    </a>
+    <image href="data:image/svg+xml;base64,PHN2Zy8+" width="50" height="50"/>
+    <use xlink:href="data:image/svg+xml,&lt;svg/&gt;"/>
+    <use xlink:href="#arrow"/>
+  </g>
+</svg>`;
+
+    const cleaned = sanitizeSvg(mermaidLikeSvg);
+
+    // Preserves XML declaration, safe Mermaid <style>, safe <use #arrow>, and literal text online=1 / only=2
+    expect(cleaned).toContain('<?xml version="1.0" encoding="UTF-8"?>');
+    expect(cleaned).toContain('#m .label { fill: #2E5266; marker-end: url(#arrow); }');
+    expect(cleaned).toContain('Status: online=1 and only=2');
+    expect(cleaned).toContain('<foreignObject width="220" height="80">');
+    expect(cleaned).toContain('online=1<br/>only=2<hr class="sep"/>done');
+    expect(cleaned).toContain('Keep Link Label');
+    expect(cleaned).toContain('xlink:href="#arrow"');
+
+    // Strips dangerous vectors
+    expect(cleaned).not.toContain('xml-stylesheet');
+    expect(cleaned).not.toContain('@import');
+    expect(cleaned).not.toContain('evil.example');
+    expect(cleaned).not.toMatch(/<[^>]*script/i);
+    expect(cleaned).not.toMatch(/\bonload\s*=/i);
+    expect(cleaned).not.toContain('&#x6a;avascript');
+    expect(cleaned).not.toContain('&#106;&#97;vascript');
+    expect(cleaned).not.toContain('data&#58;text/html');
+    expect(cleaned).not.toContain('data:image/svg+xml');
+  });
+
+  it('C1: renderVisualColumn ignores isFallback visualResult and error/placeholder SVGs, rendering structured fallback card', async () => {
+    const dir = await makeTempDir('j2s-c1-fallback-');
+    const mermaidErrSvg = join(dir, 'diagram_slide1.svg');
+    const placeholderSvg = join(dir, 'process_slide2.svg');
+    const validButFlaggedSvg = join(dir, 'timeline_slide3.svg');
+
+    await writeFile(
+      mermaidErrSvg,
+      '<svg xmlns="http://www.w3.org/2000/svg"><text>Mermaid CLI not available</text></svg>',
+      'utf-8'
+    );
+    await writeFile(
+      placeholderSvg,
+      '<svg xmlns="http://www.w3.org/2000/svg"><text>Visual placeholder</text></svg>',
+      'utf-8'
+    );
+    await writeFile(
+      validButFlaggedSvg,
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>',
+      'utf-8'
+    );
+
+    const deck: SlideData = {
+      deckName: 'Fallback Guard Deck',
+      totalSlides: 3,
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'Slide 1',
+          type: 'diagram',
+          bulletsOnSlide: ['Diagram overview'],
+          visual: {
+            kind: 'diagram',
+            description: 'Sơ đồ khối hệ thống',
+            caption: 'Hình 1: Khối hệ thống',
+            mustIncludeLabels: ['Input', 'Output'],
+            visualSpec: {
+              diagram: {
+                nodes: [
+                  { id: 'A', label: 'Khối vào' },
+                  { id: 'B', label: 'Khối ra' },
+                ],
+              },
+            },
+          },
+          speakerNotes: 'Notes',
+          sources: ['Src'],
+        },
+        {
+          slideNumber: 2,
+          title: 'Slide 2',
+          type: 'workflow',
+          bulletsOnSlide: ['Workflow'],
+          visual: {
+            kind: 'process',
+            description: 'Quy trình 2 bước',
+            visualSpec: {
+              process: { steps: ['Bước 1: Nhập', 'Bước 2: Xử lý'] },
+            },
+          },
+          speakerNotes: 'Notes',
+          sources: ['Src'],
+        },
+        {
+          slideNumber: 3,
+          title: 'Slide 3',
+          type: 'purpose',
+          bulletsOnSlide: ['Timeline'],
+          visual: {
+            kind: 'timeline',
+            description: 'Lộ trình 45 phút',
+            visualSpec: {
+              timeline: {
+                title: 'Phân bổ thời gian',
+                events: [{ period: '00–10 phút', items: ['Khởi động'] }],
+              },
+            },
+          },
+          speakerNotes: 'Notes',
+          sources: ['Src'],
+        },
+      ],
+    };
+
+    const flaggedResult: GeneratorResult & { isFallback?: boolean } = {
+      path: validButFlaggedSvg,
+      format: 'svg',
+      width: 800,
+      height: 600,
+      isFallback: true,
+    };
+
+    const visualMap = new Map<number, GeneratorResult>([
+      [1, { path: mermaidErrSvg, format: 'svg', width: 800, height: 600 }],
+      [2, { path: placeholderSvg, format: 'svg', width: 800, height: 600 }],
+      [3, flaggedResult],
+    ]);
+
+    const html = await new HtmlBuilder().build(deck, visualMap);
+
+    // None of the error/fallback SVGs should be embedded as <img>
+    expect(html).not.toContain('data:image/svg+xml;base64,');
+    // Structured fallback cards with human-readable node labels, steps, and timeline events rendered instead
+    expect(html).toContain('class="visual-fallback-card"');
+    expect(html).toContain('<li>Khối vào</li>');
+    expect(html).toContain('<li>Khối ra</li>');
+    expect(html).toContain('<li>Bước 1: Nhập</li>');
+    expect(html).toContain('<strong>00–10 phút:</strong> Khởi động');
+    expect(html).toContain('Hình 1: Khối hệ thống');
+  });
+
+  it('F3, H1, H6 & prototype guard: blocks palette CSS breakout, handles theme=toString, and honors themeExplicit precedence', async () => {
+    const baseSlide: SlideData['slides'][number] = {
+      slideNumber: 1,
+      title: 'Theme Test',
+      type: 'concept',
+      bulletsOnSlide: ['Point 1'],
+      speakerNotes: 'Notes',
+      sources: ['Src'],
+    };
+
+    // F3: Malicious programmatic config.palette cannot break out of <style> or style=""
+    const breakoutHtml = await new HtmlBuilder({
+      palette: {
+        primary: 'red;}</style><script>alert(1)</script>',
+        background: 'FFFFFF" onmouseover="alert(1)',
+        text: 'not-a-hex',
+      },
+    }).build({ deckName: 'F3', totalSlides: 1, slides: [baseSlide] });
+
+    expect(breakoutHtml).not.toContain('alert(1)');
+    expect(breakoutHtml).not.toMatch(/\sonmouseover\s*=/i);
+    expect((breakoutHtml.match(/<script\b/gi) || []).length).toBe(1);
+    expect(breakoutHtml).toContain('--primary:#2E5266');
+    expect(breakoutHtml).toContain('--bg:#FFFFFF');
+
+    // Prototype keys on theme fall back safely to education
+    const protoHtml = await new HtmlBuilder({ theme: 'toString' }).build({
+      deckName: 'Proto',
+      totalSlides: 1,
+      theme: 'constructor',
+      slides: [baseSlide],
+    });
+    expect(protoHtml).toContain('--bg:#FFFFFF');
+    expect(protoHtml).toContain('--primary:#2E5266');
+
+    // H1: themeExplicit: true overrides deck theme: "dark" and deck colorPalette
+    const darkDeck: SlideData = {
+      deckName: 'Dark Deck',
+      totalSlides: 1,
+      theme: 'dark',
+      colorPalette: { primary: '#112233', background: '#111827' },
+      slides: [baseSlide],
+    };
+    const overriddenHtml = await new HtmlBuilder({
+      theme: 'education',
+      themeExplicit: true,
+    }).build(darkDeck);
+    expect(overriddenHtml).toContain('--bg:#FFFFFF');
+    expect(overriddenHtml).toContain('--primary:#2E5266');
+
+    // H1/H6: when themeExplicit is false/omitted for default 'education', respect defaultStyle.colorPalette > colorPalette > theme
+    const unifiedDeck: SlideData = {
+      deckName: 'Unified H6 Deck',
+      totalSlides: 1,
+      theme: 'dark',
+      colorPalette: { primary: '#112233', background: '#111827' },
+      defaultStyle: { colorPalette: { primary: '#445566' } },
+      slides: [baseSlide],
+    };
+    const unifiedHtml = await new HtmlBuilder({
+      theme: 'education',
+      themeExplicit: false,
+    }).build(unifiedDeck);
+    expect(unifiedHtml).toContain('--primary:#445566');
+    expect(unifiedHtml).toContain('--bg:#111827');
+  });
+
+  it('H3: applies WCAG AA contrast tokens in both light (education #4A6572) and dark (#93C5FD/#C7D2FE/#CBD5E1) modes', async () => {
+    const deck: SlideData = {
+      deckName: 'Contrast Deck',
+      totalSlides: 1,
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'Contrast Check',
+          type: 'concept',
+          session: 'Buổi 1',
+          section: 'S1',
+          bulletsOnSlide: ['Item 1'],
+          speakerNotes: 'Notes',
+          sources: ['Book p.1'],
+        },
+      ],
+    };
+
+    const lightHtml = await new HtmlBuilder({ theme: 'education', themeExplicit: true }).build(deck);
+    expect(lightHtml).toContain('--meta-fg:#4A6572');
+    expect(lightHtml).toContain('--muted:#4A6572');
+    expect(lightHtml).toContain('.breadcrumb {\n  display: flex;');
+    expect(lightHtml).toMatch(/\.breadcrumb\s*\{[^}]*color:\s*var\(--meta-fg\)/);
+    expect(lightHtml).toMatch(/\.visual-caption\s*\{[^}]*color:\s*var\(--muted\)/);
+    expect(lightHtml).toMatch(/\.slide-footer\s*\{[^}]*color:\s*var\(--muted\)/);
+
+    const darkHtml = await new HtmlBuilder({ theme: 'dark', themeExplicit: true }).build(deck);
+    expect(darkHtml).toContain('--heading-fg:#93C5FD');
+    expect(darkHtml).toContain('--meta-fg:#C7D2FE');
+    expect(darkHtml).toContain('--muted:#CBD5E1');
+    expect(darkHtml).toMatch(/\.badge-slide-type\s*\{[^}]*color:\s*var\(--meta-fg\)/);
+    expect(darkHtml).toMatch(/\.visual-title\s*\{[^}]*color:\s*var\(--heading-fg\)/);
+  });
+
+  it('H4: restricts MCQ parsing, separates answer vs question-only reveal labels, and extracts Vietnamese/English answer letters accurately', async () => {
+    const deck: SlideData = {
+      deckName: 'MCQ Precision Deck',
+      totalSlides: 5,
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'Normal Concept With A/B Labels',
+          type: 'concept',
+          bulletsOnSlide: ['A. Khái niệm thứ nhất', 'B. Khái niệm thứ hai'],
+          speakerNotes: 'Notes',
+          sources: ['Src'],
+        },
+        {
+          slideNumber: 2,
+          title: 'Vietnamese Answer Pattern',
+          type: 'quiz',
+          bulletsOnSlide: ['Chọn đáp án:', 'A. Sai', 'B. Sai', 'C. Đúng', 'D. Sai'],
+          miniCheck: {
+            question: 'Câu hỏi kiểm tra không lặp vào ô đáp án',
+            answer: 'Đáp án đúng là C',
+          },
+          speakerNotes: 'Notes',
+          sources: ['Src'],
+        },
+        {
+          slideNumber: 3,
+          title: 'English Answer Pattern Avoiding Leading Article A',
+          type: 'check_previous_mcq',
+          bulletsOnSlide: ['A. Base 10', 'B. Base 2', 'C. Base 8', 'D. Base 16'],
+          miniCheck: {
+            answer: 'A binary system uses base 2 (correct is B)',
+          },
+          speakerNotes: 'Notes',
+          sources: ['Src'],
+        },
+        {
+          slideNumber: 4,
+          title: 'Question Only MiniCheck Never Falsely Labeled Answer',
+          type: 'quiz',
+          bulletsOnSlide: ['A. Option 1', 'B. Option 2'],
+          miniCheck: {
+            question: 'Suy nghĩ thêm về ứng dụng thực tế',
+          },
+          speakerNotes: 'Notes',
+          sources: ['Src'],
+        },
+        {
+          slideNumber: 5,
+          title: 'Concept With Explicit MiniCheck Still Enables MCQ',
+          type: 'concept',
+          bulletsOnSlide: ['A. Đúng', 'B. Sai'],
+          miniCheck: { answer: 'A. Đúng' },
+          speakerNotes: 'Notes',
+          sources: ['Src'],
+        },
+      ],
+    };
+
+    const html = await new HtmlBuilder().build(deck);
+
+    // Split sections by slide for targeted assertions
+    const sections = html.split('<section ').slice(1);
+    expect(sections.length).toBe(5);
+
+    // Slide 1: concept without miniCheck stays normal bullet list (NOT mcq-block)
+    expect(sections[0]).toContain('<ul class="bullet-list">');
+    expect(sections[0]).not.toContain('class="mcq-block"');
+
+    // Slide 2: "Đáp án đúng là C" -> data-correct="C", ONLY rawAnswer in reveal box (no "— rawQuestion")
+    expect(sections[1]).toContain('class="mcq-block" data-correct="C"');
+    expect(sections[1]).toContain('<strong>Đáp án:</strong> Đáp án đúng là C');
+    expect(sections[1]).not.toContain('Đáp án đúng là C — Câu hỏi kiểm tra không lặp vào ô đáp án');
+
+    // Slide 3: "A binary system uses base 2 (correct is B)" -> data-correct="B" (NOT "A")
+    expect(sections[2]).toContain('class="mcq-block" data-correct="B"');
+
+    // Slide 4: question-only miniCheck uses "Gợi ý kiểm tra:", NOT "Đáp án:"
+    expect(sections[3]).toContain('<strong>Gợi ý kiểm tra:</strong> Suy nghĩ thêm về ứng dụng thực tế');
+    expect(sections[3]).not.toContain('<strong>Đáp án:</strong>');
+
+    // Slide 5: explicit miniCheck on concept slide enables MCQ
+    expect(sections[4]).toContain('class="mcq-block" data-correct="A"');
+  });
+
+  it('M4 & F8: print CSS prevents overflow clipping, hero+visual without body uses 2-col layout-split, and generated HTML has zero innerHTML sinks', async () => {
+    const deck: SlideData = {
+      deckName: 'Hero Layout & Safe DOM Cloning',
+      totalSlides: 1,
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'COVER TITLE ONLY',
+          type: 'title',
+          visual: {
+            kind: 'image',
+            description: 'Cover art',
+            altText: 'Cover illustration',
+          },
+          speakerNotes: 'Welcome speaker notes',
+          sources: [],
+        },
+      ],
+    };
+
+    const html = await new HtmlBuilder().build(deck);
+
+    // F8: Zero innerHTML anywhere in generated HTML (including inline script)
+    expect(html).not.toContain('innerHTML');
+    expect(html).toContain('replaceChildren');
+    expect(html).toContain('cloneNode(true)');
+
+    // M4: Print CSS uses overflow: visible (no clipping on .slide)
+    const printCss = html.slice(html.indexOf('@media print'));
+    expect(printCss).toContain('overflow: visible');
+    expect(printCss).not.toContain('overflow: hidden');
+
+    // M4: Hero slide with visual and no body uses 2-column layout-split, NOT layout-visual-only
+    expect(html).toContain('class="slide-main layout-split"');
+    expect(html).not.toContain('class="slide-main layout-visual-only"');
+  });
+
+  it('F6, L2 & Gate #8: ppt-master-exporter uses dynamic backtick fences, tightened math regex, Gate #8 typography, per-slide palette overrides, and safe theme lookup', () => {
+    const deck = normalizeDeck({
+      deckName: 'Exporter Security & Parity Test',
+      totalSlides: 3,
+      theme: 'toString',
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'Agenda With Prose Arrows & JSON Flags',
+          type: 'agenda',
+          bulletsOnSlide: ['Tự luận → Trắc nghiệm', 'Trạng thái hợp lệ (C=1, V=0)'],
+          visual: {
+            kind: 'diagram',
+            description: 'Flow A → B',
+            visualSpec: {
+              diagram: {
+                'C=1': 'Hợp lệ',
+                'V=0': 'Không tràn',
+                note: 'Embedded ``` triple backticks inside JSON',
+              },
+            },
+            mermaidExport: {
+              type: 'flowchart',
+              code: 'flowchart LR\n  A["Contains ```backticks```"] --> B["Safe"]',
+            },
+          },
+          speakerNotes: 'No math on this slide.',
+          sources: ['Src 1'],
+        },
+        {
+          slideNumber: 2,
+          title: 'Genuine Math Slide',
+          type: 'concept',
+          bulletsOnSlide: ['Dải 8 bit: −2^(n−1) đến 2^(n−1) − 1', 'Kiểm tra tràn: V = C_(n−1) XOR C_n'],
+          style: {
+            colorPalette: {
+              primary: '#B91C1C',
+              background: '#0F172A',
+            },
+          },
+          speakerNotes: 'Has genuine math and per-slide palette override.',
+          sources: ['Src 2'],
+        },
+        {
+          slideNumber: 3,
+          title: 'LaTeX Math Slide',
+          type: 'concept',
+          bulletsOnSlide: ['Công thức $\\frac{1}{2}$ và tổng $\\sum x_i$'],
+          speakerNotes: 'LaTeX math.',
+          sources: ['Src 3'],
+        },
+      ],
+    });
+
+    const md = formatPptMasterHandoff(deck);
+
+    // Prototype key theme safely falls back to education
+    expect(md).toContain('- **Theme:** `education`');
+    expect(md).toContain('| Primary | `#2E5266` |');
+
+    // Skill Gate #8 typography alignment
+    expect(md).toContain('Bullets `>= 22–24pt`');
+    expect(md).toContain('Captions `>= 18–20pt`');
+
+    // F6: Dynamic 4-backtick fences protect both visualSpec JSON and mermaidExport code blocks
+    expect(md).toContain('````json\n');
+    expect(md).toContain('````mermaid\n');
+
+    // Split by slide sections to verify L2 math hint accuracy & per-slide palette override
+    const slide1Section = md.slice(md.indexOf('## Slide 1:'), md.indexOf('## Slide 2:'));
+    const slide2Section = md.slice(md.indexOf('## Slide 2:'), md.indexOf('## Slide 3:'));
+    const slide3Section = md.slice(md.indexOf('## Slide 3:'));
+
+    expect(slide1Section).not.toContain('OMML Native-Math Hint');
+    expect(slide2Section).toContain('OMML Native-Math Hint');
+    expect(slide2Section).toContain(
+      '- **Color Palette Override:** primary=`#B91C1C`, background=`#0F172A`'
+    );
+    expect(slide3Section).toContain('OMML Native-Math Hint');
+  });
+
+  it('E2E: builds offline HTML and ppt-master handoff cleanly on evals/golden/he_thong_so_dem_45m_v6.stage4a.json', async () => {
+    const outDir = await makeTempDir('j2s-v6-golden-');
+    const htmlOut = join(outDir, 'he_thong_so_dem.html');
+
+    const pipeline = new Pipeline({ format: 'html', strict: true });
+    const res = await pipeline.run(GOLDEN_V6_PATH, htmlOut);
+
+    expect(res.success).toBe(true);
+    expect(res.slides).toBe(10);
+
+    const html = await readFile(htmlOut, 'utf-8');
+    expect(html).not.toContain('innerHTML');
+    expect(html).not.toMatch(/https?:\/\//i);
+    expect(Buffer.byteLength(html, 'utf-8')).toBeLessThan(500 * 1024);
+
+    // Exact CSP SHA-256 hash matches controller script
+    const cspHash = html.match(/script-src\s+'sha256-([^']+)'/)?.[1];
+    const inlineJs = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    expect(cspHash).toBeDefined();
+    expect(inlineJs).toBeDefined();
+    expect(createHash('sha256').update(inlineJs!, 'utf8').digest('base64')).toBe(cspHash);
+
+    // Slide 2 (check_previous_mcq) & Slide 9 (quiz) interactive MCQs with clean reveal (no duplicated question)
+    expect(html).toContain('class="mcq-block" data-correct="B"');
+    expect(html).toContain('class="mcq-block" data-correct="C"');
+    expect(html).toContain('<strong>Đáp án:</strong> B. B6_16');
+    expect(html).toContain('<strong>Đáp án:</strong> C. 11010011_2');
+    expect(html).not.toContain('B. B6_16 (1011_2 = 11_10 = B_16 và 0110_2 = 6_10 = 6_16). — Chuỗi nhị phân');
+
+    // Slide 10 TỰ HỌC badge & WCAG AA light contrast
+    expect(html).toContain('TỰ HỌC');
+    expect(html).toContain('--meta-fg:#4A6572');
+
+    // C1: Never embeds "Mermaid CLI not available" placeholder SVG; renders structured fallback cards if mmdc absent
+    const embeddedSvgs = [...html.matchAll(/src="data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)"/g)];
+    for (const match of embeddedSvgs) {
+      const decoded = Buffer.from(match[1], 'base64').toString('utf-8');
+      expect(decoded).not.toMatch(/not available|Visual placeholder/i);
+    }
+
+    // Exporter E2E on he_thong_so_dem_45m_v6.stage4a.json
+    const rawV6 = JSON.parse(await readFile(GOLDEN_V6_PATH, 'utf-8')) as SlideData;
+    const md = formatPptMasterHandoff(normalizeDeck(rawV6));
+    expect(md).toContain('45.0 minutes');
+    expect(md).toContain('Bullets `>= 22–24pt`');
+    expect(md).toContain('Captions `>= 18–20pt`');
+    // Slide 3 (purpose with prose arrow "Tự luận → Trắc nghiệm") must NOT falsely get OMML math hint
+    const slide3Md = md.slice(md.indexOf('## Slide 3:'), md.indexOf('## Slide 4:'));
+    expect(slide3Md).not.toContain('OMML Native-Math Hint');
+    // Slide 7 & Slide 8 (2's complement overflow & ALU XOR equations) DO get OMML math hint
+    const slide7Md = md.slice(md.indexOf('## Slide 7:'), md.indexOf('## Slide 8:'));
+    const slide8Md = md.slice(md.indexOf('## Slide 8:'), md.indexOf('## Slide 9:'));
+    expect(slide7Md).toContain('OMML Native-Math Hint');
+    expect(slide8Md).toContain('OMML Native-Math Hint');
   });
 });

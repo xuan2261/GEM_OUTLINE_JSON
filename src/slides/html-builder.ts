@@ -10,10 +10,12 @@ import { mkdir, readFile, writeFile } from 'fs/promises';
 import { dirname } from 'path';
 import type { SlideData, SlideItem, SlideVisual } from '../schema-validator.js';
 import type { GeneratorResult } from '../visual/base-generator.js';
-import { createTheme, getTheme, parseColor, type ColorPalette } from './themes.js';
+import { getTheme, getThemeNames, parseColor, type ColorPalette } from './themes.js';
 
 export interface HtmlBuilderConfig {
   theme?: string;
+  /** Explicitly mark whether `theme` was user/CLI overridden (defaults to true for non-'education' themes). */
+  themeExplicit?: boolean;
   palette?: Partial<ColorPalette>;
   title?: string;
   author?: string;
@@ -42,15 +44,30 @@ interface ParsedMcq {
   options: Array<{ letter: string; text: string }>;
   correctLetter?: string;
   answerText?: string;
+  questionOnlyText?: string;
   hintText?: string;
 }
 
 const HEX_COLOR_RE = /^#?[0-9A-Fa-f]{6}$/;
 const MCQ_OPTION_RE = /^\s*([A-D])[.)]\s+(.+)$/;
-const CORRECT_LETTER_RE = /(?:đáp\s*án(?:\s+đúng)?\s*[:\-]\s*|^)([A-D])(?:\b|[.)])/i;
+const MCQ_ELIGIBLE_TYPES = new Set(['quiz', 'check_previous_mcq', 'exercise']);
+const EXPLICIT_ANSWER_LETTER_RE =
+  /(?:đáp\s*án(?:\s+đúng)?\s*(?:là)?\s*[:\-]?\s*|(?:correct(?:\s+answer)?|answer)\s*(?:is)?\s*[:\-]?\s*)([A-D])(?=\s*[.):,\-(]|\s|$)/i;
+const LEADING_ANSWER_LETTER_RE = /^\s*([A-D])(?:\s*[.):,\-(]|$)/i;
+const FALLBACK_SVG_MARKER_RE = /not available|Visual placeholder|Placeholder - Visual will be generated/i;
 const OPENING_OR_DIVIDER_TYPES = new Set(['title', 'session_divider', 'section']);
 const VISUAL_PRIMARY_TYPES = new Set(['diagram', 'table', 'comparison', 'workflow']);
 const NATIVE_HTML_VISUAL_KINDS = new Set(['table', 'comparison', 'list']);
+const KNOWN_THEMES = new Set<string>(getThemeNames());
+const SAFE_FALLBACK_PALETTE: ColorPalette = {
+  primary: '2E5266',
+  secondary: '6E8898',
+  accent: '9FB1BC',
+  text: '2C3E50',
+  background: 'FFFFFF',
+};
+const SVG_URI_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'data', 'poster', 'srcdoc']);
+const SVG_ANIM_VALUE_ATTRS = new Set(['to', 'from', 'values', 'by']);
 
 /**
  * Escape all HTML special characters to prevent XSS in text and attribute contexts.
@@ -64,11 +81,332 @@ export function escapeHtml(input: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+function getLocalXmlName(name: string): string {
+  const idx = name.lastIndexOf(':');
+  return (idx >= 0 ? name.slice(idx + 1) : name).toLowerCase();
+}
+
+function decodeXmlEntities(input: string): string {
+  let out = input;
+  for (let pass = 0; pass < 3; pass++) {
+    const prev = out;
+    out = out
+      .replace(/&#x([0-9a-f]+);?/gi, (_, hex: string) => {
+        const cp = parseInt(hex, 16);
+        return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+      })
+      .replace(/&#(\d+);?/g, (_, dec: string) => {
+        const cp = parseInt(dec, 10);
+        return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+      })
+      .replace(/&(colon|tab|newline|amp|lt|gt|quot|apos);/gi, (full, name: string) => {
+        switch (name.toLowerCase()) {
+          case 'colon':
+            return ':';
+          case 'tab':
+            return '\t';
+          case 'newline':
+            return '\n';
+          case 'amp':
+            return '&';
+          case 'lt':
+            return '<';
+          case 'gt':
+            return '>';
+          case 'quot':
+            return '"';
+          case 'apos':
+            return "'";
+          default:
+            return full;
+        }
+      });
+    if (out === prev) break;
+  }
+  return out;
+}
+
+function isDangerousCss(rawCss: string): boolean {
+  const decoded = decodeXmlEntities(rawCss).replace(/\/\*[\s\S]*?\*\//g, '');
+  const unescaped = decoded.replace(/\\([0-9a-f]{1,6})\s?/gi, (_, hex: string) => {
+    const cp = parseInt(hex, 16);
+    return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+  });
+  return (
+    /@import\b/i.test(unescaped) ||
+    /(?:javascript|vbscript)\s*:/i.test(unescaped) ||
+    /expression\s*\(/i.test(unescaped) ||
+    /url\s*\(\s*["']?\s*(?:https?:|\/\/|javascript\s*:|vbscript\s*:|data\s*:\s*(?:text\/html|application\/xhtml\+xml|image\/svg\+xml))/i.test(
+      unescaped
+    )
+  );
+}
+
+function isDangerousSvgUri(rawValue: string): boolean {
+  const compact = decodeXmlEntities(rawValue).replace(/[\u0000-\u0020\u007F]+/g, '');
+  if (!compact) return false;
+  return (
+    /^(?:javascript|vbscript|https?):/i.test(compact) ||
+    /^\/\//.test(compact) ||
+    /^data:(?:text\/html|application\/xhtml\+xml|text\/javascript|application\/javascript|image\/svg\+xml)/i.test(
+      compact
+    )
+  );
+}
+
+interface RawTagAttr {
+  name: string;
+  value: string;
+  hasValue: boolean;
+  raw: string;
+}
+
+function parseTagAttributes(rawAttrs: string): { attrs: RawTagAttr[]; selfClosing: boolean } {
+  const attrs: RawTagAttr[] = [];
+  let i = 0;
+  const len = rawAttrs.length;
+  let selfClosing = false;
+
+  while (i < len) {
+    while (i < len && (/\s/.test(rawAttrs[i]) || rawAttrs[i] === '/')) {
+      if (rawAttrs[i] === '/' && rawAttrs.slice(i + 1).trim().length === 0) {
+        selfClosing = true;
+        i = len;
+        break;
+      }
+      i++;
+    }
+    if (i >= len) break;
+
+    const start = i;
+    while (i < len && !/[\s=/>"']/.test(rawAttrs[i])) {
+      i++;
+    }
+    const name = rawAttrs.slice(start, i);
+    if (!name) {
+      i++;
+      continue;
+    }
+
+    let j = i;
+    while (j < len && /\s/.test(rawAttrs[j])) j++;
+
+    if (j < len && rawAttrs[j] === '=') {
+      j++;
+      while (j < len && /\s/.test(rawAttrs[j])) j++;
+      let value = '';
+      if (j < len && (rawAttrs[j] === '"' || rawAttrs[j] === "'")) {
+        const quote = rawAttrs[j];
+        j++;
+        const valStart = j;
+        while (j < len && rawAttrs[j] !== quote) j++;
+        value = rawAttrs.slice(valStart, j);
+        if (j < len && rawAttrs[j] === quote) j++;
+      } else {
+        const valStart = j;
+        while (j < len && !/[\s>]/.test(rawAttrs[j])) {
+          if (rawAttrs[j] === '/' && rawAttrs.slice(j + 1).trim().length === 0) {
+            break;
+          }
+          j++;
+        }
+        value = rawAttrs.slice(valStart, j);
+      }
+      attrs.push({ name, value, hasValue: true, raw: rawAttrs.slice(start, j) });
+      i = j;
+    } else {
+      attrs.push({ name, value: '', hasValue: false, raw: name });
+      i = j;
+    }
+  }
+
+  return { attrs, selfClosing };
+}
+
+function transformOpeningTags(
+  xml: string,
+  handler: (tagName: string, rawAttrs: string, fullTag: string) => string
+): string {
+  let result = '';
+  let i = 0;
+  const len = xml.length;
+
+  while (i < len) {
+    const lt = xml.indexOf('<', i);
+    if (lt === -1) {
+      result += xml.slice(i);
+      break;
+    }
+    // Preserve literal text between tags verbatim (never touch text content like "online=1" / "only=2")
+    result += xml.slice(i, lt);
+
+    if (xml.startsWith('<!--', lt)) {
+      const end = xml.indexOf('-->', lt + 4);
+      if (end === -1) {
+        result += xml.slice(lt);
+        break;
+      }
+      result += xml.slice(lt, end + 3);
+      i = end + 3;
+      continue;
+    }
+
+    if (xml.startsWith('<![CDATA[', lt)) {
+      const end = xml.indexOf(']]>', lt + 9);
+      if (end === -1) {
+        result += xml.slice(lt);
+        break;
+      }
+      result += xml.slice(lt, end + 3);
+      i = end + 3;
+      continue;
+    }
+
+    const nextChar = xml[lt + 1];
+    if (!nextChar || !/[A-Za-z_]/.test(nextChar)) {
+      if (nextChar === '?' || nextChar === '!' || nextChar === '/') {
+        const closeToken = nextChar === '?' ? '?>' : '>';
+        const end = xml.indexOf(closeToken, lt + 2);
+        if (end === -1) {
+          result += xml.slice(lt);
+          break;
+        }
+        result += xml.slice(lt, end + closeToken.length);
+        i = end + closeToken.length;
+      } else {
+        result += '<';
+        i = lt + 1;
+      }
+      continue;
+    }
+
+    let nameEnd = lt + 1;
+    while (nameEnd < len && /[A-Za-z0-9_.:-]/.test(xml[nameEnd])) {
+      nameEnd++;
+    }
+    const tagName = xml.slice(lt + 1, nameEnd);
+
+    let tagEnd = nameEnd;
+    let quote: string | null = null;
+    while (tagEnd < len) {
+      const ch = xml[tagEnd];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        break;
+      }
+      tagEnd++;
+    }
+
+    if (tagEnd >= len) {
+      const rawAttrs = xml.slice(nameEnd);
+      const fullTag = xml.slice(lt);
+      result += handler(tagName, rawAttrs, fullTag);
+      break;
+    }
+
+    const rawAttrs = xml.slice(nameEnd, tagEnd);
+    const fullTag = xml.slice(lt, tagEnd + 1);
+    const replacement = handler(tagName, rawAttrs, fullTag);
+    result += replacement;
+    i = tagEnd + 1;
+
+    // Skip raw CSS inside preserved <style> blocks so CSS combinators aren't parsed as XML tags
+    const localName = getLocalXmlName(tagName);
+    if (localName === 'style' && replacement.length > 0 && !replacement.endsWith('/>')) {
+      const closeRe = /<\/(?:[A-Za-z_][\w.-]*:)?style\s*>/gi;
+      closeRe.lastIndex = i;
+      const closeMatch = closeRe.exec(xml);
+      if (closeMatch) {
+        result += xml.slice(i, closeMatch.index + closeMatch[0].length);
+        i = closeMatch.index + closeMatch[0].length;
+      }
+    }
+  }
+
+  return result;
+}
+
+function isDangerousTagAttribute(localTagName: string, attr: RawTagAttr): boolean {
+  const localAttr = getLocalXmlName(attr.name);
+
+  // Strip inline event handlers (onclick=, onload=, svg:onerror=, ...)
+  if (/^on[a-z]+$/i.test(localAttr)) {
+    return true;
+  }
+
+  // Strip dangerous URI attributes (href, xlink:href, *:href, src, action, formaction, data, poster, srcdoc)
+  if (SVG_URI_ATTRS.has(localAttr)) {
+    if (localAttr === 'srcdoc') return true;
+    return isDangerousSvgUri(attr.value);
+  }
+
+  // Strip dangerous inline style attributes
+  if (localAttr === 'style') {
+    return isDangerousCss(attr.value);
+  }
+
+  // Strip dangerous URI payloads in <animate>/<set> value attributes
+  if ((localTagName === 'animate' || localTagName === 'set') && SVG_ANIM_VALUE_ATTRS.has(localAttr)) {
+    return isDangerousSvgUri(attr.value);
+  }
+
+  return false;
+}
+
+function isDangerousAnimateOrSet(rawAttrs: string): boolean {
+  const { attrs } = parseTagAttributes(rawAttrs);
+  for (const attr of attrs) {
+    const localAttr = getLocalXmlName(attr.name);
+    if (localAttr === 'attributename') {
+      const target = getLocalXmlName(decodeXmlEntities(attr.value).trim());
+      if (/^(?:href|src|action|formaction|on[a-z]+)$/i.test(target) || /href/i.test(target)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isDangerousForeignObject(block: string): boolean {
+  if (/<(?:[A-Za-z_][\w.-]*:)?(?:script|iframe|object|embed|applet)\b/i.test(block)) {
+    return true;
+  }
+
+  const styleRe = /<(?:[A-Za-z_][\w.-]*:)?style\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?style\s*>/gi;
+  let styleMatch: RegExpExecArray | null;
+  while ((styleMatch = styleRe.exec(block)) !== null) {
+    if (isDangerousCss(styleMatch[1])) {
+      return true;
+    }
+  }
+
+  let dangerous = false;
+  transformOpeningTags(block, (tagName, rawAttrs, fullTag) => {
+    if (dangerous) return fullTag;
+    const localTag = getLocalXmlName(tagName);
+    const { attrs } = parseTagAttributes(rawAttrs);
+    for (const attr of attrs) {
+      if (isDangerousTagAttribute(localTag, attr)) {
+        dangerous = true;
+        break;
+      }
+    }
+    return fullTag;
+  });
+
+  return dangerous;
+}
+
 /**
  * Sanitize SVG markup before embedding as a base64 image (defense-in-depth).
- * Removes `<script>` blocks, inline event handlers (`on*`), dangerous URI schemes
- * (`javascript:`, `vbscript:`, `data:text/html`), dangerous embedded elements,
- * and script-bearing `<foreignObject>` blocks.
+ * Operates strictly on XML tags/elements (never mangling text nodes like "online=1"),
+ * strips active scripts, processing instructions (`<?xml-stylesheet?>`), dangerous `<style>` blocks,
+ * event handlers (`on*`), entity-obfuscated / external / `data:image/svg+xml` URIs,
+ * namespace-prefixed active tags, and normalizes unclosed HTML `<br>` / `<hr>` inside
+ * `<foreignObject>` to XML-valid `<br/>` / `<hr/>`.
  */
 export function sanitizeSvg(rawSvg: string): string {
   let svg = String(rawSvg ?? '');
@@ -77,66 +415,100 @@ export function sanitizeSvg(rawSvg: string): string {
   for (let pass = 0; pass < 5; pass++) {
     const prev = svg;
 
-    // 1. Strip script-bearing or handler-bearing <foreignObject> blocks completely
+    // 1. Strip <?xml-stylesheet ...?> and other non-<?xml?> processing instructions
+    svg = svg.replace(/<\?xml-stylesheet\b[\s\S]*?\?>/gi, '');
+    svg = svg.replace(/<\?(?!xml(?:\s|\?>))[\s\S]*?\?>/gi, '');
+
+    // 2. Strip script-bearing or handler-bearing <foreignObject> blocks (inspecting tags only, never text)
     svg = svg.replace(
-      /<foreignObject\b[^>]*>[\s\S]*?<\/foreignObject\s*>/gi,
-      (match) => {
-        if (
-          /<script\b|\bon[a-z]+\s*=|javascript\s*:|vbscript\s*:|data\s*:\s*text\/html|<iframe\b|<object\b|<embed\b/i.test(
-            match
-          )
-        ) {
-          return '';
-        }
-        return match;
-      }
+      /<(?:[A-Za-z_][\w.-]*:)?foreignObject\b(?:"[^"]*"|'[^']*'|[^>"'])*>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?foreignObject\s*>/gi,
+      (match) => (isDangerousForeignObject(match) ? '' : match)
     );
-    svg = svg.replace(/<foreignObject\b[^>]*>/gi, (tag) => {
-      if (/\bon[a-z]+\s*=|javascript\s*:|vbscript\s*:/i.test(tag)) {
+    svg = svg.replace(
+      /<(?:[A-Za-z_][\w.-]*:)?foreignObject\b(?:"[^"]*"|'[^']*'|[^>"'])*\/?>/gi,
+      (tag) => (isDangerousForeignObject(tag) ? '' : tag)
+    );
+
+    // 3. Strip <script> and namespace-prefixed <*:script> blocks and standalone tags
+    svg = svg.replace(
+      /<(?:[A-Za-z_][\w.-]*:)?script\b(?:"[^"]*"|'[^']*'|[^>"'])*>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?script\s*>/gi,
+      ''
+    );
+    svg = svg.replace(/<(?:[A-Za-z_][\w.-]*:)?script\b(?:"[^"]*"|'[^']*'|[^>"'])*\/?>/gi, '');
+
+    // 4. Strip active embedded document elements (with optional namespace prefix)
+    svg = svg.replace(
+      /<(?:[A-Za-z_][\w.-]*:)?(iframe|object|embed|applet)\b(?:"[^"]*"|'[^']*'|[^>"'])*>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?\1\s*>/gi,
+      ''
+    );
+    svg = svg.replace(
+      /<(?:[A-Za-z_][\w.-]*:)?(iframe|object|embed|applet)\b(?:"[^"]*"|'[^']*'|[^>"'])*\/?>/gi,
+      ''
+    );
+
+    // 5. Strip <style> blocks containing @import, url(http...), javascript:, or expression()
+    svg = svg.replace(
+      /<(?:[A-Za-z_][\w.-]*:)?style\b(?:"[^"]*"|'[^']*'|[^>"'])*>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?style\s*>/gi,
+      (full, cssBody: string) => (isDangerousCss(cssBody) ? '' : full)
+    );
+
+    // 6. Strip paired <animate>/<set> targeting href or event handlers
+    svg = svg.replace(
+      /<(?:[A-Za-z_][\w.-]*:)?(animate|set)\b((?:"[^"]*"|'[^']*'|[^>"'])*)>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?\1\s*>/gi,
+      (full, _tag: string, rawAttrs: string) => (isDangerousAnimateOrSet(rawAttrs) ? '' : full)
+    );
+
+    // 7. Sanitize attributes strictly inside XML opening tags (never text nodes)
+    //    and normalize HTML void tags <br> / <hr> to XML-valid <br/> / <hr/>
+    svg = transformOpeningTags(svg, (tagName, rawAttrs) => {
+      const localTag = getLocalXmlName(tagName);
+
+      if ((localTag === 'animate' || localTag === 'set') && isDangerousAnimateOrSet(rawAttrs)) {
         return '';
       }
-      return tag;
+
+      const { attrs, selfClosing } = parseTagAttributes(rawAttrs);
+      const safeAttrs: string[] = [];
+
+      for (const attr of attrs) {
+        if (isDangerousTagAttribute(localTag, attr)) {
+          continue;
+        }
+        safeAttrs.push(attr.raw);
+      }
+
+      const forceSelfClose = localTag === 'br' || localTag === 'hr';
+      const attrStr = safeAttrs.length > 0 ? ` ${safeAttrs.join(' ')}` : '';
+      return `<${tagName}${attrStr}${selfClosing || forceSelfClose ? '/>' : '>'}`;
     });
 
-    // 2. Strip <script>...</script> and unclosed/self-closing <script> tags
-    svg = svg.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '');
-    svg = svg.replace(/<script\b[^>]*\/?>/gi, '');
-
-    // 3. Strip active embedded document elements
-    svg = svg.replace(/<(iframe|object|embed|applet)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
-    svg = svg.replace(/<(iframe|object|embed|applet)\b[^>]*\/?>/gi, '');
-
-    // 4. Strip <animate> / <set> elements targeting href or event handlers
-    svg = svg.replace(
-      /<(?:animate|set)\b[^>]*\battributeName\s*=\s*(?:"[^"]*(?:href|on[a-z]+)[^"]*"|'[^']*(?:href|on[a-z]+)[^']*'|[^\s>]*(?:href|on[a-z]+)[^\s>]*)[^>]*\/?>/gi,
-      ''
-    );
-
-    // 5. Strip inline event handler attributes (onclick=, onload=, onerror=, ...)
-    svg = svg.replace(
-      /\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,
-      ''
-    );
-
-    // 6. Strip href/xlink:href/src/action attributes carrying dangerous or external URIs
-    svg = svg.replace(
-      /\s+(?:xlink:)?(?:href|src|action|formaction)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
-      (full, dVal: string | undefined, sVal: string | undefined, uVal: string | undefined) => {
-        const val = (dVal ?? sVal ?? uVal ?? '').replace(/[\u0000-\u0020]+/g, '');
-        if (/^(?:javascript|vbscript|data\s*:\s*text\/html|https?):/i.test(val)) {
-          return '';
-        }
-        return full;
-      }
-    );
-
-    // 7. Strip any residual javascript:/vbscript: URIs (e.g., inside style="background:url(...)")
-    svg = svg.replace(/(?:javascript|vbscript)\s*:/gi, 'blocked:');
+    // Remove stray </br> or </hr> closing tags left if input used <br></br>
+    svg = svg.replace(/<\/(?:[A-Za-z_][\w.-]*:)?(?:br|hr)\s*>/gi, '');
 
     if (svg === prev) break;
   }
 
   return svg;
+}
+
+function safeGetTheme(name?: unknown): ColorPalette {
+  if (typeof name === 'string') {
+    const trimmed = name.trim();
+    if (trimmed.length > 0 && KNOWN_THEMES.has(trimmed)) {
+      return { ...getTheme(trimmed) };
+    }
+  }
+  return { ...getTheme('education') };
+}
+
+function sanitizeHexColor(raw: unknown, fallback: string): string {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (HEX_COLOR_RE.test(trimmed)) {
+      return parseColor(trimmed).toUpperCase();
+    }
+  }
+  return parseColor(fallback).toUpperCase();
 }
 
 function extractValidPalette(raw: unknown): Partial<ColorPalette> {
@@ -146,40 +518,68 @@ function extractValidPalette(raw: unknown): Partial<ColorPalette> {
   const keys: Array<keyof ColorPalette> = ['primary', 'secondary', 'accent', 'text', 'background'];
 
   for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(obj, key)) continue;
     const val = obj[key];
     if (typeof val === 'string' && HEX_COLOR_RE.test(val.trim())) {
-      out[key] = parseColor(val.trim());
+      out[key] = parseColor(val.trim()).toUpperCase();
     }
   }
   return out;
 }
 
-function isDarkHex(hex: string): boolean {
+function relativeLuminance(hex: string): number {
   const clean = parseColor(hex);
-  if (!/^[0-9A-Fa-f]{6}$/.test(clean)) return false;
-  const r = parseInt(clean.slice(0, 2), 16) / 255;
-  const g = parseInt(clean.slice(2, 4), 16) / 255;
-  const b = parseInt(clean.slice(4, 6), 16) / 255;
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return luminance < 0.42;
+  if (!/^[0-9A-Fa-f]{6}$/.test(clean)) return 1;
+  const toLinear = (byte: number): number => {
+    const s = byte / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const r = toLinear(parseInt(clean.slice(0, 2), 16));
+  const g = toLinear(parseInt(clean.slice(2, 4), 16));
+  const b = toLinear(parseInt(clean.slice(4, 6), 16));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  const l1 = relativeLuminance(hexA);
+  const l2 = relativeLuminance(hexB);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function isDarkHex(hex: string): boolean {
+  return relativeLuminance(hex) < 0.4;
 }
 
 function buildPaletteCssVars(palette: ColorPalette): string {
-  const dark = isDarkHex(palette.background);
-  const primaryIsDark = isDarkHex(palette.primary);
-  const headerText = primaryIsDark ? '#FFFFFF' : '#111827';
+  const safePalette: ColorPalette = {
+    primary: sanitizeHexColor(palette?.primary, SAFE_FALLBACK_PALETTE.primary),
+    secondary: sanitizeHexColor(palette?.secondary, SAFE_FALLBACK_PALETTE.secondary),
+    accent: sanitizeHexColor(palette?.accent, SAFE_FALLBACK_PALETTE.accent),
+    text: sanitizeHexColor(palette?.text, SAFE_FALLBACK_PALETTE.text),
+    background: sanitizeHexColor(palette?.background, SAFE_FALLBACK_PALETTE.background),
+  };
+
+  const dark = isDarkHex(safePalette.background);
+  const headerText =
+    contrastRatio('FFFFFF', safePalette.primary) >= contrastRatio('111827', safePalette.primary)
+      ? '#FFFFFF'
+      : '#111827';
 
   if (dark) {
     return [
-      `--bg:#${palette.background}`,
-      `--text:#${palette.text}`,
-      `--primary:#${palette.primary}`,
-      `--secondary:#${palette.secondary}`,
-      `--accent:#${palette.accent}`,
+      `--bg:#${safePalette.background}`,
+      `--text:#${safePalette.text}`,
+      `--primary:#${safePalette.primary}`,
+      `--secondary:#${safePalette.secondary}`,
+      `--accent:#${safePalette.accent}`,
+      `--heading-fg:#93C5FD`,
+      `--meta-fg:#C7D2FE`,
       `--surface:rgba(255,255,255,0.06)`,
       `--surface-alt:rgba(255,255,255,0.10)`,
       `--border:rgba(255,255,255,0.18)`,
-      `--muted:#94A3B8`,
+      `--muted:#CBD5E1`,
       `--def-bg:rgba(59,130,246,0.16)`,
       `--def-border:rgba(147,197,253,0.38)`,
       `--def-accent:#60A5FA`,
@@ -188,7 +588,7 @@ function buildPaletteCssVars(palette: ColorPalette): string {
       `--rem-border:rgba(251,191,36,0.42)`,
       `--rem-accent:#FBBF24`,
       `--rem-label:#FCD34D`,
-      `--table-header-bg:#${palette.primary}`,
+      `--table-header-bg:#${safePalette.primary}`,
       `--table-header-text:${headerText}`,
       `--table-stripe:rgba(255,255,255,0.04)`,
       `--table-hover:rgba(255,255,255,0.09)`,
@@ -206,25 +606,38 @@ function buildPaletteCssVars(palette: ColorPalette): string {
     ].join(';');
   }
 
+  const lightHeadingFg =
+    contrastRatio(safePalette.primary, safePalette.background) >= 4.5
+      ? `#${safePalette.primary}`
+      : '#1E3A5F';
+  // Enforce WCAG AA (>= 4.5:1 on both slide bg and #F1F5F9 surface-alt); education #6E8898 (3.72:1) upgrades to #4A6572 (>= 6.1:1)
+  const lightMetaFg =
+    contrastRatio(safePalette.secondary, safePalette.background) >= 4.5 &&
+    contrastRatio(safePalette.secondary, 'F1F5F9') >= 4.5
+      ? `#${safePalette.secondary}`
+      : '#4A6572';
+
   return [
-    `--bg:#${palette.background}`,
-    `--text:#${palette.text}`,
-    `--primary:#${palette.primary}`,
-    `--secondary:#${palette.secondary}`,
-    `--accent:#${palette.accent}`,
+    `--bg:#${safePalette.background}`,
+    `--text:#${safePalette.text}`,
+    `--primary:#${safePalette.primary}`,
+    `--secondary:#${safePalette.secondary}`,
+    `--accent:#${safePalette.accent}`,
+    `--heading-fg:${lightHeadingFg}`,
+    `--meta-fg:${lightMetaFg}`,
     `--surface:#F8FAFC`,
     `--surface-alt:#F1F5F9`,
     `--border:#CBD5E1`,
-    `--muted:#64748B`,
+    `--muted:#4A6572`,
     `--def-bg:#EDF4F8`,
     `--def-border:#CBD5E1`,
-    `--def-accent:#${palette.primary}`,
-    `--def-label:#${palette.primary}`,
+    `--def-accent:#${safePalette.primary}`,
+    `--def-label:${lightHeadingFg}`,
     `--rem-bg:#FEF9E7`,
     `--rem-border:#FDE68A`,
     `--rem-accent:#D97706`,
     `--rem-label:#92400E`,
-    `--table-header-bg:#${palette.primary}`,
+    `--table-header-bg:#${safePalette.primary}`,
     `--table-header-text:${headerText}`,
     `--table-stripe:#F8FAFC`,
     `--table-hover:#EEF6FB`,
@@ -234,7 +647,7 @@ function buildPaletteCssVars(palette: ColorPalette): string {
     `--mcq-bg:#F8FAFC`,
     `--mcq-hover:#EDF4F8`,
     `--mcq-selected-bg:#E0F2FE`,
-    `--mcq-selected-border:#${palette.primary}`,
+    `--mcq-selected-border:#${safePalette.primary}`,
     `--mcq-correct-bg:#DCFCE7`,
     `--mcq-correct-border:#16A34A`,
     `--mcq-wrong-bg:#FEE2E2`,
@@ -254,7 +667,9 @@ function formatCellValue(value: unknown): string {
     if (typeof obj.title === 'string' && typeof obj.description === 'string') {
       return `${obj.title}: ${obj.description}`;
     }
+    if (typeof obj.label === 'string') return obj.label;
     if (typeof obj.name === 'string') return obj.name;
+    if (typeof obj.title === 'string') return obj.title;
     if (typeof obj.text === 'string') return obj.text;
     return JSON.stringify(value);
   }
@@ -420,7 +835,25 @@ function resolveTimerSeconds(slide: SlideItem): number {
   return 120;
 }
 
+function extractCorrectLetter(source: string): string | undefined {
+  const explicitMatch = source.match(EXPLICIT_ANSWER_LETTER_RE);
+  if (explicitMatch) {
+    return explicitMatch[1].toUpperCase();
+  }
+  const leadingMatch = source.match(LEADING_ANSWER_LETTER_RE);
+  if (leadingMatch) {
+    return leadingMatch[1].toUpperCase();
+  }
+  return undefined;
+}
+
 function parseMcqFromSlide(slide: SlideItem, bullets: string[]): ParsedMcq | null {
+  const slideType = (slide.type || 'content').toLowerCase();
+  const isMcqCandidate = MCQ_ELIGIBLE_TYPES.has(slideType) || Boolean(slide.miniCheck);
+  if (!isMcqCandidate) {
+    return null;
+  }
+
   const options: Array<{ letter: string; text: string }> = [];
   const promptBullets: string[] = [];
 
@@ -439,6 +872,7 @@ function parseMcqFromSlide(slide: SlideItem, bullets: string[]): ParsedMcq | nul
 
   const mc = slide.miniCheck;
   let answerText: string | undefined;
+  let questionOnlyText: string | undefined;
   let hintText: string | undefined;
   let correctLetter: string | undefined;
 
@@ -448,9 +882,9 @@ function parseMcqFromSlide(slide: SlideItem, bullets: string[]): ParsedMcq | nul
     const rawHint = typeof mc.hint === 'string' ? mc.hint.trim() : '';
 
     if (rawAnswer) {
-      answerText = rawQuestion && rawQuestion !== rawAnswer ? `${rawAnswer} — ${rawQuestion}` : rawAnswer;
+      answerText = rawAnswer;
     } else if (rawQuestion) {
-      answerText = rawQuestion;
+      questionOnlyText = rawQuestion;
     }
 
     if (rawHint) {
@@ -458,9 +892,8 @@ function parseMcqFromSlide(slide: SlideItem, bullets: string[]): ParsedMcq | nul
     }
 
     const searchSource = rawAnswer || rawQuestion;
-    const letterMatch = searchSource.match(CORRECT_LETTER_RE);
-    if (letterMatch) {
-      correctLetter = letterMatch[1].toUpperCase();
+    if (searchSource) {
+      correctLetter = extractCorrectLetter(searchSource);
     }
   }
 
@@ -469,6 +902,7 @@ function parseMcqFromSlide(slide: SlideItem, bullets: string[]): ParsedMcq | nul
     options,
     correctLetter,
     answerText,
+    questionOnlyText,
     hintText,
   };
 }
@@ -561,7 +995,17 @@ function buildInlineControllerScript(): string {
   function syncNotes(idx) {
     if (!notesBody) return;
     var src = slides[idx].querySelector('.slide-notes-source');
-    notesBody.innerHTML = src ? src.innerHTML : '<p class="notes-empty">Không có ghi chú giảng viên cho slide này.</p>';
+    if (src) {
+      var clones = Array.prototype.map.call(src.childNodes, function(node) {
+        return node.cloneNode(true);
+      });
+      notesBody.replaceChildren.apply(notesBody, clones);
+    } else {
+      var empty = document.createElement('p');
+      empty.className = 'notes-empty';
+      empty.textContent = 'Không có ghi chú giảng viên cho slide này.';
+      notesBody.replaceChildren(empty);
+    }
   }
 
   function showSlide(idx, updateHash) {
@@ -782,7 +1226,7 @@ function buildInlineControllerScript(): string {
   });
 
   var initialIndex = 0;
-  var hashMatch = (window.location.hash || '').match(/^#slide-(\d+)$/);
+  var hashMatch = (window.location.hash || '').match(/^#slide-(\\d+)$/);
   if (hashMatch) {
     var parsed = parseInt(hashMatch[1], 10) - 1;
     if (!isNaN(parsed) && parsed >= 0 && parsed < total) {
@@ -878,7 +1322,7 @@ html, body {
   gap: 8px;
   font-size: clamp(11px, 1.05vw, 14px);
   font-weight: 600;
-  color: var(--secondary);
+  color: var(--meta-fg);
   letter-spacing: 0.01em;
   min-width: 0;
   overflow: hidden;
@@ -886,7 +1330,7 @@ html, body {
   white-space: nowrap;
 }
 .breadcrumb-sep {
-  opacity: 0.55;
+  opacity: 0.72;
 }
 .header-badges {
   display: flex;
@@ -916,7 +1360,7 @@ html, body {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   background: var(--surface-alt);
-  color: var(--secondary);
+  color: var(--meta-fg);
   border: 1px solid var(--border);
 }
 .slide-title {
@@ -924,7 +1368,7 @@ html, body {
   font-size: clamp(20px, 2.35vw, 34px);
   line-height: 1.2;
   font-weight: 800;
-  color: var(--primary);
+  color: var(--heading-fg);
   letter-spacing: -0.01em;
   flex-shrink: 0;
 }
@@ -988,13 +1432,16 @@ html, body {
   max-width: 86%;
   margin: 0 auto;
 }
+.slide--hero.has-visual .slide-text-col {
+  justify-content: center;
+}
 .hero-subtitles {
   display: flex;
   flex-direction: column;
   gap: 8px;
   font-size: clamp(14px, 1.45vw, 22px);
   line-height: 1.45;
-  color: var(--secondary);
+  color: var(--muted);
 }
 .bullet-list {
   margin: 0;
@@ -1009,12 +1456,12 @@ html, body {
   color: var(--text);
 }
 .bullet-list li::marker {
-  color: var(--primary);
+  color: var(--heading-fg);
 }
 .bullet-list li.sub-bullet {
   margin-left: 1.1em;
   font-size: 0.93em;
-  color: var(--secondary);
+  color: var(--muted);
   list-style-type: circle;
 }
 .callout-card {
@@ -1193,7 +1640,7 @@ html, body {
 .visual-title {
   font-size: clamp(12px, 1.15vw, 16px);
   font-weight: 700;
-  color: var(--primary);
+  color: var(--heading-fg);
   margin: 0 0 10px;
 }
 .native-table-wrap {
@@ -1274,7 +1721,7 @@ html, body {
   margin-top: 8px;
   font-size: clamp(10px, 0.95vw, 13px);
   font-style: italic;
-  color: var(--secondary);
+  color: var(--muted);
   text-align: center;
 }
 .slide-footer {
@@ -1296,7 +1743,7 @@ html, body {
 }
 .slide-number-tag {
   font-weight: 700;
-  color: var(--secondary);
+  color: var(--muted);
   flex-shrink: 0;
 }
 .toolbar {
@@ -1570,11 +2017,32 @@ html, body {
     position: relative !important;
     inset: auto !important;
     width: 13.333in;
-    height: 7.5in;
+    min-height: 7.5in;
+    height: auto;
+    padding: 0.26in 0.38in 0.2in;
+    gap: 8px;
     page-break-after: always;
     break-after: page;
     break-inside: avoid;
-    overflow: hidden;
+    overflow: visible;
+  }
+  .slide-main {
+    gap: 16px;
+  }
+  .slide-text-col,
+  .visual-frame,
+  .visual-frame--native,
+  .native-table-wrap {
+    overflow: visible !important;
+  }
+  .bullet-list {
+    gap: 5px;
+    font-size: 16px;
+    line-height: 1.35;
+  }
+  .callout-card {
+    padding: 7px 11px;
+    font-size: 13.5px;
   }
   .slide:last-of-type {
     page-break-after: auto;
@@ -1593,11 +2061,10 @@ export class HtmlBuilder {
 
   constructor(config: HtmlBuilderConfig = {}) {
     this.config = config;
-    if (config.palette) {
-      this.basePalette = createTheme(config.palette, config.theme);
-    } else {
-      this.basePalette = getTheme(config.theme || 'education');
-    }
+    const base = safeGetTheme(config.theme);
+    this.basePalette = config.palette
+      ? { ...base, ...extractValidPalette(config.palette) }
+      : base;
     this.deckPalette = { ...this.basePalette };
   }
 
@@ -1614,27 +2081,36 @@ export class HtmlBuilder {
         ? rawData.theme.trim()
         : undefined;
     const defaultStyleObj =
-      rawData.defaultStyle && typeof rawData.defaultStyle === 'object'
+      rawData.defaultStyle &&
+      typeof rawData.defaultStyle === 'object' &&
+      !Array.isArray(rawData.defaultStyle)
         ? (rawData.defaultStyle as Record<string, unknown>)
         : undefined;
 
-    const explicitUserTheme =
-      Boolean(this.config.palette) ||
-      (typeof this.config.theme === 'string' &&
-        this.config.theme.trim().length > 0 &&
-        this.config.theme !== 'education');
+    const hasExplicitTheme =
+      this.config.themeExplicit ??
+      Boolean(
+        typeof this.config.theme === 'string' &&
+          this.config.theme.trim().length > 0 &&
+          this.config.theme.trim() !== 'education'
+      );
+    const explicitUserTheme = Boolean(this.config.palette) || hasExplicitTheme;
 
-    // Resolve deck palette: explicit user override > deck colorPalette / defaultStyle / deck theme > default theme
+    // Resolve deck palette (unified H1/H6 precedence):
+    // explicit CLI/user override > defaultStyle.colorPalette > data.colorPalette > data.theme > default
     if (this.config.palette) {
-      this.deckPalette = createTheme(this.config.palette, this.config.theme);
+      this.deckPalette = {
+        ...safeGetTheme(this.config.theme),
+        ...extractValidPalette(this.config.palette),
+      };
     } else if (explicitUserTheme) {
-      this.deckPalette = getTheme(this.config.theme!);
+      this.deckPalette = safeGetTheme(this.config.theme);
     } else {
-      const startPalette = deckThemeName ? getTheme(deckThemeName) : { ...this.basePalette };
+      const startPalette = deckThemeName ? safeGetTheme(deckThemeName) : { ...this.basePalette };
       this.deckPalette = {
         ...startPalette,
-        ...extractValidPalette(defaultStyleObj?.colorPalette),
         ...extractValidPalette(jsonData.colorPalette),
+        ...extractValidPalette(defaultStyleObj?.colorPalette),
       };
     }
 
@@ -1816,7 +2292,11 @@ export class HtmlBuilder {
     }
 
     // 2. Embedded sanitized SVG or raster PNG/JPEG from visualMap via base64 <img>
-    if (visualResult) {
+    //    Guard C1: ignore fallback/error placeholder SVGs and render structured visual card instead
+    const isMarkedFallback = Boolean(
+      (visualResult as { isFallback?: boolean } | undefined)?.isFallback === true
+    );
+    if (visualResult && !isMarkedFallback) {
       const imgHtml = await this.renderVisualMapImage(slide, visualResult);
       if (imgHtml) {
         const captionHtml = visual?.caption?.trim()
@@ -1892,6 +2372,10 @@ export class HtmlBuilder {
     slide: SlideItem,
     visualResult: GeneratorResult
   ): Promise<string | null> {
+    if ((visualResult as { isFallback?: boolean }).isFallback === true) {
+      return null;
+    }
+
     const altText =
       slide.visual?.altText?.trim() ||
       slide.visual?.description?.trim() ||
@@ -1901,6 +2385,9 @@ export class HtmlBuilder {
     try {
       if (visualResult.format === 'svg') {
         const rawSvg = await readFile(visualResult.path, 'utf-8');
+        if (FALLBACK_SVG_MARKER_RE.test(rawSvg)) {
+          return null;
+        }
         const safeSvg = sanitizeSvg(rawSvg);
         const base64 = Buffer.from(safeSvg, 'utf-8').toString('base64');
         return `<img class="visual-img" src="data:image/svg+xml;base64,${base64}" alt="${escapeHtml(altText)}">`;
@@ -1924,19 +2411,52 @@ export class HtmlBuilder {
     const spec = visual.visualSpec || {};
     let structuredStepsHtml = '';
 
-    // Render clean native steps/nodes summary when available in visualSpec
+    // Render clean native steps/nodes/events summary when available in visualSpec
     const proc = spec.process as Record<string, unknown> | undefined;
+    const diag = (spec.diagram || spec.flowchart) as Record<string, unknown> | undefined;
+    const timeline = spec.timeline as Record<string, unknown> | undefined;
+    const tree = spec.tree as Record<string, unknown> | undefined;
+
     if (proc && Array.isArray(proc.steps) && proc.steps.length > 0) {
       const items = proc.steps.map((s) => `<li>${escapeHtml(formatCellValue(s))}</li>`).join('');
       structuredStepsHtml = `<ol class="native-list">${items}</ol>`;
-    } else {
-      const diag = (spec.diagram || spec.flowchart) as Record<string, unknown> | undefined;
-      if (diag && Array.isArray(diag.nodes) && diag.nodes.length > 0) {
-        const items = diag.nodes
-          .map((n) => `<li>${escapeHtml(formatCellValue(n))}</li>`)
-          .join('');
-        structuredStepsHtml = `<ul class="native-list">${items}</ul>`;
-      }
+    } else if (diag && Array.isArray(diag.nodes) && diag.nodes.length > 0) {
+      const items = diag.nodes
+        .map((n) => `<li>${escapeHtml(formatCellValue(n))}</li>`)
+        .join('');
+      structuredStepsHtml = `<ul class="native-list">${items}</ul>`;
+    } else if (timeline && Array.isArray(timeline.events) && timeline.events.length > 0) {
+      const titleHtml =
+        typeof timeline.title === 'string' && timeline.title.trim().length > 0
+          ? `<div class="visual-title">${escapeHtml(timeline.title.trim())}</div>`
+          : '';
+      const items = timeline.events
+        .map((ev) => {
+          if (ev && typeof ev === 'object' && !Array.isArray(ev)) {
+            const obj = ev as Record<string, unknown>;
+            const period = typeof obj.period === 'string' ? obj.period.trim() : '';
+            const evItems = Array.isArray(obj.items)
+              ? obj.items.map((it) => formatCellValue(it).trim()).filter(Boolean)
+              : [];
+            if (period && evItems.length > 0) {
+              return `<li><strong>${escapeHtml(period)}:</strong> ${escapeHtml(evItems.join(' • '))}</li>`;
+            }
+            if (period) return `<li><strong>${escapeHtml(period)}</strong></li>`;
+          }
+          return `<li>${escapeHtml(formatCellValue(ev))}</li>`;
+        })
+        .join('');
+      structuredStepsHtml = `${titleHtml}<ol class="native-list">${items}</ol>`;
+    } else if (tree && (tree.root || Array.isArray(tree.children))) {
+      const titleHtml =
+        typeof tree.root === 'string' && tree.root.trim().length > 0
+          ? `<div class="visual-title">${escapeHtml(tree.root.trim())}</div>`
+          : '';
+      const children = Array.isArray(tree.children) ? tree.children : [];
+      const items = children
+        .map((c) => `<li>${escapeHtml(formatCellValue(c))}</li>`)
+        .join('');
+      structuredStepsHtml = items ? `${titleHtml}<ul class="native-list">${items}</ul>` : titleHtml;
     }
 
     const labelsHtml =
@@ -1978,15 +2498,26 @@ export class HtmlBuilder {
         )
         .join('');
 
-      const answerSection = parsedMcq.answerText
-        ? `<div class="mcq-actions">` +
+      let answerSection = '';
+      if (parsedMcq.answerText) {
+        answerSection =
+          `<div class="mcq-actions">` +
           `<button type="button" class="mcq-reveal-btn" aria-expanded="false">Hiện đáp án</button>` +
           `</div>` +
           `<div class="mcq-answer-box" hidden>` +
           `<strong>Đáp án:</strong> ${escapeHtml(parsedMcq.answerText)}` +
           `${parsedMcq.hintText ? `<div style="margin-top:4px;"><em>Gợi ý:</em> ${escapeHtml(parsedMcq.hintText)}</div>` : ''}` +
-          `</div>`
-        : '';
+          `</div>`;
+      } else if (parsedMcq.questionOnlyText) {
+        answerSection =
+          `<div class="mcq-actions">` +
+          `<button type="button" class="mcq-reveal-btn" aria-expanded="false">Hiện đáp án</button>` +
+          `</div>` +
+          `<div class="mcq-answer-box" hidden>` +
+          `<strong>Gợi ý kiểm tra:</strong> ${escapeHtml(parsedMcq.questionOnlyText)}` +
+          `${parsedMcq.hintText ? `<div style="margin-top:4px;"><em>Gợi ý:</em> ${escapeHtml(parsedMcq.hintText)}</div>` : ''}` +
+          `</div>`;
+      }
 
       const correctAttr = parsedMcq.correctLetter
         ? ` data-correct="${escapeHtml(parsedMcq.correctLetter)}"`
@@ -2051,12 +2582,14 @@ export class HtmlBuilder {
       const q = slide.miniCheck.question?.trim() || '';
       const a = slide.miniCheck.answer?.trim() || '';
       const h = slide.miniCheck.hint?.trim() || '';
-      const revealPayload = a || q;
+      const revealHtml = a
+        ? `<strong>Đáp án:</strong> ${escapeHtml(a)}`
+        : `<strong>Gợi ý kiểm tra:</strong> ${escapeHtml(q)}`;
       parts.push(
         `<div class="mcq-block">` +
           `${q && a ? `<p class="mcq-prompt">${escapeHtml(q)}</p>` : ''}` +
           `<div class="mcq-actions"><button type="button" class="mcq-reveal-btn" aria-expanded="false">Hiện đáp án</button></div>` +
-          `<div class="mcq-answer-box" hidden>${escapeHtml(revealPayload)}${h ? `<div><em>Gợi ý:</em> ${escapeHtml(h)}</div>` : ''}</div>` +
+          `<div class="mcq-answer-box" hidden>${revealHtml}${h ? `<div><em>Gợi ý:</em> ${escapeHtml(h)}</div>` : ''}</div>` +
           `</div>`
       );
     }
@@ -2185,13 +2718,14 @@ export class HtmlBuilder {
     const hasVisual = visualHtml !== null;
     const bodyHtml = this.renderBodyContent(slide, isHero);
     const hasBody = bodyHtml.trim().length > 0;
+    const hasTextCol = hasBody || isHero;
 
     let mainLayoutClass = 'layout-full';
-    if (hasVisual && hasBody) {
+    if (hasVisual && hasTextCol) {
       mainLayoutClass = VISUAL_PRIMARY_TYPES.has(slideType)
         ? 'layout-visual-primary'
         : 'layout-split';
-    } else if (hasVisual && !hasBody) {
+    } else if (hasVisual && !hasTextCol) {
       mainLayoutClass = 'layout-visual-only';
     }
 
@@ -2237,10 +2771,9 @@ export class HtmlBuilder {
       ? `<div class="hero-accent-bar" aria-hidden="true"></div><h1 class="slide-title">${escapeHtml(slide.title)}</h1>`
       : '';
 
-    const textColHtml =
-      hasBody || isHero
-        ? `<div class="slide-text-col">${heroTitleHtml}${bodyHtml}</div>`
-        : '';
+    const textColHtml = hasTextCol
+      ? `<div class="slide-text-col">${heroTitleHtml}${bodyHtml}</div>`
+      : '';
 
     const notesSourceHtml = this.renderPresenterNotesSource(slide);
 

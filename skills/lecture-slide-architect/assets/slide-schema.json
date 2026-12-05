@@ -30,6 +30,7 @@
     },
     "theme": {
       "type": "string",
+      "enum": ["education", "corporate", "modern", "nature", "dark", "minimal", "engineering"],
       "description": "Optional built-in presentation theme name (e.g., education, dark, corporate, modern, nature, minimal, engineering)"
     },
     "defaultStyle": {
@@ -225,7 +226,14 @@
           }
         },
         "typographyPt": { "type": "object" },
-        "layout": { "type": "object" }
+        "typography": { "type": "object" },
+        "layout": {
+          "type": "object",
+          "properties": {
+            "ratio": { "type": "string" },
+            "aspectRatio": { "type": "string" }
+          }
+        }
       }
     },
     "visual": {

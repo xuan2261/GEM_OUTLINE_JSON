@@ -162,7 +162,7 @@ export class ImageGenerator extends BaseGenerator {
     sourceAnchor: string;
     style: string;
   }): string {
-    const descLines = wrapPlainText(input.description, 46, 4);
+    const descLines = wrapPlainText(input.description, 36, 4);
     const renderLines = input.renderDescription
       ? wrapPlainText(input.renderDescription, 62, 6)
       : [];

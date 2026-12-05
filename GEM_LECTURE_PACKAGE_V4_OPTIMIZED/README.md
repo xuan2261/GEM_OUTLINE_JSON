@@ -1,15 +1,15 @@
 > [!NOTE]
-> **Nhánh tương thích v4.5.0 cho `.edu.vn`:** Gemini Workspace Education giữ Gems hoạt động đến ít nhất **01/06/2027** và chưa bật Gemini App Skills — giảng viên `.edu.vn` hãy **tiếp tục dùng bộ 4 file v4.5.0 bên dưới** (chuẩn **1 buổi = 1 tiết = 45 phút**, single-shot `<= 15` slides + `RESUME FROM SLIDE X`, tùy chọn root `defaultStyle`, mẹo 2 bước Gem → Gemini Canvas, 13 `LEVEL_1_TYPES`, 12 cổng kiểm định).
-> **Đã có bản v6.0.0 (Agent Skills, Dual-ZIP & Platform-Adaptive Delivery) cho nền tảng khác:** `@gmail.com` (Personal Gems xóa 16–17/12/2026) → [Guide 01](../docs/guides/01-GEMINI-APP-SKILLS.md) (`lecture-slide-architect-v6.0.0.zip`) | ChatGPT (Custom GPTs ngừng 11/12/2026) → [Guide 02](../docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) (`chatgpt-plugin-lecture-slide-architect-v6.0.0.zip` kèm `scripts/build_pptx_mini.py`) | Coding Agents → [Guide 03](../docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md).
-> Nguồn sự thật v6.0.0: [`skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) (đồng bộ 100% chuẩn học thuật 45 phút, công thức `ceil(KU × 1.5)`, root `defaultStyle`, 13 `LEVEL_1_TYPES` & 12 cổng kiểm định với v4.5.0).
+> **Nhánh tương thích v4.5.1 cho `.edu.vn`:** Gemini Workspace Education giữ Gems hoạt động đến ít nhất **01/06/2027** và chưa bật Gemini App Skills — giảng viên `.edu.vn` hãy **tiếp tục dùng bộ 4 file v4.5.1 bên dưới** (chuẩn **1 buổi = 1 tiết = 45 phút**, single-shot `<= 15` slides + `RESUME FROM SLIDE X`, tùy chọn root `defaultStyle`, mẹo 2 bước Gem → Gemini Canvas, `visualSpec` bắt buộc cho 9 structured kinds, 13 `LEVEL_1_TYPES`, 13 cổng kiểm định).
+> **Đã có bản v6.0.1 (Agent Skills, Dual-ZIP & Platform-Adaptive Delivery) cho nền tảng khác:** `@gmail.com` (Personal Gems xóa 16–17/12/2026) → [Guide 01](../docs/guides/01-GEMINI-APP-SKILLS.md) (`lecture-slide-architect-v6.0.1.zip`) | ChatGPT (Custom GPTs ngừng 11/12/2026) → [Guide 02](../docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) (`chatgpt-plugin-lecture-slide-architect-v6.0.1.zip` kèm `scripts/build_pptx_mini.py`) | Coding Agents → [Guide 03](../docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md).
+> Nguồn sự thật v6.0.1: [`skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) (đồng bộ 100% chuẩn học thuật 45 phút, công thức `ceil(KU × 1.5)`, root `defaultStyle`, `visualSpec` cho 9 structured kinds, 13 `LEVEL_1_TYPES` & 13 cổng kiểm định với v4.5.1).
 
-# GEM LECTURE PACKAGE v4.5.0
+# GEM LECTURE PACKAGE v4.5.1
 
 > **Summary:** Hướng dẫn setup Gemini Gem (Gem Manager), pipeline overview (Stage 1–4B, single-shot 45p `<=15` slides, 2 bước Gem → Gemini Canvas, Stage 3.5 `EDU_DS_V1_MINI`), và lệnh copy-paste. SSOT: `01_MASTER_SPEC.md`, `02_PROMPTS.md`.
 
 Hệ thống tạo bài giảng slide tự động cho giảng viên đại học, sử dụng Gemini Gem.
 
-**Version:** 4.5.0 | **Updated:** 2026-12-05 | **Synced with MASTER_SPEC:** ✓
+**Version:** 4.5.1 | **Updated:** 2026-12-05 | **Synced with MASTER_SPEC:** ✓
 
 ---
 
@@ -102,8 +102,8 @@ COVERAGE-FIRST PHILOSOPHY (Mục tiêu #1: Phủ trọn kiến thức nguồn �
 
 | Trường | Giá trị gợi ý |
 |--------|---------------|
-| **Tên (Name)** | `EDU LectureHall JSON v4.5.0` |
-| **Mô tả (Description)** | `Hệ thống thiết kế bài giảng slide đại học (v4.5.0): Coverage-first, buổi chuẩn 45p (1 tiết, single-shot ≤15 slide), 25 canonical types, 13 Level 1 types, Oral Notes 80–120 từ, 2 bước Gem→Canvas & Universal JSON (root defaultStyle).` |
+| **Tên (Name)** | `EDU LectureHall JSON v4.5.1` |
+| **Mô tả (Description)** | `Hệ thống thiết kế bài giảng slide đại học (v4.5.1): Coverage-first, buổi chuẩn 45p (1 tiết, single-shot ≤15 slide), 25 canonical types, 13 Level 1 types, visualSpec cho 9 structured kinds, Oral Notes 80–120 từ, 2 bước Gem→Canvas & Universal JSON (root defaultStyle).` |
 
 ### Bước 3: Dán Chỉ dẫn (Instructions — bản rút gọn ~1,900 ký tự)
 
@@ -123,11 +123,11 @@ THỰC THI:
 - Với 1 buổi 45p (`<= 15` slides): có thể xuất trọn 1 lần (single-shot; phục hồi bằng `RESUME FROM SLIDE X` nếu bị cắt). Với deck `> 15` slides: BẮT BUỘC dừng sau mỗi batch (Stage 4A: 3–5 slides; Stage 3/3.5: 5–8 slides) và chờ `CONTINUE` / `TIẾP TỤC`.
 - Xung đột: Hard Constraints (Coverage Gate `Pending=0`, `sources` không rỗng, không bịa dữ kiện, VISUAL LOCK + `altText`, WCAG AA ≥4.5:1) bất biến; Advanced Controls / lệnh FIX hợp lệ của user ghi đè mặc định style/pacing.
 
-CHUẨN v4.5.0 (12 cổng kiểm định, đồng bộ v6.0.0):
+CHUẨN v4.5.1 (13 cổng kiểm định, đồng bộ v6.0.1):
 - Dùng đúng 25 canonical `type` (§9; KHÔNG `_2`) và 11 `visual.kind` (§11).
 - Buổi học mặc định: 1 buổi = 1 tiết = 45 phút (~3 phút/slide), `BaseSlidesKU = ceil(KU × 1.5)`, `10–15` slides/buổi [Core `6–11`] (hard cap `18`; tùy chọn 90p = 2 tiết: `20–30`, hard cap `35`).
 - Check-Previous (Buổi 2+, chuẩn 45p): 2 slides = `1` `check_previous_essay` TRƯỚC (4–5p) → `1` `check_previous_mcq` SAU (2–3p) (tùy chọn 90p: 3–4 slides).
-- Visual: 100% slide có 1 visual chính (60/40); ≥40% academic visual kinds (`diagram/table/flowchart/timeline/process/circuit/comparison/tree`); compact `visualSpec` cho 9 structured kinds khi dựng bằng `json2slides`.
+- Visual: 100% slide có 1 visual chính (60/40); ≥40% academic visual kinds (`diagram/table/flowchart/timeline/process/circuit/comparison/tree`); compact `visualSpec` (hoặc `mermaidExport.code`) BẮT BUỘC cho 9 structured kinds trong Stage 4A JSON.
 - Bullets: 4–6 (max 6), 10–16 từ cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 mở đầu/phân cách) cho 13 `LEVEL_1_TYPES`; lược bỏ field tùy chọn (không ghi "N/A").
 - Speaker notes: 80–120 từ, script văn nói tự nhiên có chuyển ý.
 - Design: 16:9, Safe Margin 30px 4 cạnh, H1 40–46pt, H2 30–34pt, Body ≥26pt, Bullets ≥22–24pt, Caption ≥18–20pt, `signatureOverlay.enabled: false` mặc định.
@@ -203,9 +203,9 @@ Bước 5 (chọn 1 luồng xuất slide):
 | **2-Step Gem → Gemini Canvas** | Chốt Coverage trong Gem → dán Canvas-ready Markdown sang phiên Gemini Canvas mới để Export to Google Slides / PPTX miễn phí |
 | **Bullet Two-Tier** | 4–6 bullets on-slide cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 mở đầu/phân cách) cho 13 `LEVEL_1_TYPES` (10–16 từ) |
 | **Oral Speaker Notes** | Script văn nói tự nhiên 80–120 từ/slide, thống nhất mọi stage |
-| **VISUAL LOCK + 16:9** | `mode` + `sourceAnchor` + `renderDescription` + `altText` + compact `visualSpec` (9 structured kinds), Safe Zone 30px |
+| **VISUAL LOCK + 16:9** | `mode` + `sourceAnchor` + `renderDescription` + `altText` + compact `visualSpec` **bắt buộc** cho 9 structured kinds (Stage 4A JSON), Safe Zone 30px |
 | **Session Template** | Buổi chuẩn 45p (1 tiết): 2 slides Check-Previous (**Essay→MCQ**) + Purpose + Core (`6–11` slides, `30p`) + Conclusion (`10–15` slides, hard cap `18`; `BaseSlidesKU = ceil(KU × 1.5)`; tùy chọn 90p: `20–30` / `35`) |
-| **Staged Pipeline + 12 Gates** | Stage 1 → 2A/2B → 3/3.5 (`EDU_DS_V1_MINI`) → 4A (`json2slides convert --format pptx\|html\|both`) / 4B; kiểm định đủ **12 cổng** (`lint-gem-output.mjs --strict --session-minutes 45\|90`) |
+| **Staged Pipeline + 13 Gates** | Stage 1 → 2A/2B → 3/3.5 (`EDU_DS_V1_MINI`) → 4A (`json2slides convert --format pptx\|html\|both`) / 4B; kiểm định đủ **13 cổng** (`lint-gem-output.mjs --strict --session-minutes 45\|90`, gồm cổng #3 structured `visualSpec`) |
 
 ---
 
@@ -231,6 +231,11 @@ Bước 5 (chọn 1 luồng xuất slide):
 ---
 
 ## CHANGELOG
+
+### v4.5.1 (2026-12-05)
+- **ACTIVE & REQUIRED `visualSpec` SPEC PARITY:** Loại bỏ toàn bộ câu chữ cũ mâu thuẫn `"DOCUMENTATION purposes only"` / `"Tùy chọn"` / `"_purpose": "Documentation only"` trong `01_MASTER_SPEC.md` (§11, §11.7, §11.8, §11.10, §16.1, §16.2) và `03_BANANA_MAPPING.md` — quy định thống nhất `visualSpec` (hoặc `mermaidExport.code`) là **dữ liệu cấu trúc hoạt động trực tiếp và bắt buộc cho 9 structured visual kinds** (`table`, `comparison`, `diagram`, `flowchart`, `process`, `timeline`, `tree`, `circuit`, `list`) trong Stage 4A JSON.
+- **13 AUTOMATED LINTER CHECKS:** Đồng bộ số lượng cổng kiểm định từ `12` → **`13` cổng tự động** (12 cổng sư phạm/bố cục cốt lõi + cổng #3 `Structured visualSpec / mermaidExport` trong `lint-gem-output.mjs --strict`).
+- **SYNCED WITH v6.0.1:** Đồng bộ toàn bộ 4 file Knowledge `.edu.vn` (`v4.5.1`) với Canonical Agent Skill **`v6.0.1`** (`lecture-slide-architect-v6.0.1.zip` cho Gemini App Skills và `chatgpt-plugin-lecture-slide-architect-v6.0.1.zip` kèm `scripts/build_pptx_mini.py` cho ChatGPT / Codex Plugin).
 
 ### v4.5.0 (2026-12-05)
 - **SINGLE-SHOT 45M (`<= 15` SLIDES) & `RESUME FROM SLIDE X`:** Cho phép xuất trọn 1 buổi học 45 phút (`10–15` slides) trong 1 lượt sau khi chốt Coverage Gate (`Pending KU = 0`), kèm lệnh `RESUME FROM SLIDE X` để phục hồi liền mạch nếu giao diện web bị cắt ngang; deck `> 15` slides vẫn tự động áp dụng Batching Protocol.
@@ -266,4 +271,4 @@ Bước 5 (chọn 1 luồng xuất slide):
 
 ---
 
-*GEM LECTURE PACKAGE v4.5.0 | 2026-12-05 | Synced with MASTER_SPEC v4.5.0*
+*GEM LECTURE PACKAGE v4.5.1 | 2026-12-05 | Synced with MASTER_SPEC v4.5.1*

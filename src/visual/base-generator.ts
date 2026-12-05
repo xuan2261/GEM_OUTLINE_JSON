@@ -68,6 +68,7 @@ export interface GeneratorResult {
   format: 'svg' | 'png';
   width?: number;
   height?: number;
+  isFallback?: boolean;
 }
 
 export interface VisualSpec {
@@ -137,6 +138,7 @@ export class PlaceholderGenerator extends BaseGenerator {
       format: 'svg',
       width: 800,
       height: 600,
+      isFallback: true,
     };
   }
 

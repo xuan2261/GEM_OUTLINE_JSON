@@ -1,6 +1,6 @@
 # GEM_OUTLINE_JSON - System Architecture
 
-> **SSOT:** Canonical Agent Skill **v6.0.0** tại [`../skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) (2 gói ZIP phát hành qua [`../scripts/pack-skill.mjs`](../scripts/pack-skill.mjs): `lecture-slide-architect-v6.0.0.zip` cho Gemini App Skills & `chatgpt-plugin-lecture-slide-architect-v6.0.0.zip` cho ChatGPT Web Plugin với `plugin.json`, `assets/` và `scripts/build_pptx_mini.py`, OpenAI category `"Education & Research"`, `shortDescription` ≤ 30 chars); nhánh tương thích `.edu.vn` **v4.5.0** tại [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md); runtime chuẩn tại [`../src/cli.ts`](../src/cli.ts) (TypeScript — bản Python `src/*.py` maintenance/frozen). Xem [`README.md`](README.md).
+> **SSOT:** Canonical Agent Skill **v6.0.1** tại [`../skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) (2 gói ZIP phát hành qua [`../scripts/pack-skill.mjs`](../scripts/pack-skill.mjs): `lecture-slide-architect-v6.0.1.zip` cho Gemini App Skills & `chatgpt-plugin-lecture-slide-architect-v6.0.1.zip` cho ChatGPT Web Plugin với `plugin.json`, `assets/` và `scripts/build_pptx_mini.py`, OpenAI category `"Education & Research"`, `shortDescription` ≤ 30 chars); nhánh tương thích `.edu.vn` **v4.5.1** tại [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md); runtime chuẩn tại [`../src/cli.ts`](../src/cli.ts) (TypeScript — bản Python `src/*.py` maintenance/frozen); CI tự động tại [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml). Xem [`README.md`](README.md).
 
 ## 1. Tong Quan Kien Truc
 
@@ -17,15 +17,15 @@
                                     │
                                     ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│         PROCESSING LAYER (Agent Skill v6.0.0 / .edu.vn Gem v4.5.0)      │
+│         PROCESSING LAYER (Agent Skill v6.0.1 / .edu.vn Gem v4.5.1)      │
 ├─────────────────────────────────────────────────────────────────────────┤
 │  FAST TRACK 45p (<= 15 slides): Stage 1+2A (Pending=0) -> 1-shot export │
 │  FULL PIPELINE  (>  15 slides): Stage 1 -> 2A -> 2B -> 3/3.5 -> 4A/4B   │
 │                                                                          │
-│  Canonical Skill (v6.0.0): skills/lecture-slide-architect/              │
+│  Canonical Skill (v6.0.1): skills/lecture-slide-architect/              │
 │    (SKILL.md + references/01..04b + assets/slide-schema.json            │
-│     + scripts/build_pptx_mini.py [ChatGPT Plugin ZIP only])             │
-│  Compat Track .edu.vn (v4.5.0): GEM_LECTURE_PACKAGE_V4_OPTIMIZED/       │
+│     + scripts/build_pptx_mini.py [Plugin ZIP / Free Projects])          │
+│  Compat Track .edu.vn (v4.5.1): GEM_LECTURE_PACKAGE_V4_OPTIMIZED/       │
 │    (01_MASTER_SPEC, 02_PROMPTS, 04_SLIDE_DESIGN_AND_GEM_KB, 03_BANANA)  │
 └─────────────────────────────────────────────────────────────────────────┘
                                     │
@@ -34,15 +34,15 @@
 │               VALIDATION & PLATFORM-ADAPTIVE OUTPUT LAYER               │
 ├─────────────────────────────────────────────────────────────────────────┤
 │  [Automated Linter] →  scripts/lint-gem-output.mjs                      │
-│                        (12 quality gates, defaultStyle, 45|90m)         │
+│                        (13 automated checks, defaultStyle, 45|90m)      │
 │  [TypeScript CLI]   →  json2slides (src/cli.ts)                         │
 │                        ├── convert --format pptx|html|both              │
-│                        │    ├── .pptx (PptxGenJS + native addTable)     │
+│                        │    ├── .pptx (native addTable + pure-TS SVG)   │
 │                        │    └── .html (zero-CDN CSP-hardened 16:9)      │
 │                        └── export --target ppt-master (loose handoff)   │
-│  [Web Zero-CLI]     →  ChatGPT Code Interpreter (build_pptx_mini.py),   │
-│                        ChatGPT Slides, Gemini 2-step Canvas / 1-step    │
-│                        HTML offline, Claude Web (pptx / Artifacts)      │
+│  [Web Zero-CLI]     →  ChatGPT Code Interpreter (build_pptx_mini.py,    │
+│                        strict SHA-256 CSP), ChatGPT Slides, Gemini      │
+│                        2-step Canvas / 1-step HTML, Claude Web          │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -129,11 +129,12 @@ INPUT: Verified Stage 2A/2B Outline (Coverage Gate PASSED)
            │
            ▼
     ┌──────────────────────────────────────────────────────────┐
-    │ SLIM v6.0.0 UNIVERSAL JSON IR (src/schemas/slide-schema) │
+    │ SLIM v6.0.1 UNIVERSAL JSON IR (src/schemas/slide-schema) │
     │ - Root: deckName, totalSlides, theme, colorPalette,      │
-    │         defaultStyle { layout: { aspectRatio: "16:9",    │
+    │         defaultStyle { layout: { ratio: "16:9",          │
     │           marginPx: 30, signatureOverlay: {enabled:false}│
-    │         }, typography, colorPalette }                    │
+    │         }, typographyPt, colorPalette }                  │
+    │         (aliases typography / aspectRatio accepted)      │
     │ - Slides[]: omit repeated per-slide style & optional     │
     │             notesElaboration (~28% token savings);       │
     │             per-slide style remains valid override       │
@@ -146,41 +147,42 @@ INPUT: Verified Stage 2A/2B Outline (Coverage Gate PASSED)
   │ json2slides TS │    │ Code Interpreter    │        │ Legacy Compat     │
   ├────────────────┤    ├─────────────────────┤        ├───────────────────┤
   │ convert        │    │ build_pptx_mini.py  │        │ Gemini 2-step:    │
-  │ --format both  │    │ -> deck.json        │        │  Skill -> Canvas  │
-  │ -> .pptx +     │    │ -> deck.pptx        │        │  (Slides/PDF/PPTX)│
-  │    .html 0-CDN │    │    (native tables)  │        │ Gemini 1-step:    │
-  │ export         │    │ -> slides.html      │        │  HTML 0-CDN       │
-  │ --target       │    │    (offline 0-CDN)  │        │ Claude Web:       │
-  │ ppt-master     │    │ Opt-in:             │        │  pptx / Artifacts │
-  │ -> handoff .md │    │  ChatGPT Slides     │        │ Legacy: 3.5 / 4B  │
+  │ --format both  │    │ (scripts/ Plugin;   │        │  Skill -> Canvas  │
+  │ -> .pptx       │    │  /mnt/data/ Free)   │        │  (Slides/PDF/PPTX)│
+  │  (native table │    │ -> deck.json        │        │ Gemini 1-step:    │
+  │  + pure-TS SVG)│    │ -> deck.pptx        │        │  HTML 0-CDN       │
+  │ -> .html 0-CDN │    │ -> slides.html      │        │ Claude Web:       │
+  │ export         │    │  (SHA-256 CSP)      │        │  pptx / Artifacts │
+  │ --target       │    │ Opt-in:             │        │ Legacy: 3.5 / 4B  │
+  │ ppt-master     │    │  ChatGPT Slides     │        │                   │
   └────────────────┘    └─────────────────────┘        └───────────────────┘
 ```
 
 ## 3. Component Relationships
 
-### 3.1 Spec & Packaging Dependencies (Canonical Skill v6.0.0 & `.edu.vn` Compat v4.5.0)
+### 3.1 Spec & Packaging Dependencies (Canonical Skill v6.0.1 & `.edu.vn` Compat v4.5.1)
 
 ```
-Canonical Skill v6.0.0 (skills/lecture-slide-architect/):
-  SKILL.md (Router + Fast Track 45p + Platform-Adaptive Delivery + 12 Quality Gates)
+Canonical Skill v6.0.1 (skills/lecture-slide-architect/):
+  SKILL.md (Router + Fast Track 45p + Platform-Adaptive Delivery + 12 Gates / 13 Linter Checks)
     ├── references/01-stage1-analysis-and-sizing.md
     ├── references/02-stage2-pedagogy-and-outline.md
     ├── references/03-stage3-design-and-visual-prompts.md
     ├── references/04a-stage4a-json-pptx.md
     ├── references/04b-stage4b-banana-google-slides.md
     ├── assets/slide-schema.json                (SHA-256 synced with src/schemas/slide-schema.json)
-    └── scripts/build_pptx_mini.py              (ChatGPT Plugin ZIP only; excluded from Gemini ZIP)
+    └── scripts/build_pptx_mini.py              (Plugin ZIP: scripts/; Free Projects: /mnt/data/; excluded from Gemini ZIP)
 
-Portable Skills-Only Plugin & Dual-ZIP Packager (v6.0.0):
+Portable Skills-Only Plugin & Dual-ZIP Packager (v6.0.1):
   plugin.json (agent-plugins.org 1.0; OpenAI "Education & Research", shortDescription <= 30 chars)
   .agents/plugins/marketplace.json  |  .claude-plugin/plugin.json
   assets/icon.png  |  assets/logo.png
   scripts/pack-skill.mjs (npm run pack:skill)
-    ├── dist/releases/lecture-slide-architect-v6.0.0.zip                (Gemini App Skills)
-    └── dist/releases/chatgpt-plugin-lecture-slide-architect-v6.0.0.zip (ChatGPT Web Plugin)
+    ├── dist/releases/lecture-slide-architect-v6.0.1.zip                (Gemini App Skills)
+    └── dist/releases/chatgpt-plugin-lecture-slide-architect-v6.0.1.zip (ChatGPT Web Plugin)
 
-Compat Track .edu.vn v4.5.0 (GEM_LECTURE_PACKAGE_V4_OPTIMIZED/):
-  01_MASTER_SPEC.md (SSOT — upload FIRST)
+Compat Track .edu.vn v4.5.1 (GEM_LECTURE_PACKAGE_V4_OPTIMIZED/):
+  01_MASTER_SPEC.md (SSOT — upload FIRST; active visualSpec for 9 structured kinds; 13 checks)
     ├── 02_PROMPTS.md                    (Fast Track 45p + Stage 1 / 1.1 / 2A / 2B / 3 / 3.5 / 4A / 4B)
     ├── 04_SLIDE_DESIGN_AND_GEM_KB.md    (16:9 layout, EDU_DS_V1_MINI Stage 3.5, Gem -> Canvas tip)
     └── 03_BANANA_MAPPING.md             (Universal JSON -> Banana-ready JSON legacy compat)
@@ -199,7 +201,7 @@ Compat Track .edu.vn v4.5.0 (GEM_LECTURE_PACKAGE_V4_OPTIMIZED/):
 │  src/pipeline.ts ──► json-cleaner.ts ──► schema-validator.ts (AJV)       │
 │       │                                        │                         │
 │       ▼                                        ▼                         │
-│  normalizer.ts (resolves root defaultStyle + visualSpec defaults)        │
+│  normalizer.ts (resolves root defaultStyle typographyPt/ratio + aliases) │
 │       │                                                                  │
 │       ├─────────────────────────┬───────────────────────────┐            │
 │       ▼                         ▼                           ▼            │
@@ -208,7 +210,7 @@ Compat Track .edu.vn v4.5.0 (GEM_LECTURE_PACKAGE_V4_OPTIMIZED/):
 │  - Native addTable()      - default-src 'none' CSP     exporter.ts       │
 │  - Callout cards          - Inline CSS/JS & escaping   - Loose Markdown  │
 │  - VisualRouter embed     - Keys: N / F / B / R          handoff for     │
-│  - Speaker notes & footer - Native tables & diagrams     hugohe3/        │
+│    (incl. pure-TS SVG)    - Native tables & diagrams     hugohe3/        │
 │       │                         │                        ppt-master      │
 │       ▼                         ▼                           │            │
 │    output.pptx               output.html                    ▼            │
@@ -220,12 +222,12 @@ Compat Track .edu.vn v4.5.0 (GEM_LECTURE_PACKAGE_V4_OPTIMIZED/):
 
 ```
 VisualRouter (src/visual/router.ts) + VisualCache (src/visual/cache.ts)
-  ├── table, comparison   → Native PptxGenJS addTable (builder.ts) / HTMLGenerator (Puppeteer PNG) / Inline HTML <table>
+  ├── table, comparison   → Native PptxGenJS addTable (builder.ts) / HTMLGenerator (Puppeteer PNG) / Pure-TS SVG / Inline HTML <table>
   ├── diagram, flowchart,
   │   process, timeline,
-  │   tree                → MermaidGenerator (mmdc CLI -> SVG) + fallback SVG / Inline HTML blocks
+  │   tree                → MermaidGenerator (mmdc CLI -> SVG) + native pure-TS vector SVG from visualSpec / Inline HTML blocks
   ├── circuit             → CircuitGenerator (Schemdraw Python -> SVG) + built-in SVG template
-  ├── list                → HTMLGenerator (Puppeteer PNG) / Inline HTML list
+  ├── list                → HTMLGenerator (Puppeteer PNG) + native pure-TS vector SVG / Inline HTML list
   ├── image               → ImageGenerator (SVG)
   └── text                → Skipped (text-only slide)
 ```
@@ -275,13 +277,13 @@ VisualRouter (src/visual/router.ts) + VisualCache (src/visual/cache.ts)
 Slim Universal JSON (root defaultStyle + theme + slides[])
   │
   ├──► SlideBuilder (src/slides/builder.ts, PptxGenJS LAYOUT_WIDE 16:9)
-  │     ├── Inherits defaultStyle (colorPalette, typography, marginPx=30) with per-slide overrides
+  │     ├── Inherits defaultStyle (colorPalette, typographyPt, layout.ratio, marginPx=30) with per-slide overrides
   │     ├── Renders table & comparison directly via native slide.addTable() (editable in PowerPoint)
   │     ├── Renders definitionBox / rememberBox callout cards, sources footer, and speakerNotes
-  │     └── Embeds Mermaid/Schemdraw/HTML visuals with real altText & contain aspect-ratio sizing
+  │     └── Embeds Mermaid/Schemdraw/HTML visuals or native pure-TS vector SVGs (even without mmdc/Puppeteer) with real altText
   │
   └──► HtmlSlideBuilder (src/slides/html-builder.ts, zero-CDN offline 16:9)
-        ├── Enforces strict CSP (`default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;`)
+        ├── Enforces strict CSP (`default-src 'none'` + zero external network resources)
         ├── Escapes all slide strings before DOM injection (no unsanitized HTML)
         ├── Renders native <table>, diagrams/flows, callouts, sources footer & Presenter Notes drawer
         └── Lecture-hall shortcuts: ←/→/Space, N (notes), F (fullscreen), B (blackout), R (reveal quiz answer)
@@ -294,25 +296,25 @@ Slim Universal JSON (root defaultStyle + theme + slides[])
 
 ### 4.3 ChatGPT Code Interpreter Zero-Internet Builder (`scripts/build_pptx_mini.py`)
 
-- Shipped exclusively inside `chatgpt-plugin-lecture-slide-architect-v6.0.0.zip` (excluded from Gemini Skill ZIP).
-- Runs offline inside ChatGPT's Python sandbox (`python3 scripts/build_pptx_mini.py /mnt/data/deck.json -o /mnt/data/deck.pptx --html /mnt/data/slides.html`) to emit 3 directly downloadable files: `deck.json`, `deck.pptx` (native `add_table` + Vietnamese speaker notes), and `slides.html` (zero-CDN offline HTML).
+- Shipped exclusively inside `chatgpt-plugin-lecture-slide-architect-v6.0.1.zip` (at `scripts/build_pptx_mini.py`, excluded from Gemini Skill ZIP); on **ChatGPT Free Projects** (flat file upload), the uploaded file resides at `/mnt/data/build_pptx_mini.py`.
+- Runs offline inside ChatGPT's Python sandbox (`python3 scripts/build_pptx_mini.py /mnt/data/deck.json -o /mnt/data/deck.pptx --html /mnt/data/slides.html` or `python3 /mnt/data/build_pptx_mini.py ...`) to emit 3 directly downloadable files: `deck.json`, `deck.pptx` (native `add_table` + Vietnamese speaker notes), and `slides.html` (zero-CDN offline HTML with **strict SHA-256 CSP `default-src 'none'`**).
 
 ### 4.4 Visual Data Flow (`visualSpec` vs `renderDescription` vs `mermaidExport`)
 
 ```
 Universal JSON slide.visual
-├── visual.visualSpec        ──► Active structured IR for native addTable, MermaidGenerator, HTMLGenerator & HtmlSlideBuilder
-├── visual.mermaidExport     ──► Deterministic Mermaid source code for mmdc CLI
+├── visual.visualSpec        ──► Active required IR (Check #3) for native addTable, pure-TS vector SVG, MermaidGenerator, HTMLGenerator & HtmlSlideBuilder
+├── visual.mermaidExport     ──► Deterministic Mermaid source code for mmdc CLI (also satisfies Check #3)
 ├── visual.renderDescription ──► Natural-language prompt for Gemini Canvas / ChatGPT Slides / Legacy Nano Banana
 └── visual.description       ──► Concise fallback description & metadata
 ```
 
 | Field | Purpose | Primary Consumer |
 |-------|---------|------------------|
-| `visualSpec` | Structured data (`table`, `comparison`, `diagram`, `flowchart`, `process`, `timeline`, `tree`, `circuit`, `list`) | `json2slides` (native `addTable`, `HtmlSlideBuilder`, `MermaidGenerator`), `build_pptx_mini.py` |
-| `mermaidExport` | Deterministic Mermaid diagram code | `mmdc` CLI |
+| `visualSpec` | Active required structured data (`table`, `comparison`, `diagram`, `flowchart`, `process`, `timeline`, `tree`, `circuit`, `list`) | `json2slides` (native `addTable`, pure-TS vector SVG, `HtmlSlideBuilder`, `MermaidGenerator`), `build_pptx_mini.py`, Linter Check #3 |
+| `mermaidExport` | Deterministic Mermaid diagram code | `mmdc` CLI, Linter Check #3 |
 | `renderDescription` | AI-friendly visual layout description | Gemini Canvas, ChatGPT Slides, Stage 3.5 / Legacy Nano Banana |
-| `altText` | Accessibility description (mandatory on every visual) | PPTX image `altText`, HTML `aria-label`/`alt`, Linter Gate #6 |
+| `altText` | Accessibility description (mandatory on every visual) | PPTX image `altText`, HTML `aria-label`/`alt`, Linter Check #7 |
 
 ---
 
@@ -409,21 +411,23 @@ BUOI 1                    BUOI 2                    BUOI N
 └─────────────────┘   └─────────────────┘
 ```
 
-### 6.2 Automated GEM Linter & CLI Validation (v6.0.0 / v4.5.0 — 12 Quality Gates)
+### 6.2 Automated GEM Linter & CLI Validation (v6.0.1 / v4.5.1 — 13 Automated Checks)
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │  scripts/lint-gem-output.mjs (Node 22 ESM, zero-dependency)      │
-│  12 Quality Gates + assets/slide-schema.json (v6.0.0 slim IR)    │
+│  13 Automated Checks + assets/slide-schema.json (v6.0.1 slim IR) │
 ├─────────────────────────────────────────────────────────────────┤
-│  ├── Schema, Enums & Required Metadata (Gates 1-7)               │
-│  │    └── slideTypes (25), visualKinds (11, no icon),            │
-│  │        visualRatio (>=40%), checkPrevOrder (Essay->MCQ),      │
-│  │        sources, altText, safeMargin (defaultStyle/slide 30px) │
-│  └── Density, Pedagogy & Session Cap (Gates 8-12)                │
-│       └── bulletCount (4-6 Core; 0-6 L1), bulletWords (<=20w),   │
-│           speakerNotes (>=60w; 80-120w target), coveredKUs       │
-│       └── sessionSlideCap (--session-minutes 45|90):             │
+│  ├── Schema, Visuals & Required Metadata (Checks 1-8)            │
+│  │    └── #1 slideTypes (25), #2 visualKinds (11, no icon),      │
+│  │        #3 structured visualSpec / mermaidExport (9 kinds),    │
+│  │        #4 visualRatio (>=40%), #5 checkPrevOrder (Essay->MCQ),│
+│  │        #6 sources, #7 altText, #8 safeMargin (30px)           │
+│  └── Density, Pedagogy & Session Cap (Checks 9-13)               │
+│       └── #9 bulletCount (4-6 Core; 0-6 L1), #10 bulletWords     │
+│           (<=20w), #11 speakerNotes (>=60w; 80-120w target),     │
+│           #12 coveredKUs                                         │
+│       └── #13 sessionSlideCap (--session-minutes 45|90):         │
 │           - 45p default: target <=15, hard cap <= 18             │
 │           - 90p opt-in:  target <=30, hard cap <= 35             │
 └─────────────────────────────────────────────────────────────────┘
@@ -436,7 +440,7 @@ BUOI 1                    BUOI 2                    BUOI N
 
 Usage:
 ```bash
-# Lint 12 quality gates cho Stage 4A JSON (slim defaultStyle hoac batch) hoac Stage 3 Markdown
+# Lint 13 automated checks cho Stage 4A JSON (slim defaultStyle hoac batch) hoac Stage 3 Markdown
 node scripts/lint-gem-output.mjs evals/golden/he_thong_so_dem_45m_v6.stage4a.json --strict --session-minutes 45
 node scripts/lint-gem-output.mjs output_90m.json --session-minutes 90 --strict --json
 
@@ -481,40 +485,41 @@ node dist/cli.js export output.json --target ppt-master -o output-ppt-master.md 
 
 ## 8. Deployment Considerations
 
-### 8.1 Distribution Channels (v6.0.0 & `.edu.vn` v4.5.0)
+### 8.1 Distribution Channels (v6.0.1 & `.edu.vn` v4.5.1)
 
 ```text
-1. Gemini App Skills (@gmail.com, v6.0.0):
-   - Upload dist/releases/lecture-slide-architect-v6.0.0.zip (SKILL.md at root; no Python scripts) tai Customize -> Skills
+1. Gemini App Skills (@gmail.com, v6.0.1):
+   - Upload dist/releases/lecture-slide-architect-v6.0.1.zip (SKILL.md at root; no Python scripts) tai Customize -> Skills
    - 2 zero-CLI output routes: (a) 2-step Skill -> fresh Gemini Canvas (free Google Slides/PDF/.pptx), (b) 1-step offline HTML 0-CDN
-2. ChatGPT Web Plugin & Projects (v6.0.0):
+2. ChatGPT Web Plugin & Projects (v6.0.1):
    - ChatGPT Web Plugin (Admin / Developer Portal / @plugin-creator):
-     Upload dist/releases/chatgpt-plugin-lecture-slide-architect-v6.0.0.zip
+     Upload dist/releases/chatgpt-plugin-lecture-slide-architect-v6.0.1.zip
      (plugin.json + assets/ + skills/lecture-slide-architect/ + scripts/build_pptx_mini.py;
      OpenAI category "Education & Research", shortDescription <= 30 chars)
-   - Default Code Interpreter runs scripts/build_pptx_mini.py -> downloadable deck.json + deck.pptx + slides.html; opt-in ChatGPT Slides
+   - Default Code Interpreter runs scripts/build_pptx_mini.py (or /mnt/data/build_pptx_mini.py in Free Projects)
+     -> downloadable deck.json + deck.pptx + slides.html (strict SHA-256 CSP default-src 'none'); opt-in ChatGPT Slides
    - ChatGPT Projects (Free / no-plugin fallback): SKILL.md + 4-5 files under Free 5-file cap
-3. Gemini Workspace Education (.edu.vn — Compat v4.5.0 den >= 01/06/2027):
+3. Gemini Workspace Education (.edu.vn — Compat v4.5.1 den >= 01/06/2027):
    - Upload 4 Knowledge files tu GEM_LECTURE_PACKAGE_V4_OPTIMIZED/ theo dung thu tu:
      01_MASTER_SPEC.md -> 02_PROMPTS.md -> 04_SLIDE_DESIGN_AND_GEM_KB.md -> 03_BANANA_MAPPING.md
    - Ho tro meo 2 buoc Gem -> Canvas xuat Google Slides/PDF/.pptx mien phi
 4. Coding Agents & QA Automation:
    - Cai Portable Skills-Only Plugin (plugin.json / .agents/plugins/marketplace.json / .claude-plugin/plugin.json)
-   - Dong goi dong thoi 2 ZIP v6.0.0 qua `npm run pack:skill` (scripts/pack-skill.mjs)
-   - Kiem thu 12 quality gates bang scripts/lint-gem-output.mjs --session-minutes 45|90 va evals/golden/
+   - Dong goi dong thoi 2 ZIP v6.0.1 qua `npm run pack:skill` (scripts/pack-skill.mjs)
+   - Kiem thu 13 automated checks bang scripts/lint-gem-output.mjs --session-minutes 45|90, evals/golden/ & .github/workflows/ci.yml
 ```
 
 ### 8.2 Output Channels
 
 | Channel | Format | Tool |
 |---------|--------|------|
-| PowerPoint | `.pptx` (native `addTable`) | `json2slides convert --format pptx\|both` (`src/slides/builder.ts`) hoặc ChatGPT `scripts/build_pptx_mini.py` |
-| Offline Browser Deck | `.html` (zero-CDN, CSP-hardened) | `json2slides convert --format html\|both` (`src/slides/html-builder.ts`), Gemini 1-step HTML, ChatGPT `build_pptx_mini.py` |
+| PowerPoint | `.pptx` (native `addTable` + pure-TS vector SVG) | `json2slides convert --format pptx\|both` (`src/slides/builder.ts`) hoặc ChatGPT `build_pptx_mini.py` |
+| Offline Browser Deck | `.html` (zero-CDN, strict CSP `default-src 'none'`) | `json2slides convert --format html\|both` (`src/slides/html-builder.ts`), Gemini 1-step HTML, ChatGPT `build_pptx_mini.py` (SHA-256 CSP) |
 | Loose Ecosystem Handoff | `.md` spec | `json2slides export --target ppt-master` (`src/slides/ppt-master-exporter.ts`) |
 | Google Slides / Cloud | Canvas Markdown / Stage 3.5 / Legacy 4B | Gemini 2-step Canvas, ChatGPT Slides, Claude Web, Stage 3.5 `EDU_DS_V1_MINI` |
-| Release ZIPs | Dual deterministic ZIPs | `scripts/pack-skill.mjs` (`lecture-slide-architect-v6.0.0.zip` + `chatgpt-plugin-lecture-slide-architect-v6.0.0.zip`) |
-| QA / CI | JSON / Markdown report | `scripts/lint-gem-output.mjs` (12 quality gates, `--session-minutes 45\|90`) |
+| Release ZIPs | Dual deterministic ZIPs | `scripts/pack-skill.mjs` (`lecture-slide-architect-v6.0.1.zip` + `chatgpt-plugin-lecture-slide-architect-v6.0.1.zip`) |
+| QA / CI | GitHub Actions + JSON / Markdown report | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) + `scripts/lint-gem-output.mjs` (13 automated checks, `--session-minutes 45\|90`) |
 
 ---
 
-*Document updated: 2026-12-05 | Synced with Canonical Skill v6.0.0 & `.edu.vn` Compat Package v4.5.0*
+*Document updated: 2026-12-05 | Synced with Canonical Skill v6.0.1 & `.edu.vn` Compat Package v4.5.1*

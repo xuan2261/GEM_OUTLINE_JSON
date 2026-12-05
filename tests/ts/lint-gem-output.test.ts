@@ -1,11 +1,12 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 // @ts-expect-error ESM script module without companion .d.ts
 import {
   countWords,
+  hasPopulatedVisualSpec,
   lintDeck,
   parseJsonDeck,
   parseMarkdownPrompts,
@@ -100,10 +101,10 @@ afterEach(async () => {
   }
 });
 
-describe('lint-gem-output Metric #12 (session-slide-cap)', () => {
+describe('lint-gem-output Metric #13 (session-slide-cap)', () => {
   it('passes a 45-min session with 12 slides (Buổi 1)', () => {
     const report = lintDeck(buildParsedDeck(12, 'Buổi 1'));
-    expect(report.version).toBe('v6.0.0 (45-min default)');
+    expect(report.version).toBe('v6.0.1 (45-min default)');
     expect(report.sessionMinutes).toBe(45);
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
@@ -435,7 +436,7 @@ describe('lint-gem-output v6.0.0 defaultStyle & visualSpec hardening', () => {
     expect(parsed.defaultStyle?.layout?.marginPx).toBe(30);
 
     const report = lintDeck(parsed);
-    expect(report.version).toBe('v6.0.0 (45-min default)');
+    expect(report.version).toBe('v6.0.1 (45-min default)');
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
     expect(report.metrics.safeMargin).toEqual({
@@ -518,3 +519,194 @@ describe('lint-gem-output v6.0.0 defaultStyle & visualSpec hardening', () => {
     expect(okReport.metrics.visualSpec.status).toBe('PASS');
   });
 });
+
+describe('lint-gem-output v6.0.1 golden fixtures & hardening', () => {
+  it('passes evals/golden/he_thong_so_dem_45m_v6.stage4a.json with ALL 13 metrics PASS under --strict', () => {
+    const goldenV6Path = join(REPO_ROOT, 'evals', 'golden', 'he_thong_so_dem_45m_v6.stage4a.json');
+    const report = runLinterCliJson([goldenV6Path, '--strict']);
+
+    expect(report.version).toBe('v6.0.1 (45-min default)');
+    expect(report.passed).toBe(true);
+    expect(report.slideCount).toBe(10);
+    expect(report.errorCount).toBe(0);
+    expect(report.warningCount).toBe(0);
+
+    const metricEntries = Object.entries(report.metrics) as Array<[string, { status: string }]>;
+    expect(metricEntries).toHaveLength(13);
+    for (const [key, m] of metricEntries) {
+      expect(m.status, `Expected metric "${key}" to be PASS`).toBe('PASS');
+    }
+  });
+
+  it('fails evals/golden/invalid_sample.stage4a.json with non-zero exit code and canonical §9 legacy warning', () => {
+    const invalidPath = join(REPO_ROOT, 'evals', 'golden', 'invalid_sample.stage4a.json');
+    const proc = spawnSync('node', [LINTER_SCRIPT, invalidPath, '--json'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf-8',
+    });
+
+    expect(proc.status).toBe(1);
+    const report = JSON.parse(proc.stdout);
+    expect(report.passed).toBe(false);
+    expect(report.errorCount).toBeGreaterThan(0);
+
+    const errorRules = new Set(report.errors.map((e: { rule: string }) => e.rule));
+    expect(errorRules.has('slide-type')).toBe(true);
+    expect(errorRules.has('visual-kind')).toBe(true);
+    expect(errorRules.has('check-previous-order')).toBe(true);
+    expect(errorRules.has('safe-margin')).toBe(true);
+    expect(errorRules.has('sources')).toBe(true);
+
+    // Legacy slide type warning must NOT contain stale v4.3.0 text
+    const legacyWarn = report.warnings.find(
+      (w: { rule: string; message: string }) => w.rule === 'slide-type-legacy'
+    );
+    expect(legacyWarn).toBeDefined();
+    expect(legacyWarn.message).toContain('canonical §9 type');
+    expect(legacyWarn.message).not.toContain('v4.3.0');
+  });
+
+  it('detects slideNumber sequence gaps ([1, 2, 5]) on full decks while allowing non-1-based Stage 4A batches', () => {
+    const gappedDeck = {
+      formatLabel: 'JSON (Full deck)',
+      isFullDeck: true,
+      totalSlidesDeclared: 3,
+      deckName: 'Gapped Deck',
+      defaultStyle: null,
+      theme: null,
+      slides: [
+        makeValidSlide(1, 'Buổi 1'),
+        makeValidSlide(2, 'Buổi 1'),
+        makeValidSlide(5, 'Buổi 1'),
+      ],
+    };
+
+    const failReport = lintDeck(gappedDeck);
+    expect(failReport.errorCount).toBe(1);
+    expect(failReport.errors[0].rule).toBe('slide-number-gap');
+    expect(failReport.errors[0].message).toContain('3, 4');
+
+    // Stage 4A batch starting at slide 6 (isFullDeck = false) must NOT trigger gap error
+    const batchDeck = {
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      defaultStyle: null,
+      theme: null,
+      slides: [
+        makeValidSlide(6, 'Buổi 1'),
+        makeValidSlide(7, 'Buổi 1'),
+        makeValidSlide(8, 'Buổi 1'),
+      ],
+    };
+    const batchReport = lintDeck(batchDeck);
+    expect(batchReport.errorCount).toBe(0);
+    expect(batchReport.warningCount).toBe(0);
+  });
+
+  it('flags comparison.items with 0 features and empty visualSpec sub-keys via hasPopulatedVisualSpec()', () => {
+    expect(
+      hasPopulatedVisualSpec({
+        kind: 'comparison',
+        visualSpec: {
+          comparison: {
+            items: [
+              { name: 'Phương pháp A' },
+              { name: 'Phương pháp B', features: {} },
+            ],
+          },
+        },
+      })
+    ).toBe(false);
+
+    expect(
+      hasPopulatedVisualSpec({
+        kind: 'comparison',
+        visualSpec: {
+          comparison: {
+            items: [{ name: 'A', features: { 'Tốc độ': '' } }],
+          },
+        },
+      })
+    ).toBe(false);
+
+    expect(
+      hasPopulatedVisualSpec({
+        kind: 'table',
+        visualSpec: { table: { columns: ['A', 'B'], rows: [['', '']] } },
+      })
+    ).toBe(false);
+
+    expect(
+      hasPopulatedVisualSpec({
+        kind: 'tree',
+        visualSpec: { tree: { root: 'Gốc', children: [] } },
+      })
+    ).toBe(false);
+
+    expect(
+      hasPopulatedVisualSpec({
+        kind: 'diagram',
+        visualSpec: { diagram: { nodes: [{}], edges: [{}] } },
+      })
+    ).toBe(false);
+
+    expect(
+      hasPopulatedVisualSpec({
+        kind: 'comparison',
+        visualSpec: {
+          comparison: {
+            items: [{ name: 'Bù 1', features: { 'Số 0': 'Hai mã (+0, -0)' } }],
+          },
+        },
+      })
+    ).toBe(true);
+  });
+
+  it('prevents unknown Markdown subfields under CONTENT: (e.g., Objective:, Pedagogy note:) from leaking into bulletsOnSlide', () => {
+    const md = [
+      '### SLIDE 01: Cơ chế biểu diễn số có dấu',
+      '',
+      '**METADATA**',
+      '- **Slide:** 01 | **Type:** concept | **Session:** Buổi 1 | **Section:** S1 | **Covered KUs:** [KU-01]',
+      '',
+      '**CONTENT**',
+      '- **Bullets (On-slide):**',
+      '  - Quy ước: bit MSB bằng 0 biểu thị số dương, bằng 1 biểu thị số âm.',
+      '  - Mã bù 1 đảo toàn bộ các bit của giá trị tuyệt đối trên thanh ghi.',
+      '  - Mã bù 2 lấy mã bù 1 cộng thêm một tại vị trí bit thấp nhất.',
+      '  - Phép trừ chuyển thành phép cộng bù 2 dùng chung một bộ cộng.',
+      '- **Objective:** Giải thích nguyên lý biểu diễn bù 2 trên thanh ghi 8 bit.',
+      '- **Custom Pedagogy Note:**',
+      '  - Nhấn mạnh lỗi nhầm giữa cờ nhớ Carry Out và cờ tràn Overflow.',
+      '',
+      '**VISUAL**',
+      '- **Kind:** diagram',
+      '- **Mode:** reconstruct',
+      '- **Alt text:** Sơ đồ cấu trúc bit dấu MSB và phần độ lớn.',
+      '',
+      '**STYLE**',
+      '- **Ratio:** 16:9 | **Safe margin:** 30px',
+      '',
+      '**SPEAKER NOTES**',
+      VALID_SPEAKER_NOTES,
+      '',
+      '**SOURCES**',
+      '- Giáo trình Điện tử số, Chương 1',
+      '---',
+    ].join('\n');
+
+    const parsed = parseMarkdownPrompts(md);
+    expect(parsed.slides).toHaveLength(1);
+    const s = parsed.slides[0];
+    expect(s.bulletsOnSlide).toHaveLength(4);
+    expect(s.bulletsOnSlide[0]).toContain('Quy ước: bit MSB');
+    expect(s.bulletsOnSlide.some((b: string) => /Objective|Custom Pedagogy|Carry Out/i.test(b))).toBe(false);
+
+    const report = lintDeck(parsed);
+    expect(report.errorCount).toBe(0);
+    expect(report.warningCount).toBe(0);
+  });
+});
+

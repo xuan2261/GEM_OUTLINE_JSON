@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typescript-and-skill:
+    name: TypeScript, Skill & Golden Eval
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Run Vitest suite
+        run: npx vitest run
+
+      - name: Validate skill, manifests & dual-ZIP contract
+        run: node scripts/pack-skill.mjs --check-only
+
+      - name: Lint golden v6 45-min fixture (13 checks, strict)
+        run: node scripts/lint-gem-output.mjs evals/golden/he_thong_so_dem_45m_v6.stage4a.json --strict --session-minutes 45
+
+  python-and-mini-builder:
+    name: Python & Mini Builder
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python test & lint dependencies
+        run: pip install pytest ruff python-pptx pillow pyyaml jsonschema
+
+      - name: Run pytest suite
+        run: pytest
+
+      - name: Run ruff lint
+        run: ruff check src tests skills/lecture-slide-architect/scripts

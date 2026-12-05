@@ -18,16 +18,40 @@ import { writeFile, mkdir } from 'fs/promises';
 import { resolve } from 'path';
 
 /**
- * Execute command safely using spawn (no shell injection).
+ * Execute command safely using spawn (no shell injection) with bounded timeout.
  */
-function execCommand(command: string, args: string[]): Promise<void> {
+function execCommand(command: string, args: string[], timeoutMs: number = 25000): Promise<void> {
   return new Promise((resolvePromise, reject) => {
     const proc = spawn(command, args, { stdio: 'pipe' });
+    proc.stdout?.resume();
+    proc.stderr?.resume();
+
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        try {
+          proc.kill('SIGKILL');
+        } catch {
+          // Ignore kill errors
+        }
+        reject(new Error(`Command '${command}' timed out after ${timeoutMs}ms`));
+      }
+    }, timeoutMs);
+
     proc.on('close', (code) => {
+      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
       if (code === 0) resolvePromise();
       else reject(new Error(`Command failed with code ${code}`));
     });
-    proc.on('error', reject);
+    proc.on('error', (err) => {
+      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 

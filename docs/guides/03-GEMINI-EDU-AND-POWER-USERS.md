@@ -1,13 +1,13 @@
-# Hướng dẫn 03: Gemini Education (`.edu.vn` v4.5.0) & Power Users / Coding Agents (v6.0.0)
+# Hướng dẫn 03: Gemini Education (`.edu.vn` v4.5.1) & Power Users / Coding Agents (v6.0.1)
 
-> Chọn đúng phần của bạn: **Phần A** cho giảng viên dùng email trường **`.edu.vn`**; **Phần B** cho Power Users & Coding Agents chạy tự động **End-to-End** với CLI `json2slides` v6.0.0.
+> Chọn đúng phần của bạn: **Phần A** cho giảng viên dùng email trường **`.edu.vn`**; **Phần B** cho Power Users & Coding Agents chạy tự động **End-to-End** với CLI `json2slides` v6.0.1.
 
 ---
 
-## Phần A: Giảng viên dùng tài khoản trường (`.edu.vn` — Workspace Education, v4.5.0)
+## Phần A: Giảng viên dùng tài khoản trường (`.edu.vn` — Workspace Education, v4.5.1)
 
 > [!NOTE]
-> **Ổn định đến ≥ 01/06/2027:** Trên Google Workspace for Education (`.edu.vn`), **Gemini Gems vẫn hoạt động đến ít nhất 01/06/2027** (chưa mở Gemini App Skills). Tiếp tục dùng nhánh tương thích **`v4.5.0`** (đồng bộ chuẩn 45 phút, Fast Track và slim JSON `defaultStyle` với v6.0.0).
+> **Ổn định đến ≥ 01/06/2027:** Trên Google Workspace for Education (`.edu.vn`), **Gemini Gems vẫn hoạt động đến ít nhất 01/06/2027** (chưa mở Gemini App Skills). Tiếp tục dùng nhánh tương thích **`v4.5.1`** (đồng bộ chuẩn 45 phút, Fast Track, `visualSpec` bắt buộc cho 9 structured kinds, 13 cổng kiểm định & slim JSON `defaultStyle` với v6.0.1).
 
 **Thiết lập nhanh (< 2 phút):**
 1. Mở [gemini.google.com](https://gemini.google.com) bằng email **`.edu.vn`** → **Explore Gems → New Gem**.
@@ -19,9 +19,9 @@
 
 ---
 
-## Phần B: Power Users & Coding Agents (v6.0.0 — End-to-End `.pptx` + `.html` + `ppt-master`)
+## Phần B: Power Users & Coding Agents (v6.0.1 — End-to-End `.pptx` + `.html` + `ppt-master`)
 
-Repo phát hành **Portable Skills-Only Plugin** chuẩn mở ([`plugin.json`](../../plugin.json), [`.agents/plugins/marketplace.json`](../../.agents/plugins/marketplace.json), [`.claude-plugin/plugin.json`](../../.claude-plugin/plugin.json)) — *MCP server hoãn sang 2027, shell agent gọi thẳng linter và CLI*.
+Repo phát hành **Portable Skills-Only Plugin** chuẩn mở ([`plugin.json`](../../plugin.json), [`.agents/plugins/marketplace.json`](../../.agents/plugins/marketplace.json), [`.claude-plugin/plugin.json`](../../.claude-plugin/plugin.json)) cùng CI tự động ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)) — *MCP server hoãn sang 2027, shell agent gọi thẳng linter và CLI*.
 
 ### Bước 1: Cài Skill / Plugin từ `xuan2261/GEM_OUTLINE_JSON`
 
@@ -38,24 +38,24 @@ Repo phát hành **Portable Skills-Only Plugin** chuẩn mở ([`plugin.json`](.
 npm ci && npm run build
 ```
 
-### Bước 3: Prompt mẫu & Chuỗi lệnh tự động v6.0.0
+### Bước 3: Prompt mẫu & Chuỗi lệnh tự động v6.0.1
 
 ```text
 Dùng skill lecture-slide-architect soạn bài giảng 1 buổi × 45 phút (Fast Track ≤15 slide, Pending KU = 0) từ ./giao_trinh.pdf.
-Xuất Stage 4A JSON v6.0.0 (root defaultStyle), chạy lint 12 cổng --strict và xuất song sinh .pptx + .html offline.
+Xuất Stage 4A JSON v6.0.1 (root defaultStyle: typographyPt & layout.ratio), chạy lint 13 cổng --strict và xuất song sinh .pptx + .html offline.
 ```
 
 Chuỗi lệnh chuẩn cho Coding Agent (sau `npm run build` có thể dùng `npx json2slides` hoặc `node dist/cli.js`):
 
 ```bash
-# 1. Kiểm định 12 quality gates (mặc định --session-minutes 45; truyền 90 cho buổi ghép 2 tiết)
+# 1. Kiểm định 13 automated checks (mặc định --session-minutes 45; truyền 90 cho buổi ghép 2 tiết)
 node scripts/lint-gem-output.mjs deck.json --session-minutes 45 --strict --json
 
 # 2. Gộp nhiều batch Stage 4A (nếu học phần > 15 slide) & kiểm tra schema
 node dist/cli.js merge batch1.json batch2.json -o deck.json --name "Chương 1" --strict
 node dist/cli.js validate deck.json --strict -v
 
-# 3. Xuất song sinh .pptx (bảng native) + .html trình chiếu offline 0-CDN (CSP-hardened)
+# 3. Xuất song sinh .pptx (bảng native + pure-TS vector SVG) + .html trình chiếu offline 0-CDN
 npx json2slides convert deck.json --format both --strict -o output
 # (Tuỳ chọn riêng lẻ: --format pptx | --format html | --theme education | --skip-visuals)
 
@@ -63,7 +63,7 @@ npx json2slides convert deck.json --format both --strict -o output
 npx json2slides export deck.json --target ppt-master -o ppt-master-outline.md
 ```
 
-> **Đóng gói 2 ZIP phát hành v6.0.0:** Chạy `npm run pack:skill` → tạo đồng thời `dist/releases/lecture-slide-architect-v6.0.0.zip` (Gemini App Skills, không kèm script Python) và `dist/releases/chatgpt-plugin-lecture-slide-architect-v6.0.0.zip` (ChatGPT Web Plugin, gồm `plugin.json` + `assets/` + `skills/` + `scripts/build_pptx_mini.py`).
+> **Đóng gói 2 ZIP phát hành v6.0.1:** Chạy `npm run pack:skill` → tạo đồng thời `dist/releases/lecture-slide-architect-v6.0.1.zip` (Gemini App Skills, không kèm script Python) và `dist/releases/chatgpt-plugin-lecture-slide-architect-v6.0.1.zip` (ChatGPT Web Plugin, gồm `plugin.json` + `assets/` + `skills/` + `scripts/build_pptx_mini.py`).
 
 ---
 
@@ -71,9 +71,9 @@ npx json2slides export deck.json --target ppt-master -o ppt-master-outline.md
 
 | Tình huống | Cách xử lý |
 |------------|------------|
-| **`.edu.vn` không thấy `Customize → Skills`** | Bình thường — Workspace Education dùng Gem **v4.5.0** ở Phần A đến 06/2027 (kết hợp mẹo 2 bước → Canvas). |
+| **`.edu.vn` không thấy `Customize → Skills`** | Bình thường — Workspace Education dùng Gem **v4.5.1** ở Phần A đến 06/2027 (kết hợp mẹo 2 bước → Canvas). |
 | **Không tìm thấy `dist/cli.js` / `json2slides`** | Chạy `npm ci && npm run build` tại gốc repo (kiểm tra `node -v` ≥ 22.12). |
-| **`lint-gem-output.mjs --strict` thoát mã 1** | Xem lỗi chi tiết với `--json` (cap >18/45p, MCQ trước Essay, thiếu `altText`/`sources`, `marginPx ≠ 30`). |
-| **Thiếu `mmdc` hoặc Schemdraw khi render hình** | Dùng `--skip-visuals` (bảng native `addTable` & HTML offline vẫn hiển thị đầy đủ) hoặc cài `mermaid-cli`. |
+| **`lint-gem-output.mjs --strict` thoát mã 1** | Xem lỗi chi tiết với `--json` (cap >18/45p, thiếu `visualSpec`, MCQ trước Essay, thiếu `altText`/`sources`, `marginPx ≠ 30`). |
+| **Thiếu `mmdc` hoặc Puppeteer khi render hình** | `json2slides` tự dựng **pure-TS vector SVG** từ `visualSpec` + bảng native `addTable` (hoặc dùng `--skip-visuals` để dựng siêu nhanh). |
 
 **Liên kết nhanh:** [`SKILL.md`](../../skills/lecture-slide-architect/SKILL.md) · [`evals/README.md`](../../evals/README.md) · [01: Gemini App Skills](01-GEMINI-APP-SKILLS.md) · [02: ChatGPT Plugins & Projects](02-CHATGPT-PROJECTS-AND-PLUGINS.md) · [`README.md`](../../README.md)

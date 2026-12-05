@@ -95,6 +95,7 @@ async function createRepoManifestMirror(): Promise<string> {
   await mkdir(join(tempRepo, 'skills', 'lecture-slide-architect'), { recursive: true });
 
   await cp(join(REPO_ROOT, 'plugin.json'), join(tempRepo, 'plugin.json'));
+  await cp(join(REPO_ROOT, 'package.json'), join(tempRepo, 'package.json'));
   await cp(
     join(REPO_ROOT, '.agents', 'plugins', 'marketplace.json'),
     join(tempRepo, '.agents', 'plugins', 'marketplace.json')
@@ -131,13 +132,14 @@ afterEach(async () => {
 });
 
 describe('validateManifests', () => {
-  it('passes against the real repository v6.0.0 manifests', () => {
+  it('passes against the real repository v6.0.1 manifests', () => {
     const result = validateManifests(REPO_ROOT);
     expect(result.errors).toEqual([]);
     expect(result.valid).toBe(true);
-    expect(result.version).toBe('6.0.0');
+    expect(result.version).toBe('6.0.1');
     expect(result.manifests.plugin?.name).toBe('lecture-slide-architect');
-    expect(result.manifests.plugin?.version).toBe('6.0.0');
+    expect(result.manifests.plugin?.version).toBe('6.0.1');
+    expect(result.manifests.packageJson?.version).toBe('6.0.1');
     expect(result.manifests.plugin?.extensions?.['com.openai']?.interface?.category).toBe(
       'Education & Research'
     );
@@ -147,7 +149,7 @@ describe('validateManifests', () => {
     expect(
       result.manifests.plugin?.extensions?.['com.openai']?.interface?.shortDescription?.length
     ).toBeLessThanOrEqual(30);
-    expect(result.manifests.claudePlugin?.version).toBe('6.0.0');
+    expect(result.manifests.claudePlugin?.version).toBe('6.0.1');
     expect(result.manifests.claudePlugin?.skills).toContain('./skills/');
     expect(result.manifests.marketplace?.plugins?.[0]?.source?.path).toBe('./');
     expect(result.manifests.marketplace?.plugins?.[0]?.category).toBe('Education & Research');
@@ -163,6 +165,22 @@ describe('validateManifests', () => {
     const result = validateManifests(tempRepo);
     expect(result.valid).toBe(false);
     expect(result.errors.some((e: string) => e.includes('Manifest version mismatch'))).toBe(true);
+  });
+
+  it('fails if package.json version mismatches plugin.json', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    const pkgPath = join(tempRepo, 'package.json');
+    const pkgJson = JSON.parse(await readFile(pkgPath, 'utf-8'));
+    pkgJson.version = '6.0.0';
+    await writeFile(pkgPath, JSON.stringify(pkgJson, null, 2), 'utf-8');
+
+    const result = validateManifests(tempRepo);
+    expect(result.valid).toBe(false);
+    expect(
+      result.errors.some(
+        (e: string) => e.includes('Manifest version mismatch') && e.includes('package.json')
+      )
+    ).toBe(true);
   });
 
   it('fails if a manifest uses "../" path traversal', async () => {
@@ -490,8 +508,8 @@ describe('packSkillZip and runPack', () => {
       await writeFile(join(skillDir, 'references', `0${i}-ref.md`), `# Ref ${i}\n`, 'utf-8');
     }
 
-    // Bump tempRepo manifests to dynamic version 5.2.0
-    for (const rel of ['plugin.json', join('.claude-plugin', 'plugin.json')]) {
+    // Bump tempRepo manifests (including package.json) to dynamic version 5.2.0
+    for (const rel of ['plugin.json', 'package.json', join('.claude-plugin', 'plugin.json')]) {
       const p = join(tempRepo, rel);
       const j = JSON.parse(await readFile(p, 'utf-8'));
       j.version = '5.2.0';
@@ -516,6 +534,16 @@ describe('packSkillZip and runPack', () => {
       '---\nname: lecture-slide-architect\ndescription: "Dynamic version test"\nmetadata:\n  version: "5.2.0"\n---\n\n# Body\n',
       'utf-8'
     );
+
+    // Mismatched package.json version must also fail runPack
+    const pkgPath = join(tempRepo, 'package.json');
+    const pkgOrig = JSON.parse(await readFile(pkgPath, 'utf-8'));
+    await writeFile(pkgPath, JSON.stringify({ ...pkgOrig, version: '5.1.0' }, null, 2), 'utf-8');
+    const pkgMismatchRes = runPack(tempRepo, { checkOnly: true });
+    expect(pkgMismatchRes.ok).toBe(false);
+    expect(pkgMismatchRes.errors.some((e: string) => e.includes('package.json'))).toBe(true);
+    await writeFile(pkgPath, JSON.stringify(pkgOrig, null, 2), 'utf-8');
+
     const packRes = runPack(tempRepo);
     expect(packRes.errors).toEqual([]);
     expect(packRes.ok).toBe(true);
@@ -538,6 +566,41 @@ describe('packSkillZip and runPack', () => {
     expect(inspectedPlugin.entries).toContain('assets/icon.png');
     expect(inspectedPlugin.entries).toContain('assets/logo.png');
     expect(inspectedPlugin.entries).toContain('skills/lecture-slide-architect/SKILL.md');
+  });
+
+  it('packSkillZip rejects symlinked skillDir and symlinked files inside skillDir (Security F8)', async () => {
+    const { rootDir, skillDir } = await createSkillFixture();
+    const outZip = join(rootDir, 'out', 'symlink-skill.zip');
+
+    // 1. Symlinked skillDir root
+    const linkedSkillDir = join(rootDir, 'linked-skill');
+    await symlink(skillDir, linkedSkillDir);
+    expect(() => packSkillZip(linkedSkillDir, outZip)).toThrow(/symlink/i);
+    expect(existsSync(outZip)).toBe(false);
+
+    // 2. Symlinked file inside skillDir
+    await symlink('/etc/hostname', join(skillDir, 'references', '99-evil.md'));
+    expect(() => packSkillZip(skillDir, outZip)).toThrow(/symlink/i);
+    expect(existsSync(outZip)).toBe(false);
+  });
+
+  it('packChatGptPluginZip produces byte-for-byte deterministic archives across repeated runs', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    const { skillDir } = await createSkillFixture();
+    const zip1 = join(tempRepo, 'dist', 'releases', 'plugin-1.zip');
+    const zip2 = join(tempRepo, 'dist', 'releases', 'plugin-2.zip');
+
+    const packed1 = packChatGptPluginZip(tempRepo, skillDir, zip1);
+    const packed2 = packChatGptPluginZip(tempRepo, skillDir, zip2);
+
+    expect(packed1.entries).toEqual(packed2.entries);
+    expect(packed1.uncompressedBytes).toBe(packed2.uncompressedBytes);
+    expect(packed1.zipBytes).toBe(packed2.zipBytes);
+    expect(packed1.sha256).toBe(packed2.sha256);
+
+    const inspected = inspectZipWithPython(zip1);
+    expect(inspected.badFile).toBeNull();
+    expect(inspected.entries).toEqual(packed1.entries);
   });
 
   it('packChatGptPluginZip rejects Zip-Slip traversal (POSIX, Windows backslashes, and absolute paths)', async () => {
@@ -600,12 +663,12 @@ describe('packSkillZip and runPack', () => {
     expect(existsSync(outZip)).toBe(false);
   });
 
-  it('v6.0.0 real repo dual-ZIP: Gemini ZIP excludes scripts/build_pptx_mini.py while ChatGPT Plugin ZIP includes it and stays < 1 MB', async () => {
+  it('v6.0.1 real repo dual-ZIP: Gemini ZIP excludes scripts/build_pptx_mini.py while ChatGPT Plugin ZIP includes syntax-valid build_pptx_mini.py and stays < 1 MB', async () => {
     const outDir = await makeTempDir('pack-v6-real-repo-');
-    const geminiZipPath = join(outDir, 'lecture-slide-architect-v6.0.0.zip');
-    const pluginZipPath = join(outDir, 'chatgpt-plugin-lecture-slide-architect-v6.0.0.zip');
+    const geminiZipPath = join(outDir, 'lecture-slide-architect-v6.0.1.zip');
+    const pluginZipPath = join(outDir, 'chatgpt-plugin-lecture-slide-architect-v6.0.1.zip');
 
-    // Verify skill directory passes strict v6.0.0 budget (<= 2750 est. tokens / <= 8800 chars)
+    // Verify skill directory passes strict v6.0.1 budget (<= 2750 est. tokens / <= 8800 chars)
     const skillDir = join(REPO_ROOT, 'skills', 'lecture-slide-architect');
     const schemaSrc = join(REPO_ROOT, 'src', 'schemas', 'slide-schema.json');
     const skillCheck = validateSkillDir(skillDir, schemaSrc);
@@ -639,5 +702,19 @@ describe('packSkillZip and runPack', () => {
       'skills/lecture-slide-architect/scripts/build_pptx_mini.py'
     );
     expect(pluginPacked.uncompressedBytes).toBeLessThan(1024 * 1024);
+
+    // Extract packaged build_pptx_mini.py from the ZIP and verify syntax via Python py_compile
+    const extractedPy = join(outDir, 'extracted_build_pptx_mini.py');
+    execFileSync(
+      'python3',
+      [
+        '-c',
+        'import py_compile, sys, zipfile; zf = zipfile.ZipFile(sys.argv[1], "r"); open(sys.argv[2], "wb").write(zf.read("skills/lecture-slide-architect/scripts/build_pptx_mini.py")); zf.close(); py_compile.compile(sys.argv[2], doraise=True)',
+        pluginZipPath,
+        extractedPy,
+      ],
+      { encoding: 'utf-8' }
+    );
+    expect(existsSync(extractedPy)).toBe(true);
   });
 });

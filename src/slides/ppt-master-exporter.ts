@@ -9,7 +9,7 @@
 import { mkdir, writeFile } from 'fs/promises';
 import { dirname, resolve } from 'path';
 import type { NormalizedSlideData, SlideData, SlideItem } from '../schema-validator.js';
-import { getTheme, parseColor, type ColorPalette } from './themes.js';
+import { getTheme, getThemeNames, parseColor, type ColorPalette } from './themes.js';
 
 export interface PptMasterExportResult {
   path: string;
@@ -18,8 +18,66 @@ export interface PptMasterExportResult {
 }
 
 const HEX_COLOR_RE = /^#?[0-9A-Fa-f]{6}$/;
-const MATH_SYMBOL_RE =
-  /[τπΩμΣΔλφωθαβγ±×÷≈≠≤≥≪≫∞∫∑√∂∈∉⊂⊃∪∩→↔⇒⇔]|\\(?:frac|sqrt|sum|int|alpha|beta|gamma|tau|pi|omega|cdot|times)\b|\b(?:sin|cos|tan|log|ln)\s*\(|[A-Za-z0-9]\s*[=≈≤≥≪≫]\s*[A-Za-z0-9(]/;
+const KNOWN_THEMES = new Set<string>(getThemeNames());
+const SKIP_SPEC_KEYS = new Set([
+  '_purpose',
+  'id',
+  'from',
+  'to',
+  'direction',
+  'layoutHint',
+  'shape',
+  'type',
+  'theme',
+  'renderFormat',
+]);
+
+/**
+ * Match genuine mathematical notation (operators, powers, trig/log/frac functions,
+ * LaTeX `$...$`, bitwise/modulo/multi-term equations) while avoiding false positives
+ * on prose arrows (`→`) or bare status flags (`C=1`, `V=0`).
+ */
+const MATH_SYMBOL_RE = new RegExp(
+  [
+    '[∑∫√±≤≥≠≈×÷²³ⁿ≪≫∞∂∈∉⊂⊃∪∩⊕τπΩμΣΔλφωθαβγ]',
+    '(?:[A-Za-z0-9)\\]]\\s*\\^\\s*(?:[A-Za-z0-9(\\-−]|\\{)|\\b2\\^)',
+    '\\\\(?:frac|sqrt|sum|int|alpha|beta|gamma|tau|pi|omega|cdot|times|bmod|pmod)\\b',
+    '\\b(?:sin|cos|tan|log|ln)(?:_?\\d+)?\\s*\\(',
+    '\\b(?:log_?\\d+)\\b',
+    '\\bfrac\\s*[({]',
+    '(?<!\\\\)\\$(?:[A-Za-z\\\\](?:[^$\\n]*[^\\s$\\n])?|\\d[^$\\n]*[\\\\^_=+*/<>][^$\\n]*[^\\s$\\n])\\$',
+    '[A-Za-z0-9_)\\]]+\\s*=\\s*[^=\\n]*\\b(?:XOR|mod)\\b',
+    '\\b[A-Za-z0-9_)\\]]+\\s+(?:XOR|mod)\\s+[A-Za-z0-9_(~\\[]+',
+    '(?:[A-Za-z0-9_)\\]]\\s*[+−*/]\\s*[A-Za-z0-9_(~]+\\s*=|=\\s*[^=\\n]*[+−*/]\\s*[A-Za-z0-9_(])',
+  ].join('|')
+);
+
+/**
+ * Build a Markdown fenced code delimiter strictly longer than any backtick run
+ * contained inside `content`, preventing embedded triple backticks from breaking out.
+ */
+function makeFence(content: string): string {
+  const matches = content.match(/`+/g);
+  let maxBacktickRun = 0;
+  if (matches) {
+    for (const run of matches) {
+      if (run.length > maxBacktickRun) {
+        maxBacktickRun = run.length;
+      }
+    }
+  }
+  return '`'.repeat(Math.max(3, maxBacktickRun + 1));
+}
+
+function safeGetTheme(rawName: unknown): { themeName: string; palette: ColorPalette } {
+  if (typeof rawName === 'string') {
+    const trimmed = rawName.trim();
+    if (trimmed.length > 0 && KNOWN_THEMES.has(trimmed)) {
+      return { themeName: trimmed, palette: { ...getTheme(trimmed) } };
+    }
+  }
+  return { themeName: 'education', palette: { ...getTheme('education') } };
+}
 
 function toHexWithHash(raw: unknown, fallback: string): string {
   if (typeof raw === 'string' && HEX_COLOR_RE.test(raw.trim())) {
@@ -30,31 +88,38 @@ function toHexWithHash(raw: unknown, fallback: string): string {
 
 function resolveDeckPalette(data: SlideData): { themeName: string; palette: ColorPalette } {
   const raw = data as unknown as Record<string, unknown>;
-  const themeName =
-    typeof raw.theme === 'string' && raw.theme.trim().length > 0 ? raw.theme.trim() : 'education';
-  const base = getTheme(themeName);
+  const { themeName, palette: base } = safeGetTheme(raw.theme);
 
   const defaultStyle =
-    raw.defaultStyle && typeof raw.defaultStyle === 'object'
+    raw.defaultStyle && typeof raw.defaultStyle === 'object' && !Array.isArray(raw.defaultStyle)
       ? (raw.defaultStyle as Record<string, unknown>)
       : undefined;
   const dsPalette =
-    defaultStyle?.colorPalette && typeof defaultStyle.colorPalette === 'object'
+    defaultStyle?.colorPalette &&
+    typeof defaultStyle.colorPalette === 'object' &&
+    !Array.isArray(defaultStyle.colorPalette)
       ? (defaultStyle.colorPalette as Record<string, unknown>)
       : undefined;
   const deckPalette =
-    data.colorPalette && typeof data.colorPalette === 'object'
+    data.colorPalette && typeof data.colorPalette === 'object' && !Array.isArray(data.colorPalette)
       ? (data.colorPalette as Record<string, unknown>)
       : undefined;
 
+  // Unified H6 precedence: defaultStyle.colorPalette > data.colorPalette > data.theme > education
   const pick = (key: keyof ColorPalette): string => {
-    const fromDeck = deckPalette?.[key];
-    if (typeof fromDeck === 'string' && HEX_COLOR_RE.test(fromDeck.trim())) {
-      return toHexWithHash(fromDeck, base[key]);
-    }
-    const fromDefaultStyle = dsPalette?.[key];
+    const fromDefaultStyle =
+      dsPalette && Object.prototype.hasOwnProperty.call(dsPalette, key)
+        ? dsPalette[key]
+        : undefined;
     if (typeof fromDefaultStyle === 'string' && HEX_COLOR_RE.test(fromDefaultStyle.trim())) {
       return toHexWithHash(fromDefaultStyle, base[key]);
+    }
+    const fromDeck =
+      deckPalette && Object.prototype.hasOwnProperty.call(deckPalette, key)
+        ? deckPalette[key]
+        : undefined;
+    if (typeof fromDeck === 'string' && HEX_COLOR_RE.test(fromDeck.trim())) {
+      return toHexWithHash(fromDeck, base[key]);
     }
     return toHexWithHash(base[key], base[key]);
   };
@@ -71,11 +136,65 @@ function resolveDeckPalette(data: SlideData): { themeName: string; palette: Colo
   };
 }
 
+function extractSlidePaletteOverride(
+  slide: SlideItem,
+  deckPalette: ColorPalette
+): Array<{ role: keyof ColorPalette; hex: string }> {
+  const styleObj =
+    slide.style && typeof slide.style === 'object' && !Array.isArray(slide.style)
+      ? (slide.style as Record<string, unknown>)
+      : undefined;
+  const rawPal =
+    styleObj?.colorPalette &&
+    typeof styleObj.colorPalette === 'object' &&
+    !Array.isArray(styleObj.colorPalette)
+      ? (styleObj.colorPalette as Record<string, unknown>)
+      : undefined;
+  if (!rawPal) return [];
+
+  const keys: Array<keyof ColorPalette> = ['primary', 'secondary', 'accent', 'text', 'background'];
+  const validEntries: Array<{ role: keyof ColorPalette; hex: string }> = [];
+  let differsFromDeck = false;
+
+  for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(rawPal, key)) continue;
+    const val = rawPal[key];
+    if (typeof val === 'string' && HEX_COLOR_RE.test(val.trim())) {
+      const hex = `#${parseColor(val.trim()).toUpperCase()}`;
+      validEntries.push({ role: key, hex });
+      if (hex !== deckPalette[key].toUpperCase()) {
+        differsFromDeck = true;
+      }
+    }
+  }
+
+  return differsFromDeck ? validEntries : [];
+}
+
 function escapeMdTableCell(text: unknown): string {
   return String(text ?? '')
     .replace(/\|/g, '\\|')
     .replace(/\r?\n/g, ' ')
     .trim();
+}
+
+function collectSpecTextValues(node: unknown, out: string[]): void {
+  if (typeof node === 'string') {
+    out.push(node);
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectSpecTextValues(item, out);
+    }
+    return;
+  }
+  if (node && typeof node === 'object') {
+    for (const [key, val] of Object.entries(node as Record<string, unknown>)) {
+      if (SKIP_SPEC_KEYS.has(key)) continue;
+      collectSpecTextValues(val, out);
+    }
+  }
 }
 
 function hasMathContent(slide: SlideItem): boolean {
@@ -88,11 +207,7 @@ function hasMathContent(slide: SlideItem): boolean {
   if (slide.visual?.description) chunks.push(slide.visual.description);
   if (slide.visual?.renderDescription) chunks.push(slide.visual.renderDescription);
   if (slide.visual?.visualSpec) {
-    try {
-      chunks.push(JSON.stringify(slide.visual.visualSpec));
-    } catch {
-      // ignore unserializable
-    }
+    collectSpecTextValues(slide.visual.visualSpec, chunks);
   }
   return MATH_SYMBOL_RE.test(chunks.join('\n'));
 }
@@ -197,7 +312,7 @@ function buildPacingSummary(slides: SlideItem[]): string[] {
   return lines;
 }
 
-function formatSlideSection(slide: SlideItem): string[] {
+function formatSlideSection(slide: SlideItem, deckPalette: ColorPalette): string[] {
   const lines: string[] = [];
   const slideType = slide.type || 'content';
   const title = slide.title || `Slide ${slide.slideNumber}`;
@@ -228,6 +343,13 @@ function formatSlideSection(slide: SlideItem): string[] {
     lines.push(
       `- **Self-Reading Hint (TỰ HỌC):** Yes${slide.selfReadingNote ? ` — ${slide.selfReadingNote}` : ''}`
     );
+  }
+  const paletteOverride = extractSlidePaletteOverride(slide, deckPalette);
+  if (paletteOverride.length > 0) {
+    const overrideStr = paletteOverride
+      .map((entry) => `${entry.role}=\`${entry.hex}\``)
+      .join(', ');
+    lines.push(`- **Color Palette Override:** ${overrideStr}`);
   }
   if (Array.isArray(slide.keyTerms) && slide.keyTerms.length > 0) {
     lines.push(`- **Key Terms:** ${slide.keyTerms.join(', ')}`);
@@ -304,19 +426,23 @@ function formatSlideSection(slide: SlideItem): string[] {
     }
 
     if (v.visualSpec && typeof v.visualSpec === 'object' && Object.keys(v.visualSpec).length > 0) {
+      const jsonContent = JSON.stringify(v.visualSpec, null, 2);
+      const fence = makeFence(jsonContent);
       lines.push('');
       lines.push('**`visualSpec` JSON:**');
-      lines.push('```json');
-      lines.push(JSON.stringify(v.visualSpec, null, 2));
-      lines.push('```');
+      lines.push(`${fence}json`);
+      lines.push(jsonContent);
+      lines.push(fence);
     }
 
     if (v.mermaidExport?.code && v.mermaidExport.code.trim().length > 0) {
+      const mermaidCode = v.mermaidExport.code.trim();
+      const fence = makeFence(mermaidCode);
       lines.push('');
       lines.push('**`mermaidExport`:**');
-      lines.push('```mermaid');
-      lines.push(v.mermaidExport.code.trim());
-      lines.push('```');
+      lines.push(`${fence}mermaid`);
+      lines.push(mermaidCode);
+      lines.push(fence);
     }
     lines.push('');
   }
@@ -422,7 +548,7 @@ export function formatPptMasterHandoff(data: NormalizedSlideData): string {
     '### Typography, WCAG & Safe-Zone Rules',
     '',
     '- **Fonts:** Vietnamese Unicode-safe sans-serif stack (`Segoe UI`, `Roboto`, `Noto Sans`, `Arial`).',
-    '- **Type Scale:** Title `32–40pt` bold (`44pt` max on cover), Body/Bullets `20–24pt`, Callouts `14–16pt`, Captions `14–16pt`, Footer/Citations `10pt`.',
+    '- **Type Scale (Skill Gate #8):** Title `32–40pt` bold (`44pt` max on cover), Body `24–26pt`, Bullets `>= 22–24pt`, Callouts `18–20pt`, Captions `>= 18–20pt`, Footer/Citations `10–12pt`.',
     '- **WCAG Accessibility:** Enforce minimum `WCAG AA (>= 4.5:1)` contrast for body text and `>= 3.0:1` for large titles/graphics; always populate image `altText`.',
     '- **Safe-Zone Margin:** Maintain a minimum `30px` (`~0.35in`) outer safe-zone margin on all four edges; never overlap bullets, callout cards, visuals, citations, or slide numbers.',
     '- **Native Math (OMML):** Where slides carry an OMML Native-Math Hint, use native Office Math (`<a14:m>`) equations instead of bitmap formulas.',
@@ -436,7 +562,7 @@ export function formatPptMasterHandoff(data: NormalizedSlideData): string {
   ];
 
   for (const slide of slides) {
-    lines.push(...formatSlideSection(slide));
+    lines.push(...formatSlideSection(slide, palette));
   }
 
   return lines.join('\n').trimEnd() + '\n';

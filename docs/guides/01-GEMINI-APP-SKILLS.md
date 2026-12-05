@@ -1,20 +1,20 @@
-# Hướng dẫn 01: Gemini App Skills (`@gmail.com`, v6.0.0)
+# Hướng dẫn 01: Gemini App Skills (`@gmail.com`, v6.0.1)
 
 > Dành cho giảng viên dùng **Google cá nhân (`@gmail.com`, 18+)** — thiết lập **0-code trong < 2 phút**, có **2 lối xuất slide không cần cài CLI**.
 
 > [!WARNING]
 > **Mốc chuyển đổi bắt buộc:** Gemini Personal Gems (18+) đã chỉ đọc từ **17/11/2026** và bị **xóa vĩnh viễn ngày 16–17/12/2026**. Hãy chuyển sang **Gemini App Skills** dưới đây.
-> *(Tài khoản trường **`.edu.vn`**: Gems vẫn chạy đến ít nhất **01/06/2027** — xem [Hướng dẫn 03](03-GEMINI-EDU-AND-POWER-USERS.md) bản **v4.5.0**.)*
+> *(Tài khoản trường **`.edu.vn`**: Gems vẫn chạy đến ít nhất **01/06/2027** — xem [Hướng dẫn 03](03-GEMINI-EDU-AND-POWER-USERS.md) bản **v4.5.1**.)*
 
 ---
 
 ## 1. Cài đặt trong 4 bước (< 2 phút)
 
-1. **Tải đúng gói Skill v6.0.0 (không giải nén):**
-   - Tải **`lecture-slide-architect-v6.0.0.zip`** (`SKILL.md` ở gốc ZIP) từ Drive **`GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`** hoặc [GitHub Releases](https://github.com/xuan2261/GEM_OUTLINE_JSON/releases).
-   - *(Không dùng `chatgpt-plugin-lecture-slide-architect-v6.0.0.zip` — gói đó dành riêng cho ChatGPT Web Plugin.)*
+1. **Tải đúng gói Skill v6.0.1 (không giải nén):**
+   - Tải **`lecture-slide-architect-v6.0.1.zip`** (`SKILL.md` ở gốc ZIP) từ Drive **`GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`** hoặc [GitHub Releases](https://github.com/xuan2261/GEM_OUTLINE_JSON/releases).
+   - *(Không dùng `chatgpt-plugin-lecture-slide-architect-v6.0.1.zip` — gói đó dành riêng cho ChatGPT Web Plugin.)*
 2. **Upload vào Gemini App Skills (trên trình duyệt máy tính):**
-   - Mở [gemini.google.com](https://gemini.google.com) → **Customize → Skills → Create → Upload** → chọn `lecture-slide-architect-v6.0.0.zip` → Lưu.
+   - Mở [gemini.google.com](https://gemini.google.com) → **Customize → Skills → Create → Upload** → chọn `lecture-slide-architect-v6.0.1.zip` → Lưu.
 3. **Đính kèm giáo trình:** Gắn PDF/DOCX/MD qua **Google Drive** hoặc **Gemini Notebook** (live link).
 4. **Gọi Skill:** Gõ **`/lecture-slide-architect`** (hoặc **`@lecture-slide-architect`**) kèm prompt bên dưới.
 
@@ -43,7 +43,7 @@ Trích KU List, Coverage Matrix (Pending KU = 0) và bảng khung slide gọn t�
   `Xuất 1 file HTML trình chiếu 16:9 offline 0-CDN trọn buổi (inline CSS/JS, bảng & sơ đồ chuẩn tiếng Việt, phím N/F/B/R).`
 - Lưu mã thành `buoi1.html` → mở trực tiếp bằng trình duyệt không cần mạng (`←`/`→` chuyển slide, **`N`** xem ghi chú giảng viên, **`F`** toàn màn hình, **`B`** blackout, **`R`** hiện đáp án trắc nghiệm, `Ctrl+P` in PDF).
 
-*(Học phần nhiều buổi > 15 slide: dùng đầy đủ `RUN STAGE 1` → `RUN STAGE 2A` → `RUN STAGE 2B` → `RUN STAGE 3.5` / `RUN STAGE 4A` như chuẩn v6.0.0.)*
+*(Học phần nhiều buổi > 15 slide: dùng đầy đủ `RUN STAGE 1` → `RUN STAGE 2A` → `RUN STAGE 2B` → `RUN STAGE 3.5` / `RUN STAGE 4A` như chuẩn v6.0.1.)*
 
 ---
 
@@ -62,6 +62,6 @@ Trích KU List, Coverage Matrix (Pending KU = 0) và bảng khung slide gọn t�
 | **Cần cập nhật skill lên bản mới** | Tải `.zip` mới và **upload lại trên trình duyệt máy tính** tại `Customize → Skills`. |
 | **Stage 2A báo `Pending KU > 0`** | Gõ **`FIX COVERAGE GAP`** trước khi xuất slide. |
 | **Slide tràn chữ (>6 bullets) hoặc hình lệch sách** | Gõ **`REGENERATE SLIDE X`** hoặc **`EXPAND VISUAL SPEC for Slide X`**. |
-| **Soát lại đủ 12 cổng chất lượng v6.0.0** | Gõ **`CONSISTENCY CHECK`** (Coverage, Essay→MCQ, cap ≤18/45p, notes, margin 30px). |
+| **Soát lại đủ 13 cổng kiểm định v6.0.1** | Gõ **`CONSISTENCY CHECK`** (Coverage, Essay→MCQ, `visualSpec`, cap ≤18/45p, notes, margin 30px). |
 
-**Liên kết nhanh:** [`SKILL.md`](../../skills/lecture-slide-architect/SKILL.md) · [02: ChatGPT Plugins & Projects](02-CHATGPT-PROJECTS-AND-PLUGINS.md) · [03: `.edu.vn` v4.5.0 & Coding Agents](03-GEMINI-EDU-AND-POWER-USERS.md) · [`README.md`](../../README.md)
+**Liên kết nhanh:** [`SKILL.md`](../../skills/lecture-slide-architect/SKILL.md) · [02: ChatGPT Plugins & Projects](02-CHATGPT-PROJECTS-AND-PLUGINS.md) · [03: `.edu.vn` v4.5.1 & Coding Agents](03-GEMINI-EDU-AND-POWER-USERS.md) · [`README.md`](../../README.md)

@@ -1,8 +1,8 @@
-# UNIVERSAL JSON → BANANA-READY JSON (Mapping Guide) v4.5.0
+# UNIVERSAL JSON → BANANA-READY JSON (Mapping Guide) v4.5.1
 
 > **Summary:** Universal JSON (25 canonical types, 11 visual kinds) → Banana JSON (4 types, archived compat) mapping rules.
 
-**Version:** 4.5.0 | **Updated:** 2026-12-05 | **Synced with MASTER_SPEC:** ✓
+**Version:** 4.5.1 | **Updated:** 2026-12-05 | **Synced with MASTER_SPEC:** ✓
 
 Mục tiêu: chuyển Universal JSON (Stage 4A) sang **Banana-ready JSON** (Stage 4B) cho Nano Banana JSON mode. *(Gợi ý hiện đại 2026: để xuất Google Slides/PPTX miễn phí, dùng quy trình **2 bước Gem → Gemini Canvas** từ dàn ý đã chốt `Pending = 0`; hoặc chạy **Stage 3.5 `EDU_DS_V1_MINI`** trong `02_PROMPTS.md` cho Google Slides AI.)*
 
@@ -11,7 +11,7 @@ Mục tiêu: chuyển Universal JSON (Stage 4A) sang **Banana-ready JSON** (Stag
 ## A) Đầu vào (Universal JSON — Stage 4A)
 - Core: `slideNumber`, `title`, `type` (25 canonical §9), `session`, `section`, `coveredKUs[]`, `objective`
 - Text: `bulletsOnSlide[]` (4–6 cho Core/Closing Level 2–3; 0–6 [ưu tiên 0–3 mở đầu/phân cách] cho 13 Level 1 types; 10–16 từ), `notesElaboration[]` (20–35 từ/bullet), `speakerNotes` (80–120 từ văn nói), `sources[]`
-- Visual: `mode`, `criticality`, `sourceAnchor`, `kind` (11 canonical §11), `description`, `renderDescription` *(ưu tiên)*, `altText`, `mustIncludeLabels`, `mustNotInclude`, `allowedSymbols`, `visualSpec` *(documentation only — không xuất ra Banana)*
+- Visual: `mode`, `criticality`, `sourceAnchor`, `kind` (11 canonical §11), `description`, `renderDescription` *(ưu tiên)*, `altText`, `mustIncludeLabels`, `mustNotInclude`, `allowedSymbols`, `visualSpec` *(dữ liệu cấu trúc hoạt động cho 9 structured kinds trong `json2slides` / `build_pptx_mini.py` — lược bỏ khi xuất sang Banana JSON)*
 
 ---
 
@@ -130,4 +130,4 @@ Mục tiêu: chuyển Universal JSON (Stage 4A) sang **Banana-ready JSON** (Stag
 
 ---
 
-*UNIVERSAL JSON → BANANA-READY JSON v4.5.0 | 2026-12-05 | Synced with MASTER_SPEC v4.5.0*
+*UNIVERSAL JSON → BANANA-READY JSON v4.5.1 | 2026-12-05 | Synced with MASTER_SPEC v4.5.1*

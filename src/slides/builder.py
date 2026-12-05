@@ -1,5 +1,7 @@
 """Slide Builder - Main class for building PowerPoint presentations."""
 import logging
+import re
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -15,6 +17,17 @@ from .layouts import get_layout_index
 from .styler import SlideStyler
 
 logger = logging.getLogger(__name__)
+
+
+def _slugify_deck_name(name: Any, default: str = 'presentation') -> str:
+    """Convert deckName into a safe single-segment filename stem (no path traversal)."""
+    if not isinstance(name, str) or not name.strip():
+        return default
+    replaced = name.replace('đ', 'd').replace('Đ', 'D')
+    normalized = unicodedata.normalize('NFKD', replaced)
+    ascii_only = ''.join(ch for ch in normalized if not unicodedata.combining(ch))
+    slug = re.sub(r'[^A-Za-z0-9_-]+', '-', ascii_only).strip('-_').lower()
+    return slug or default
 
 
 class SlideBuilder:
@@ -153,10 +166,11 @@ class SlideBuilder:
             p.text = bullet
             p.level = 0
 
-            # Check for sub-bullets (starting with -)
-            if bullet.strip().startswith('-'):
+            # Check for sub-bullets (require trailing space so negative numbers like -128 stay intact)
+            trimmed = bullet.strip()
+            if trimmed.startswith('- ') or trimmed.startswith('– '):
                 p.level = 1
-                p.text = bullet.strip()[1:].strip()
+                p.text = trimmed[2:].strip()
 
             self.styler.style_bullet(p)
 
@@ -249,7 +263,7 @@ def build_presentation(
     builder.build(json_data, visual_map)
 
     if output_path is None:
-        deck_name = json_data.get('deckName', 'presentation')
-        output_path = Path(f"{deck_name}.pptx")
+        safe_name = _slugify_deck_name(json_data.get('deckName', 'presentation'))
+        output_path = Path(f"{safe_name}.pptx")
 
     return builder.save(output_path)

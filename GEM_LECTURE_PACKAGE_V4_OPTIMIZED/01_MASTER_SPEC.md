@@ -1,4 +1,4 @@
-# UNIVERSAL ACADEMIC SLIDE GENERATOR — EDU MASTER SPEC v4.5.0
+# UNIVERSAL ACADEMIC SLIDE GENERATOR — EDU MASTER SPEC v4.5.1
 
 > **Summary:** Core specification — SSOT for all rules, pipeline, 25 slide types, 11 visual kinds, JSON schema, and design system.
 
@@ -6,7 +6,7 @@
 > - Khi Gem tạo nội dung, phải tuân thủ spec này.
 > - "Tài liệu nguồn" = tài liệu user đã upload/đính kèm cho Gem trong Knowledge.
 
-**Version:** 4.5.0 | **Updated:** 2026-12-05
+**Version:** 4.5.1 | **Updated:** 2026-12-05
 
 ---
 
@@ -350,7 +350,7 @@ Nếu không tìm thấy thông tin thời gian: ghi "(không thấy mục THỜ
 BaseSlidesKU = ceil( KU_count × slidesPerKU )
 ```
 
-Công thức thống nhất chuẩn đại học (đồng nhất 100% với Agent Skill v6.0.0): **`BaseSlidesKU = ceil(KU_count × 1.5)`** (`1.5` core slides/KU mặc định):
+Công thức thống nhất chuẩn đại học (đồng nhất 100% với Agent Skill v6.0.1): **`BaseSlidesKU = ceil(KU_count × 1.5)`** (`1.5` core slides/KU mặc định):
 | Mức độ phức tạp / `DetailLevel` | `slidesPerKU` (core slides/KU) | Ghi chú |
 |---------------------------------|--------------------------------|---------|
 | **Mặc định chuẩn đại học** | **`1.5`** | Tách rõ Concept + Diagram/Example theo EDER |
@@ -611,14 +611,14 @@ Output OUTLINE (Stage 2B) phải thể hiện rõ:
 
 > **Mục tiêu:** Giảm sai lệch với giáo trình bằng cách "khóa" visual.
 
-> **IMPORTANT:** `visualSpec` (nodes/edges JSON) is for **DOCUMENTATION purposes only**.
-> Nano Banana/renderer reads `description` or `renderDescription` field as natural language, NOT the visualSpec JSON structure.
-> Use visualSpec for: manual reconstruction reference, validation checklists, future-proofing for advanced renderers.
+> **IMPORTANT (ACTIVE & REQUIRED):** `visualSpec` là **dữ liệu cấu trúc hoạt động trực tiếp và BẮT BUỘC** cho **9 structured visual kinds** (`table`, `comparison`, `diagram`, `flowchart`, `process`, `timeline`, `tree`, `circuit`, `list`) trong Stage 4A JSON (kiểm định bởi cổng #3 của `lint-gem-output.mjs --strict`, chấp nhận `visualSpec` đầy đủ hoặc `mermaidExport.code`).
+> - `json2slides` (bảng native `addTable`, pure-TS vector SVG, HTML offline) và `build_pptx_mini.py` đọc trực tiếp `visualSpec` để dựng bảng/sơ đồ chính xác.
+> - `renderDescription` dùng song song cho Gemini Canvas / ChatGPT Slides / Google Slides AI / legacy Nano Banana (các công cụ đọc mô tả ngôn ngữ tự nhiên).
 
 ## 11.0 Canonical `visual.kind` (11 giá trị hợp lệ)
 - **Toàn bộ 11 giá trị hợp lệ trong schema:** `diagram`, `table`, `flowchart`, `timeline`, `process`, `image`, `circuit`, `comparison`, `tree`, `list`, `text`.
-- **Nhóm học thuật ưu tiên (Primary Academic):** `diagram | table | flowchart | timeline | process | circuit | comparison | image`.
-- `tree`, `list`, `text` dùng bổ trợ cho sơ đồ cây phân cấp, agenda hoặc slide mở đầu Level 1. **KHÔNG** dùng `icon` hay `icon-grid` (không hợp lệ trong schema).
+- **8 nhóm học thuật ưu tiên (`≥ 40%` cho deck `≥ 5` slides):** `diagram | table | flowchart | timeline | process | circuit | comparison | tree` (bổ trợ: `image`, `list`, `text`).
+- **9 structured kinds (BẮT BUỘC có `visualSpec` gọn hoặc `mermaidExport.code` ở Stage 4A JSON):** `table`, `comparison`, `diagram`, `flowchart`, `process`, `timeline`, `tree`, `circuit`, `list`. **KHÔNG** dùng `icon` hay `icon-grid` (không hợp lệ trong schema).
 
 ## 11.1 Mode (bắt buộc)
 `visual.mode` ∈ **reproduce | reconstruct | conceptual**
@@ -682,10 +682,10 @@ LABELS: [must-include text labels]
 1. If `visual.renderDescription` exists → use directly for `visualization.description`
 2. Fallback: Construct from `visual.description` + `sourceAnchor` + `mode` + constraints
 
-## 11.7 `visualSpec` theo loại (Documentation Only)
-- **Table/Comparison:** `{ "_purpose": "Documentation only", "table": { "columns": [...], "rows": [[...]], "highlight": { "cellsOrColumn": "...", "reason": "..." } } }`
-- **Diagram/Mechanism/Flowchart/Circuit:** `{ "_purpose": "Documentation only", "diagram": { "nodes": [{"id":"N1","label":"..."}], "edges": [{"from":"N1","to":"N2","label":"..."}], "layoutHint": "left-to-right", "legend": [...] } }`
-- **Timeline/Process:** `{ "_purpose": "Documentation only", "process": { "steps": [...], "inputs": [...], "outputs": [...] } }`
+## 11.7 `visualSpec` theo loại (Bắt buộc cho 9 Structured Kinds trong Stage 4A JSON)
+- **Table / Comparison:** `{ "table": { "title": "...", "columns": [...], "rows": [[...]], "highlight": { "cellsOrColumn": "...", "reason": "..." } } }` · `{ "comparison": { "title": "...", "features": [...], "items": [{"name": "...", "features": {...}}] } }`
+- **Diagram / Flowchart / Tree / Circuit:** `{ "diagram": { "direction": "LR|TD", "nodes": [{"id":"N1","label":"..."}], "edges": [{"from":"N1","to":"N2","label":"..."}], "layoutHint": "left-to-right", "legend": [...] } }` *(tương tự cho key `flowchart`, `tree` `{ "root": "...", "children": [...] }`, hoặc `circuit` `{ "type": "...", "components": [...] }`)*
+- **Process / Timeline / List:** `{ "process": { "direction": "LR", "steps": [...], "inputs": [...], "outputs": [...] } }` · `{ "timeline": { "title": "...", "events": [{"period": "...", "items": [...]}] } }` · `{ "list": { "title": "...", "ordered": true, "items": [...] } }`
 
 ## 11.8 Ví dụ VISUAL LOCK hoàn chỉnh
 ```json
@@ -706,7 +706,6 @@ LABELS: [must-include text labels]
     "assumptions": [],
     "validationChecklist": ["Đủ 3 tầng RC?", "Chiều hồi tiếp đúng?", "Có nhãn A(ω)?"],
     "visualSpec": {
-      "_purpose": "Documentation only",
       "diagram": {
         "nodes": [{"id": "Vin", "label": "Vin"}, {"id": "Amp", "label": "Khuếch đại A(ω)"}, {"id": "RC", "label": "Mạng RC 3 tầng"}, {"id": "Vout", "label": "Vout"}],
         "edges": [{"from": "Vin", "to": "Amp"}, {"from": "Amp", "to": "Vout"}, {"from": "Vout", "to": "RC", "label": "hồi tiếp"}, {"from": "RC", "to": "Amp", "label": "β"}],
@@ -727,16 +726,16 @@ Nếu thiếu dữ liệu chi tiết: vẫn tạo cấu trúc tối thiểu dự
 ## 11.9 Optional `mermaidExport` (Deterministic Diagram Rendering)
 Chỉ dùng khi cần sơ đồ chính xác cấu trúc (flowchart thuật toán, sequence giao thức, state machine/FSM, ER database, class diagram); không cần cho bảng hay sơ đồ khái niệm đơn giản.
 - Schema: `{ "type": "flowchart|sequence|class|state|er|gantt|mindmap", "code": "<valid Mermaid>", "theme": "neutral|default|forest|dark", "renderFormat": "png|svg|pdf" }`
-- Escape ký tự đặc biệt trong nhãn nếu cần (`#quot;`, `#semi;`). Nếu lỗi cú pháp khi render local (`mmdc`), fallback sang `renderDescription`.
+- Escape ký tự đặc biệt trong nhãn nếu cần (`#quot;`, `#semi;`). Nếu lỗi cú pháp khi render local (`mmdc`), fallback sang pure-TS SVG từ `visualSpec` hoặc `renderDescription`.
 
 ## 11.10 Tóm tắt vai trò các field `visual`
 | Field | Bắt buộc | Đích sử dụng |
 |-------|----------|--------------|
 | `mode`, `kind`, `description`, `altText` | Có | Schema + Accessibility + Renderer |
-| `renderDescription` | Khuyến nghị | Nano Banana / AI image gen (ưu tiên) |
+| `renderDescription` | Khuyến nghị | Gemini Canvas / ChatGPT Slides / Google Slides AI / legacy Nano Banana |
 | `sourceAnchor` + constraints | Khi `reproduce`/`reconstruct` | Khóa bám sát giáo trình |
-| `visualSpec` | Tùy chọn | Documentation / kiểm tra thủ công |
-| `mermaidExport` | Tùy chọn | Render tất định qua `mmdc` |
+| `visualSpec` | **Bắt buộc cho 9 structured kinds** (Stage 4A JSON, cổng #3) | `json2slides` (bảng native `addTable`, pure-TS vector SVG, HTML offline) & `build_pptx_mini.py` |
+| `mermaidExport` | Tùy chọn (hoặc thay thế hợp lệ cho cổng #3) | Render tất định qua `mmdc` |
 
 ---
 
@@ -1085,7 +1084,7 @@ Wrapper cho deck 1-shot (`<= 15` slides) hoặc mỗi batch `3–5` slides: `{ "
     "allowedSymbols": ["..."],
     "assumptions": ["..."],
     "validationChecklist": ["..."],
-    "visualSpec": { "_purpose": "Documentation only", "diagram|table|process": {} },
+    "visualSpec": { "diagram|table|comparison|flowchart|process|timeline|tree|circuit|list": {} },
     "mermaidExport": { "type": "flowchart|sequence|...", "code": "graph LR...", "theme": "neutral", "renderFormat": "png|svg|pdf" }
   },
   "speakerNotes": "... (80–120 từ, script văn nói tự nhiên, đoạn văn hoàn chỉnh, có chuyển ý)",
@@ -1196,7 +1195,7 @@ Wrapper cho deck 1-shot (`<= 15` slides) hoặc mỗi batch `3–5` slides: `{ "
 }
 ```
 
-### QUALITY REPORT (Markdown checklist — khớp 12 cổng kiểm định `lint-gem-output.mjs --strict --session-minutes 45|90`)
+### QUALITY REPORT (Markdown checklist — khớp 13 cổng kiểm định `lint-gem-output.mjs --strict --session-minutes 45|90`)
 ```markdown
 - [ ] Time extraction: có/không? (nêu totalPeriods, periodsPerSession=1 mặc định / 2 nếu override 90p, sessionsCount nếu có)
 - [ ] Pacing assumptions present (~3 phút/slide mặc định + overrides): OK?
@@ -1213,7 +1212,7 @@ Wrapper cho deck 1-shot (`<= 15` slides) hoặc mỗi batch `3–5` slides: `{ "
 - [ ] Speaker notes: 80–120 từ (script văn nói tự nhiên có chuyển ý; ≥ 60 từ min): OK?
 - [ ] Font min: H1 40–46, H2 30–34, Body>=26, Bullets>=22–24, Caption>=18–20: OK?
 - [ ] Accent usage (không làm chữ nhỏ) & WCAG AA (>=4.5:1): OK?
-- [ ] AltText (BẮT BUỘC) cho mọi visual; visualSpec (tùy chọn/khuyến nghị, documentation-only) khi cần kiểm chứng cấu trúc: OK?
+- [ ] AltText (BẮT BUỘC) cho mọi visual; compact visualSpec (hoặc mermaidExport.code) BẮT BUỘC cho 9 structured kinds trong Stage 4A JSON (cổng #3): OK?
 - [ ] Sources present (không rỗng) cho mọi slide trừ `title`/`session_divider`: OK?
 - [ ] Glossary lock consistency: OK?
 - [ ] Safe Zone: uniform margin 30px all sides; signatureOverlay.enabled=false mặc định: OK?
@@ -1266,6 +1265,6 @@ Nếu set `MaxSlidesCap` mà coverage không đủ → phải báo "coverage ris
 
 ---
 
-*UNIVERSAL ACADEMIC SLIDE GENERATOR — EDU MASTER SPEC v4.5.0 | 2026-12-05*
+*UNIVERSAL ACADEMIC SLIDE GENERATOR — EDU MASTER SPEC v4.5.1 | 2026-12-05*
 
 

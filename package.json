@@ -1,6 +1,6 @@
 {
   "name": "json2slides",
-  "version": "6.0.0",
+  "version": "6.0.1",
   "description": "Convert Universal JSON to PowerPoint (PPTX), zero-CDN offline HTML presentations, and ppt-master outlines",
   "type": "module",
   "main": "dist/index.js",

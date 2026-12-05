@@ -1,10 +1,10 @@
-# PROMPT TEMPLATES — Lecture Hall EDU v4.5.0
+# PROMPT TEMPLATES — Lecture Hall EDU v4.5.1
 
-> **Summary:** Copy-paste prompts for Stage 1/1.1/2A/2B/3/3.5/4A/4B, 2-step Gem→Canvas handoff & fix commands. SSOT: `01_MASTER_SPEC.md` v4.5.0.
+> **Summary:** Copy-paste prompts for Stage 1/1.1/2A/2B/3/3.5/4A/4B, 2-step Gem→Canvas handoff & fix commands. SSOT: `01_MASTER_SPEC.md` v4.5.1.
 
-**Version:** 4.5.0 | **Updated:** 2026-12-05 | **Synced with MASTER_SPEC:** ✓
+**Version:** 4.5.1 | **Updated:** 2026-12-05 | **Synced with MASTER_SPEC:** ✓
 
-> **Quick Ref (`01_MASTER_SPEC.md`):** Pipeline A–H (§4) | Coverage Gate (§1.3) | Check-Previous Essay→MCQ 2 slides/buổi 45p (§6) | Session Cap 10–15 [Core 6–11], hard cap 18 (90p opt-in: 20–30 / 35) & `BaseSlidesKU = ceil(KU × 1.5)` (§8) | 25 Canonical Types (§9) | Bullets 4–6 Core / 0–6 [0–3 preferred] cho 13 Level 1 types & Oral Notes 80–120 từ (§10) | VISUAL LOCK & 11 `visual.kind` (§11) | 16:9 & Safe Margin 30px (§15) | JSON Schema (hỗ trợ tùy chọn root `defaultStyle` v6.0) & 12 cổng kiểm định (§16).
+> **Quick Ref (`01_MASTER_SPEC.md`):** Pipeline A–H (§4) | Coverage Gate (§1.3) | Check-Previous Essay→MCQ 2 slides/buổi 45p (§6) | Session Cap 10–15 [Core 6–11], hard cap 18 (90p opt-in: 20–30 / 35) & `BaseSlidesKU = ceil(KU × 1.5)` (§8) | 25 Canonical Types (§9) | Bullets 4–6 Core / 0–6 [0–3 preferred] cho 13 Level 1 types & Oral Notes 80–120 từ (§10) | VISUAL LOCK & 11 `visual.kind` (§11) | 16:9 & Safe Margin 30px (§15) | JSON Schema (hỗ trợ tùy chọn root `defaultStyle` v6.0) & 13 cổng kiểm định (§16).
 
 ---
 
@@ -119,7 +119,7 @@ Mỗi slide gồm:
 ### SLIDE XX: [Title]
 - METADATA: Slide XX | Type (25 canonical) | Session | Section | Covered KUs | Density | Objective | Pacing
 - CONTENT: Bullets (4–6, max 6, 10–16 từ cho Core/Closing Level 2–3; 0–6 [ưu tiên 0–3 mở đầu/phân cách] cho 13 Level 1 types) | Notes elaboration (20–35 từ/bullet) | [chỉ ghi các box/terms thực sự có, lược bỏ nếu không áp dụng]
-- VISUAL (LOCK): Mode | Criticality | SourceAnchor | Kind (11 canonical) | Description | RenderDescription | Caption | LayoutIntent (60/40) | MustInclude / MustNotInclude / AllowedSymbols | VisualSpec (tùy chọn) | AltText (BẮT BUỘC)
+- VISUAL (LOCK): Mode | Criticality | SourceAnchor | Kind (11 canonical) | Description | RenderDescription | Caption | LayoutIntent (60/40) | MustInclude / MustNotInclude / AllowedSymbols | VisualSpec (bắt buộc ở Stage 4A JSON cho 9 structured kinds) | AltText (BẮT BUỘC)
 - STYLE (§15): Palette Education/Learning (#2E5266/#6E8898/#9FB1BC/#2C3E50/#FFFFFF, WCAG AA >=4.5:1) | Typography H1 40–46, H2 30–34, Body >=26, Bullets >=22–24, Caption >=18–20 | 16:9 | marginPx: 30 | signatureOverlay.enabled=false | Animation Appear/Fade/None | Style mapping (§15.8)
 - SPEAKER NOTES: [80–120 từ, script văn nói tự nhiên có chuyển ý]
 - SOURCES: [file + mục/đoạn/trang — KHÔNG RỖNG]
@@ -189,15 +189,15 @@ Xuất UNIVERSAL JSON theo đúng schema `01_MASTER_SPEC.md` §16.1:
 - 1 buổi 45p (<=15 slides): xuất trọn 1 lần (single-shot; nếu bị cắt gõ `RESUME FROM SLIDE X`). Deck >15 slides: chia lô 3–5 slides/lô theo BATCHING PROTOCOL rồi ghép bằng `json2slides merge`.
 - Tùy chọn v6.0: có thể đặt `theme` và `defaultStyle` 1 lần ở root (bỏ lặp `style` trên từng slide & `notesElaboration` tùy chọn để tiết kiệm ~28% token), hoặc giữ `style` đầy đủ từng slide.
 
-⚠️ RÀNG BUỘC CỨNG MỖI SLIDE JSON (khớp 12 cổng kiểm định `lint-gem-output.mjs --strict --session-minutes 45|90`):
-- `type`: 1 trong 25 canonical types (§9); `visual.kind`: 1 trong 11 canonical kinds (§11); có compact `visualSpec` cho 9 structured kinds khi dựng bằng `json2slides`.
+⚠️ RÀNG BUỘC CỨNG MỖI SLIDE JSON (khớp 13 cổng kiểm định `lint-gem-output.mjs --strict --session-minutes 45|90`):
+- `type`: 1 trong 25 canonical types (§9); `visual.kind`: 1 trong 11 canonical kinds (§11); compact `visualSpec` (hoặc `mermaidExport.code`) BẮT BUỘC cho 9 structured kinds (`table|comparison|diagram|flowchart|process|timeline|tree|circuit|list`).
 - `bulletsOnSlide`: 4–6 bullets (max 6, 10–16 từ) cho Core/Closing Level 2–3; 0–6 (ưu tiên 0–3 mở đầu/phân cách/tham khảo/phụ lục) cho 13 LEVEL_1_TYPES; lược bỏ field tùy chọn không áp dụng (KHÔNG ghi "N/A").
 - `speakerNotes`: 80–120 từ, script văn nói tự nhiên có chuyển ý; `sources`: không rỗng (trừ title/session_divider); `visual.altText`: bắt buộc; `coveredKUs`: bắt buộc trên 9 core content types.
 - `defaultStyle` ở root (hoặc `style` trên mỗi slide): `ratio: "16:9"`, `marginPx: 30`, `maxBullets: 6`, `preferredBullets: "4–6"`, `typographyPt` (H1 40–46, H2 30–34, body >=26, bullets >=22–24, caption >=18–20), `signatureOverlay: { "enabled": false, "position": "bottom-right", "heightPx": 24 }`.
 
 ⚠️ SAU DECK / LÔ CUỐI, XUẤT THÊM PHẦN C (§16.2):
 1. COURSE METADATA JSON
-2. QUALITY REPORT CHECKLIST (Time/Session Cap 10–15 slides/buổi 45p [Core 6–11, hard cap ≤18], Essay→MCQ 2 slides/buổi 45p [tùy chọn 90p: 3–4 slides, cap 20–30/35], Pending=0, Visual 100% / ≥40%, Bullets ≤6, Notes 80–120 từ, marginPx=30, AltText & Sources không rỗng, đủ 12 cổng kiểm định).
+2. QUALITY REPORT CHECKLIST (Time/Session Cap 10–15 slides/buổi 45p [Core 6–11, hard cap ≤18], Essay→MCQ 2 slides/buổi 45p [tùy chọn 90p: 3–4 slides, cap 20–30/35], Pending=0, Visual 100% / ≥40%, compact `visualSpec` cho 9 structured kinds, Bullets ≤6, Notes 80–120 từ, marginPx=30, AltText & Sources không rỗng, đủ 13 cổng kiểm định).
 ```
 
 ---
@@ -287,10 +287,10 @@ Giữ nguyên format, root `defaultStyle` (nếu dùng), đủ 18 fields chuẩn
 | VISUAL LOCK & 11 `visual.kind` | `01_MASTER_SPEC.md` §11 |
 | Glossary Lock, EDER & Guiding Questions | `01_MASTER_SPEC.md` §12–§13 |
 | Fit Check & Design System (16:9, Safe Margin 30px) | `01_MASTER_SPEC.md` §14–§15 |
-| Output Format, JSON Schema (root `defaultStyle` opt.), 12 cổng kiểm định & Controls | `01_MASTER_SPEC.md` §16–§18 |
+| Output Format, JSON Schema (root `defaultStyle` opt.), 13 cổng kiểm định & Controls | `01_MASTER_SPEC.md` §16–§18 |
 | Stage 3.5 (`EDU_DS_V1_MINI` Prose) & 2-step Gem→Canvas | `04_SLIDE_DESIGN_AND_GEM_KB.md` §2, §17 |
 | Banana Mapping (25 → 4 types, archived compat) | `03_BANANA_MAPPING.md` |
 
 ---
 
-*PROMPT TEMPLATES v4.5.0 | 2026-12-05 | Synced with MASTER_SPEC v4.5.0*
+*PROMPT TEMPLATES v4.5.1 | 2026-12-05 | Synced with MASTER_SPEC v4.5.1*

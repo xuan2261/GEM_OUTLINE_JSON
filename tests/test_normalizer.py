@@ -200,3 +200,76 @@ class TestNormalizeDeck:
         assert merged == {'layout': {'marginPx': 30}}
         merged['layout']['marginPx'] = 10
         assert only_default['layout']['marginPx'] == 30
+
+    def test_preserve_stage4a_batch_wrapper_without_injecting_deck_fields(self):
+        """Stage 4A batch wrappers omitting deckName/totalSlides keep them omitted."""
+        batch = {
+            'slides': [
+                {'slideNumber': 6, 'title': 'Batch 2 Slide 6'},
+                {'slideNumber': 7, 'title': 'Batch 2 Slide 7'},
+            ]
+        }
+        result = normalize_deck(batch)
+        assert 'deckName' not in result
+        assert 'totalSlides' not in result
+        assert [s['slideNumber'] for s in result['slides']] == [6, 7]
+
+    def test_normalize_visual_kind_none_and_path_traversal_sanitization(self):
+        """visual.kind None normalizes to 'text' and traversal kinds sanitize to 'unknown'."""
+        from src.normalizer import extract_visual_specs, sanitize_kind
+
+        assert normalize_visual({'kind': None})['kind'] == 'text'
+        assert normalize_visual({'kind': '   '})['kind'] == 'text'
+        assert normalize_visual({'kind': '../../../evil'})['kind'] == 'unknown'
+        assert sanitize_kind('foo/bar') == 'unknown'
+        assert sanitize_kind('foo\\bar') == 'unknown'
+        assert sanitize_kind('Flowchart') == 'flowchart'
+
+        specs = extract_visual_specs({
+            'slides': [
+                {'slideNumber': 1, 'title': 'S1', 'visual': {'kind': None}},
+                {'slideNumber': 2, 'title': 'S2', 'visual': {'kind': '../../evil'}},
+            ]
+        })
+        assert len(specs) == 1
+        assert specs[0]['slideNumber'] == 2
+        assert specs[0]['kind'] == 'unknown'
+
+    def test_python_builder_slugifies_deck_name_and_preserves_negative_bullets(self, tmp_path, monkeypatch):
+        """builder.py slugifies deckName against path traversal and preserves '-128' bullets."""
+        from src.slides.builder import _slugify_deck_name, build_presentation
+
+        assert _slugify_deck_name('../../etc/passwd') == 'etc-passwd'
+        assert _slugify_deck_name('Điện tử số — Buổi 2') == 'dien-tu-so-buoi-2'
+        assert _slugify_deck_name('///') == 'presentation'
+
+        monkeypatch.chdir(tmp_path)
+        out = build_presentation({
+            'deckName': '../../escape/evil deck',
+            'slides': [
+                {
+                    'slideNumber': 1,
+                    'title': 'Signed Range',
+                    'type': 'concept',
+                    'bulletsOnSlide': [
+                        '-128 đến +127 là dải 8 bit bù 2',
+                        '- Sub bullet item',
+                    ],
+                }
+            ],
+        })
+        assert out.resolve().parent == tmp_path.resolve()
+        assert out.name == 'escape-evil-deck.pptx'
+        assert out.is_file()
+
+        from pptx import Presentation
+        prs = Presentation(str(out))
+        paras = [
+            (p.text, p.level)
+            for shape in prs.slides[0].shapes
+            if shape.has_text_frame
+            for p in shape.text_frame.paragraphs
+            if p.text.strip()
+        ]
+        assert ('-128 đến +127 là dải 8 bit bù 2', 0) in paras
+        assert ('Sub bullet item', 1) in paras

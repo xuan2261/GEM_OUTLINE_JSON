@@ -1,8 +1,8 @@
-# SLIDE DESIGN & GEM INTEGRATION KB v4.5.0
+# SLIDE DESIGN & GEM INTEGRATION KB v4.5.1
 
-> **Summary:** MASTER-aligned 16:9 visual design patterns, `EDU_DS_V1_MINI` (Stage 3.5) prose guidelines, 2-step Gem→Canvas handoff, Stage 3 workflow & Gem KB. SSOT: `01_MASTER_SPEC.md` v4.5.0.
+> **Summary:** MASTER-aligned 16:9 visual design patterns, `EDU_DS_V1_MINI` (Stage 3.5) prose guidelines, 2-step Gem→Canvas handoff, Stage 3 workflow & Gem KB. SSOT: `01_MASTER_SPEC.md` v4.5.1.
 
-**Version:** 4.5.0 | **Updated:** 2026-12-05 | **Synced with MASTER_SPEC:** ✓
+**Version:** 4.5.1 | **Updated:** 2026-12-05 | **Synced with MASTER_SPEC:** ✓
 
 > **SSOT:** Toàn bộ quy chuẩn cứng về màu, typography, safe zone, coverage, 25 slide types và 11 `visual.kind` nằm tại `01_MASTER_SPEC.md`. File này chỉ bổ sung hướng dẫn bố cục trực quan, sinh prompt Stage 3 / 3.5, 2 bước Gem → Gemini Canvas và tích hợp Gem (KHÔNG lặp lại hay mâu thuẫn với MASTER_SPEC).
 
@@ -55,12 +55,12 @@
 ## §16. Stage 3 — Structured Slide Generation Workflow
 
 1. **Phase 3.1 (Extraction Gate từ Stage 2B — 18 fields chuẩn):** Kiểm tra `type` (25 canonical), `visual.kind` (11 canonical), `bulletsOnSlide` (4–6 max 6 cho Core/Closing Level 2–3; 0–6 [ưu tiên 0–3 mở đầu/phân cách/tham khảo/phụ lục] cho 13 `LEVEL_1_TYPES`), lược bỏ field tùy chọn không áp dụng (không ghi `"N/A"`), `speakerNotes` (80–120 từ văn nói), `visual` (`mode` + `altText` + `renderDescription`), `sources` không rỗng.
-2. **Phase 3.2 (Design System Injection):** Áp đúng ngưỡng cứng ở §17.9 (`01_MASTER_SPEC.md` §15) và đủ **12 cổng kiểm định** (`lint-gem-output.mjs --strict --session-minutes 45|90`).
+2. **Phase 3.2 (Design System Injection):** Áp đúng ngưỡng cứng ở §17.9 (`01_MASTER_SPEC.md` §15) và đủ **13 cổng kiểm định** (`lint-gem-output.mjs --strict --session-minutes 45|90`).
 3. **Phase 3.3 (Output & Batching):** Chọn Stage 3 (Markdown spec cho designer/review) hoặc Stage 3.5 (`EDU_DS_V1_MINI` prose cho Google Slides AI / Nano Banana). Xuất lô 5–8 slides và dừng chờ `CONTINUE` / `TIẾP TỤC` (hoặc single-shot cho 1 buổi 45p `<= 15` slides, phục hồi bằng `RESUME FROM SLIDE X` nếu bị cắt).
 
 ---
 
-## §17. Gem Ecosystem Integration (Lecture Hall EDU v4.5.0)
+## §17. Gem Ecosystem Integration (Lecture Hall EDU v4.5.1)
 
 ### 17.1 Concept Mapping & 2-Step Gem → Gemini Canvas Handoff
 - `SubjectType` → Style/Mood theo `01_MASTER_SPEC.md` §15.8.
@@ -86,9 +86,9 @@
 ---
 
 ## §18. Quick Reference Card
-- **Bắt buộc mọi slide:** `slideNumber`, `title`, `type` (25 canonical), `coveredKUs` (bắt buộc trên 9 core types), `objective`, `bulletsOnSlide` (4–6 Core/Closing; 0–6 [0–3 preferred] cho 13 Level 1 types), `speakerNotes` (80–120 từ), `visual` (`mode`, `kind` ∈ 11, `description`/`renderDescription`, `altText`, compact `visualSpec` cho 9 structured kinds khi dùng `json2slides`), `sources` (không rỗng trừ `title`/`session_divider`), Design Lock (§17.9 — có thể đặt qua root `defaultStyle` v6.0).
+- **Bắt buộc mọi slide:** `slideNumber`, `title`, `type` (25 canonical), `coveredKUs` (bắt buộc trên 9 core types), `objective`, `bulletsOnSlide` (4–6 Core/Closing; 0–6 [0–3 preferred] cho 13 Level 1 types), `speakerNotes` (80–120 từ), `visual` (`mode`, `kind` ∈ 11, `description`/`renderDescription`, `altText`, compact `visualSpec` **bắt buộc** cho 9 structured kinds ở Stage 4A JSON), `sources` (không rỗng trừ `title`/`session_divider`), Design Lock (§17.9 — có thể đặt qua root `defaultStyle` v6.0).
 - **Tùy chọn (lược bỏ khi không áp dụng — KHÔNG ghi `"N/A"`):** `notesElaboration` (tùy chọn ở Stage 4A), `definitionBox`, `rememberBox`, `miniCheck`, `commonMistakes`, `keyTerms` (Level 1), `selfReadingNote` (khi `selfReadingHint=false`), `mermaidExport`, `signatureOverlay` (`enabled: false`).
 
 ---
 
-*SLIDE DESIGN & GEM INTEGRATION KB v4.5.0 | 2026-12-05 | Synced with MASTER_SPEC v4.5.0*
+*SLIDE DESIGN & GEM INTEGRATION KB v4.5.1 | 2026-12-05 | Synced with MASTER_SPEC v4.5.1*

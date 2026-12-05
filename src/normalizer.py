@@ -1,6 +1,9 @@
 """Normalizer - Normalize visualSpec structure for consistency."""
+import re
 from copy import deepcopy
 from typing import Any, Dict, List, Optional
+
+SAFE_KIND_RE = re.compile(r'^[a-z0-9_-]+$')
 
 # Default visualSpec structures per kind
 DEFAULT_SPECS = {
@@ -16,6 +19,19 @@ DEFAULT_SPECS = {
     'list': {'list': {'items': []}},
     'text': {},
 }
+
+
+def sanitize_kind(kind: Any) -> str:
+    """Sanitize a visual kind string to prevent path traversal and invalid filenames.
+
+    Only allows lowercase alphanumeric characters, underscores, and hyphens.
+    """
+    if not isinstance(kind, str):
+        return 'unknown'
+    trimmed = kind.strip().lower()
+    if not trimmed or not SAFE_KIND_RE.match(trimmed):
+        return 'unknown'
+    return trimmed
 
 
 def _merge_dicts(
@@ -56,8 +72,8 @@ def merge_style(
     return _merge_dicts(default_style, slide_style, 2)
 
 
-def normalize_visual(visual: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalize a single visual object.
+def normalize_visual(visual: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Normalize a single visual object and sanitize its kind against path traversal.
 
     Ensures visualSpec has consistent structure based on kind.
 
@@ -67,11 +83,18 @@ def normalize_visual(visual: Dict[str, Any]) -> Dict[str, Any]:
     Returns:
         Normalized visual dictionary
     """
+    if visual is None or not isinstance(visual, dict):
+        return {'kind': 'text'}
     if not visual:
-        return visual
+        return {'kind': 'text', 'visualSpec': {}}
 
     result = deepcopy(visual)
-    kind = result.get('kind', 'text')
+    raw_kind = result.get('kind')
+    if raw_kind is None or (isinstance(raw_kind, str) and raw_kind.strip() == ''):
+        kind = 'text'
+    else:
+        kind = sanitize_kind(raw_kind)
+
     raw_spec = result.get('visualSpec') or {}
     spec = raw_spec if isinstance(raw_spec, dict) else {}
 
@@ -89,10 +112,7 @@ def normalize_visual(visual: Dict[str, Any]) -> Dict[str, Any]:
                     spec[key][subkey] = deepcopy(subvalue)
 
     result['visualSpec'] = spec
-
-    # Ensure kind is set
-    if 'kind' not in result:
-        result['kind'] = 'text'
+    result['kind'] = kind
 
     return result
 
@@ -109,7 +129,7 @@ def normalize_slide(slide: Dict[str, Any]) -> Dict[str, Any]:
     result = deepcopy(slide)
 
     # Normalize visual if present
-    if 'visual' in result:
+    if 'visual' in result and result['visual'] is not None:
         result['visual'] = normalize_visual(result['visual'])
 
     # Ensure required fields have defaults
@@ -126,20 +146,26 @@ def normalize_slide(slide: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def normalize_deck(data: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalize entire slide deck.
+    """Normalize entire slide deck (handles both full deck and Stage 4A batch wrapper).
 
     Args:
-        data: Full JSON data dictionary
+        data: Full JSON data dictionary or Stage 4A batch wrapper
 
     Returns:
         Normalized data dictionary
     """
     result = deepcopy(data)
+    is_batch_wrapper = (
+        ('deckName' not in result or result['deckName'] is None)
+        and ('totalSlides' not in result or result['totalSlides'] is None)
+    )
 
     raw_deck_palette = result.get('colorPalette')
     deck_palette = raw_deck_palette if isinstance(raw_deck_palette, dict) else None
     raw_default_style = result.get('defaultStyle')
     default_style = raw_default_style if isinstance(raw_default_style, dict) else None
+    raw_default_palette = default_style.get('colorPalette') if default_style else None
+    default_style_palette = raw_default_palette if isinstance(raw_default_palette, dict) else None
 
     # Priority: slide.style > defaultStyle > deck.colorPalette
     base_style = merge_style(
@@ -148,7 +174,7 @@ def normalize_deck(data: Dict[str, Any]) -> Dict[str, Any]:
     )
 
     # Normalize each slide and apply deck-level defaultStyle
-    if 'slides' in result:
+    if 'slides' in result and isinstance(result['slides'], list):
         normalized_slides = []
         for s in result['slides']:
             norm_slide = normalize_slide(s)
@@ -163,12 +189,22 @@ def normalize_deck(data: Dict[str, Any]) -> Dict[str, Any]:
             normalized_slides.append(norm_slide)
         result['slides'] = normalized_slides
 
-    # Ensure deckName exists
-    if 'deckName' not in result:
+    # Unify root colorPalette with defaultStyle.colorPalette > deck.colorPalette precedence
+    if deck_palette is not None and default_style_palette is not None:
+        result['colorPalette'] = _merge_dicts(deck_palette, default_style_palette, 1)
+    elif default_style_palette is not None:
+        result['colorPalette'] = deepcopy(default_style_palette)
+
+    # Preserve Stage 4A batch-wrapper semantics (do not inject deckName/totalSlides when omitted)
+    if is_batch_wrapper:
+        return result
+
+    # Ensure deckName exists for full decks
+    if not isinstance(result.get('deckName'), str) or not result['deckName'].strip():
         result['deckName'] = 'Untitled'
 
-    # Ensure totalSlides matches
-    if 'slides' in result:
+    # Ensure totalSlides matches actual slide count
+    if 'slides' in result and isinstance(result['slides'], list):
         result['totalSlides'] = len(result['slides'])
 
     return result
@@ -187,14 +223,20 @@ def extract_visual_specs(data: Dict[str, Any]) -> List[Dict[str, Any]]:
 
     for slide in data.get('slides', []):
         visual = slide.get('visual') or {}
-        if isinstance(visual, dict) and visual and visual.get('kind') != 'text':
-            specs.append({
-                'slideNumber': slide['slideNumber'],
-                'kind': visual.get('kind'),
-                'spec': visual.get('visualSpec') or {},
-                'description': visual.get('description', ''),
-                'mode': visual.get('mode', 'conceptual'),
-            })
+        if isinstance(visual, dict) and visual:
+            raw_kind = visual.get('kind')
+            if raw_kind is None or (isinstance(raw_kind, str) and raw_kind.strip() == ''):
+                kind = 'text'
+            else:
+                kind = sanitize_kind(raw_kind)
+            if kind != 'text':
+                specs.append({
+                    'slideNumber': slide['slideNumber'],
+                    'kind': kind,
+                    'spec': visual.get('visualSpec') or {},
+                    'description': visual.get('description', ''),
+                    'mode': visual.get('mode', 'conceptual'),
+                })
 
     return specs
 

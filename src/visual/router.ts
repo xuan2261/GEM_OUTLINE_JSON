@@ -2,6 +2,7 @@
  * Visual Router - Route visual specs to appropriate generators.
  */
 
+import { readFile } from 'fs/promises';
 import {
   PlaceholderGenerator,
   sanitizeKind,
@@ -14,6 +15,22 @@ import { HTMLGenerator } from './html-generator.js';
 import { ImageGenerator } from './image-generator.js';
 import { VisualCache } from './cache.js';
 import type { SlideData } from '../schema-validator.js';
+
+const STALE_FALLBACK_MARKERS = [
+  'Mermaid CLI not available',
+  'Puppeteer not available',
+  'Placeholder - Visual will be generated',
+];
+
+async function isStalePlaceholderSvg(filePath: string): Promise<boolean> {
+  if (!filePath.toLowerCase().endsWith('.svg')) return false;
+  try {
+    const content = await readFile(filePath, 'utf-8');
+    return STALE_FALLBACK_MARKERS.some((marker) => content.includes(marker));
+  } catch {
+    return false;
+  }
+}
 
 // Generator instances
 const generators = {
@@ -60,10 +77,10 @@ export async function routeVisual(
     mode: visual.mode || 'conceptual',
   };
 
-  // Check cache
+  // Check cache (ignoring stale error placeholder SVGs)
   if (cache) {
     const cached = await cache.get(spec);
-    if (cached) {
+    if (cached && !(await isStalePlaceholderSvg(cached))) {
       return {
         path: cached,
         format: cached.endsWith('.svg') ? 'svg' : 'png',
@@ -79,8 +96,8 @@ export async function routeVisual(
   try {
     const result = await generator.generate(spec, outputDir, slideNumber);
 
-    // Persist in cache
-    if (cache) {
+    // Persist in cache only for genuine rendered visuals (never poison cache with fallback placeholders)
+    if (cache && !result.isFallback) {
       await cache.put(spec, result.path);
     }
 
@@ -88,7 +105,7 @@ export async function routeVisual(
   } catch (error) {
     console.error(`Visual generation failed for ${kind}:`, error);
 
-    // Fall back to placeholder
+    // Fall back to placeholder (never cached)
     return generators.placeholder.generate(spec, outputDir, slideNumber);
   }
 }

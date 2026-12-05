@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Automated GEM Output Linter (v6.0.0 — 45-min default)
+ * Automated GEM Output Linter (v6.0.1 — 45-min default)
  *
  * Zero-dependency Node 22 ESM linter for Stage 3 Markdown prompts and
  * Stage 4A Universal JSON (batch wrapper `{ slides: [...] }` or full deck).
@@ -15,10 +15,10 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 // ---------------------------------------------------------------------------
-// Canonical v6.0.0 Shared Contract constants (45-min default)
+// Canonical v6.0.1 Shared Contract constants (45-min default)
 // ---------------------------------------------------------------------------
 
-export const LINTER_VERSION = 'v6.0.0 (45-min default)';
+export const LINTER_VERSION = 'v6.0.1 (45-min default)';
 
 export const DEFAULT_SESSION_MINUTES = 45;
 
@@ -140,6 +140,109 @@ function isMeaningful(value) {
   return s.length > 0 && !PLACEHOLDER_RE.test(s);
 }
 
+function hasMeaningfulRow(row) {
+  if (Array.isArray(row)) return row.some(isMeaningful);
+  if (row && typeof row === 'object') return Object.values(row).some(isMeaningful);
+  return isMeaningful(row);
+}
+
+function hasMeaningfulNode(node) {
+  if (typeof node === 'string' || typeof node === 'number') return isMeaningful(node);
+  if (node && typeof node === 'object' && !Array.isArray(node)) {
+    return (
+      isMeaningful(node.label) ||
+      isMeaningful(node.name) ||
+      isMeaningful(node.title) ||
+      isMeaningful(node.text) ||
+      isMeaningful(node.id)
+    );
+  }
+  return false;
+}
+
+function hasMeaningfulEdge(edge) {
+  if (!edge || typeof edge !== 'object' || Array.isArray(edge)) return false;
+  return isMeaningful(edge.from) && isMeaningful(edge.to);
+}
+
+function hasMeaningfulComparisonItem(item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+  const hasName =
+    isMeaningful(item.name) || isMeaningful(item.title) || isMeaningful(item.label);
+  if (!hasName) return false;
+  const feats = item.features;
+  if (feats && typeof feats === 'object' && !Array.isArray(feats)) {
+    return Object.entries(feats).some(([k, v]) => isMeaningful(k) && isMeaningful(v));
+  }
+  if (Array.isArray(feats)) {
+    return feats.some(isMeaningful);
+  }
+  return false;
+}
+
+function hasMeaningfulTreeChild(child) {
+  if (typeof child === 'string' || typeof child === 'number') return isMeaningful(child);
+  if (child && typeof child === 'object' && !Array.isArray(child)) {
+    if (
+      isMeaningful(child.label) ||
+      isMeaningful(child.name) ||
+      isMeaningful(child.title) ||
+      isMeaningful(child.text)
+    ) {
+      return true;
+    }
+    if (Array.isArray(child.children)) {
+      return child.children.some(hasMeaningfulTreeChild);
+    }
+  }
+  return false;
+}
+
+function hasMeaningfulTimelineEvent(ev) {
+  if (typeof ev === 'string' || typeof ev === 'number') return isMeaningful(ev);
+  if (ev && typeof ev === 'object' && !Array.isArray(ev)) {
+    if (
+      isMeaningful(ev.period) ||
+      isMeaningful(ev.date) ||
+      isMeaningful(ev.label) ||
+      isMeaningful(ev.title) ||
+      isMeaningful(ev.name) ||
+      isMeaningful(ev.text)
+    ) {
+      return true;
+    }
+    if (Array.isArray(ev.items)) return ev.items.some(isMeaningful);
+  }
+  return false;
+}
+
+function hasMeaningfulStepOrItem(item) {
+  if (typeof item === 'string' || typeof item === 'number') return isMeaningful(item);
+  if (item && typeof item === 'object' && !Array.isArray(item)) {
+    return (
+      isMeaningful(item.label) ||
+      isMeaningful(item.title) ||
+      isMeaningful(item.name) ||
+      isMeaningful(item.text) ||
+      isMeaningful(item.description)
+    );
+  }
+  return false;
+}
+
+function hasMeaningfulComponent(comp) {
+  if (typeof comp === 'string' || typeof comp === 'number') return isMeaningful(comp);
+  if (comp && typeof comp === 'object' && !Array.isArray(comp)) {
+    return (
+      isMeaningful(comp.kind) ||
+      isMeaningful(comp.label) ||
+      isMeaningful(comp.name) ||
+      isMeaningful(comp.value)
+    );
+  }
+  return false;
+}
+
 export function hasPopulatedVisualSpec(visual) {
   if (!visual || typeof visual !== 'object') return false;
   if (isMeaningful(visual.mermaidExport?.code)) return true;
@@ -147,41 +250,59 @@ export function hasPopulatedVisualSpec(visual) {
   const spec = visual.visualSpec;
   if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return false;
 
-  if (Array.isArray(spec.table?.rows) && spec.table.rows.length > 0) return true;
+  if (Array.isArray(spec.table?.rows) && spec.table.rows.some(hasMeaningfulRow)) {
+    return true;
+  }
   if (
-    (Array.isArray(spec.comparison?.items) && spec.comparison.items.length > 0) ||
-    (Array.isArray(spec.comparison?.rows) && spec.comparison.rows.length > 0)
+    (Array.isArray(spec.comparison?.items) &&
+      spec.comparison.items.some(hasMeaningfulComparisonItem)) ||
+    (Array.isArray(spec.comparison?.rows) && spec.comparison.rows.some(hasMeaningfulRow))
   ) {
     return true;
   }
   if (
-    (Array.isArray(spec.diagram?.nodes) && spec.diagram.nodes.length > 0) ||
-    (Array.isArray(spec.diagram?.edges) && spec.diagram.edges.length > 0)
+    (Array.isArray(spec.diagram?.nodes) && spec.diagram.nodes.some(hasMeaningfulNode)) ||
+    (Array.isArray(spec.diagram?.edges) && spec.diagram.edges.some(hasMeaningfulEdge))
   ) {
     return true;
   }
   if (
-    (Array.isArray(spec.flowchart?.nodes) && spec.flowchart.nodes.length > 0) ||
-    (Array.isArray(spec.flowchart?.steps) && spec.flowchart.steps.length > 0) ||
-    (Array.isArray(spec.flowchart?.edges) && spec.flowchart.edges.length > 0)
-  ) {
-    return true;
-  }
-  if (Array.isArray(spec.process?.steps) && spec.process.steps.length > 0) return true;
-  if (Array.isArray(spec.timeline?.events) && spec.timeline.events.length > 0) return true;
-  if (
-    isMeaningful(spec.tree?.root) ||
-    (Array.isArray(spec.tree?.children) && spec.tree.children.length > 0)
+    (Array.isArray(spec.flowchart?.nodes) && spec.flowchart.nodes.some(hasMeaningfulNode)) ||
+    (Array.isArray(spec.flowchart?.steps) &&
+      spec.flowchart.steps.some(hasMeaningfulStepOrItem)) ||
+    (Array.isArray(spec.flowchart?.edges) && spec.flowchart.edges.some(hasMeaningfulEdge))
   ) {
     return true;
   }
   if (
-    (Array.isArray(spec.circuit?.components) && spec.circuit.components.length > 0) ||
-    (isMeaningful(spec.circuit?.type) && String(spec.circuit.type).trim() !== 'generic')
+    Array.isArray(spec.process?.steps) &&
+    spec.process.steps.some(hasMeaningfulStepOrItem)
   ) {
     return true;
   }
-  if (Array.isArray(spec.list?.items) && spec.list.items.length > 0) return true;
+  if (
+    Array.isArray(spec.timeline?.events) &&
+    spec.timeline.events.some(hasMeaningfulTimelineEvent)
+  ) {
+    return true;
+  }
+  if (
+    Array.isArray(spec.tree?.children) &&
+    spec.tree.children.some(hasMeaningfulTreeChild)
+  ) {
+    return true;
+  }
+  if (
+    (Array.isArray(spec.circuit?.components) &&
+      spec.circuit.components.some(hasMeaningfulComponent)) ||
+    (isMeaningful(spec.circuit?.type) &&
+      String(spec.circuit.type).trim().toLowerCase() !== 'generic')
+  ) {
+    return true;
+  }
+  if (Array.isArray(spec.list?.items) && spec.list.items.some(hasMeaningfulStepOrItem)) {
+    return true;
+  }
 
   return false;
 }
@@ -379,9 +500,22 @@ function detectMdSection(line) {
 }
 
 const CONTENT_SUBFIELD_RE =
-  /^\s*(?:[-*•]\s*)?(?:\*\*|__)?(Bullets\s*\(On-slide\)|Notes\s+elaboration|Key\s+terms|Definition\s+box|Remember\s+box|Mini-check|Common\s+mistakes|Guiding\s+questions|Self-reading\s+hint)(?:\*\*|__)?\s*:(?:\*\*|__)?(.*)$/i;
+  /^\s*(?:[-*•]\s*)?(?:\*\*|__)?(Bullets\s*\(On-slide\)|Notes\s+elaboration|Key\s+terms|Definition\s+box|Remember\s+box|Mini-check|Common\s+mistakes|Guiding\s+questions|Self-reading\s+hint|Self-reading\s+note|Objective|Goal|Learning\s+objective|Density\s+level|Pacing|Takeaway|Transition)(?:\*\*|__)?\s*:(?:\*\*|__)?(.*)$/i;
+
+const UNKNOWN_CONTENT_SUBFIELD_RE =
+  /^(?:[-*•]\s+)?(?:\*\*|__)?([A-Za-z][A-Za-z0-9 ()/_-]{0,38}[A-Za-z0-9)])(?:\*\*|__)?\s*:(?:\*\*|__)?(?:\s+(.*)|\s*)$/;
 
 const PURE_MARKDOWN_PUNCT_RE = /^[*_`~:\s]+$/;
+
+function getIndentWidth(line) {
+  let width = 0;
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === ' ') width += 1;
+    else if (line[i] === '\t') width += 2;
+    else break;
+  }
+  return width;
+}
 
 function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
   const slide = {
@@ -400,6 +534,8 @@ function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
 
   let currentSection = null;
   let contentSubfield = null;
+  let bulletsHeaderIndent = 0;
+  let bulletsHeaderIsListItem = false;
   let hasVisualSection = false;
   const visualObj = {};
   const speakerLines = [];
@@ -453,11 +589,15 @@ function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
     }
 
     if (currentSection === 'content') {
+      const rawIndent = getIndentWidth(rawLine);
+      const isListLine = /^[-*•]\s+/.test(trimmed);
       const subMatch = trimmed.match(CONTENT_SUBFIELD_RE);
       if (subMatch) {
         const label = subMatch[1].toLowerCase();
         if (label.startsWith('bullets')) {
           contentSubfield = 'bullets';
+          bulletsHeaderIndent = rawIndent;
+          bulletsHeaderIsListItem = isListLine;
           // Check inline content after colon (skip header-only lines, markdown emphasis markers, and template hints)
           const afterColon = (subMatch[2] || '').trim();
           if (
@@ -475,6 +615,16 @@ function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
       }
 
       if (contentSubfield === 'bullets') {
+        const isAtSiblingLevel =
+          rawIndent <= bulletsHeaderIndent &&
+          (bulletsHeaderIsListItem || !isListLine);
+        if (isAtSiblingLevel) {
+          const unknownMatch = trimmed.match(UNKNOWN_CONTENT_SUBFIELD_RE);
+          if (unknownMatch) {
+            contentSubfield = unknownMatch[1].trim().toLowerCase();
+            continue;
+          }
+        }
         const item = stripBulletPrefix(trimmed);
         if (item && !PURE_MARKDOWN_PUNCT_RE.test(item)) {
           slide.bulletsOnSlide.push(item);
@@ -649,7 +799,7 @@ export function lintDeck(parsedDeck, options = {}) {
       addWarning(
         num,
         'slide-type-legacy',
-        `Legacy slide type "${type}" — prefer a canonical v4.3.0 §9 type (e.g., concept, workflow, conclusion_guidance).`
+        `Legacy slide type "${type}" — prefer a canonical §9 type (e.g., concept, workflow, conclusion_guidance).`
       );
       if (metrics.slideTypes.status === 'PASS') metrics.slideTypes.status = 'WARN';
     } else {
@@ -837,6 +987,49 @@ export function lintDeck(parsedDeck, options = {}) {
     }
   }
 
+  // 7b. Full-deck slideNumber contiguity & sequence gap check (e.g., [1, 2, 5])
+  if (parsedDeck.isFullDeck && seenNumbers.size > 0) {
+    const sortedNums = [...seenNumbers].sort((a, b) => a - b);
+    const missing = [];
+    let expected = 1;
+    for (const sn of sortedNums) {
+      while (expected < sn && missing.length < 10) {
+        missing.push(expected);
+        expected++;
+      }
+      if (expected < sn) {
+        missing.push(`...${sn - 1}`);
+        expected = sn;
+      }
+      if (sn === expected) {
+        expected++;
+      }
+    }
+    while (expected <= slides.length && missing.length < 10) {
+      missing.push(expected);
+      expected++;
+    }
+    if (missing.length > 0) {
+      addError(
+        null,
+        'slide-number-gap',
+        `Full deck has non-contiguous slideNumber sequence (missing: ${missing.join(', ')}).`
+      );
+    } else {
+      for (let i = 0; i < slides.length; i++) {
+        const sn = slides[i]?.slideNumber;
+        if (typeof sn === 'number' && Number.isInteger(sn) && sn !== i + 1) {
+          addError(
+            sn,
+            'slide-number-gap',
+            `Full deck slideNumber out of sequence at position ${i + 1} (expected ${i + 1}, got ${sn}).`
+          );
+          break;
+        }
+      }
+    }
+  }
+
   // 8. Check-previous order per session: ALL check_previous_essay BEFORE first check_previous_mcq
   for (const [sessionName, items] of sessionSlides.entries()) {
     const essays = items.filter((s) => s.type === 'check_previous_essay');
@@ -886,7 +1079,7 @@ export function lintDeck(parsedDeck, options = {}) {
     }
   }
 
-  // 10. Session slide cap (Metric #12):
+  // 10. Session slide cap (Metric #13 — 13 quality metrics total):
   // Default 45-min session: target <=15 (warn >15 && <=18), hard cap <=18 (error >18).
   // With --session-minutes 90: target <=30 (warn >30 && <=35), hard cap <=35 (error >35).
   // For unlabeled decks (single "__default__" bucket), check total count ONLY when > hardCap.

@@ -1,7 +1,7 @@
 {
   "name": "lecture-slide-architect",
   "displayName": "Lecture Slide Architect",
-  "version": "6.0.0",
+  "version": "6.0.1",
   "description": "Coverage-first university lecture slide architect (45-min Fast Track default): Universal JSON with root defaultStyle, PPTX & zero-CDN offline HTML via json2slides, and ppt-master export.",
   "author": {
     "name": "Xuan2261",

@@ -46,8 +46,8 @@ const THEMES: Record<string, ColorPalette> = {
 
   dark: {
     primary: '3B82F6',
-    secondary: '6366F1',
-    accent: '8B5CF6',
+    secondary: '93C5FD',
+    accent: 'A5B4FC',
     text: 'F9FAFB',
     background: '1F2937',
   },
@@ -69,11 +69,67 @@ const THEMES: Record<string, ColorPalette> = {
   },
 };
 
+const HEX_COLOR_RE = /^#?[0-9A-Fa-f]{6}$/;
+
+function relativeLuminance(hex: string): number | null {
+  if (typeof hex !== 'string') return null;
+  const clean = hex.trim().replace(/^#/, '');
+  const expanded =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean;
+  if (!/^[0-9A-Fa-f]{6}$/.test(expanded)) return null;
+
+  const toLinear = (channel: number): number => {
+    const srgb = channel / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
+  };
+
+  const r = toLinear(parseInt(expanded.slice(0, 2), 16));
+  const g = toLinear(parseInt(expanded.slice(2, 4), 16));
+  const b = toLinear(parseInt(expanded.slice(4, 6), 16));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+const DARK_TEXT_HEX = '1E293B';
+const LIGHT_TEXT_HEX = 'FFFFFF';
+const DARK_TEXT_LUMINANCE = relativeLuminance(DARK_TEXT_HEX) ?? 0.02096;
+const LIGHT_TEXT_LUMINANCE = 1.0;
+
 /**
- * Get theme by name.
+ * Determine whether a hex color is dark using WCAG relative luminance (< 0.4).
+ */
+export function isDarkColor(hex: string): boolean {
+  const lum = relativeLuminance(hex);
+  return lum !== null && lum < 0.4;
+}
+
+/**
+ * Return `'FFFFFF'` or `'1E293B'` maximizing WCAG contrast against `bgHex`.
+ */
+export function getContrastingTextColor(bgHex: string): string {
+  const lum = relativeLuminance(bgHex);
+  if (lum === null) return DARK_TEXT_HEX;
+  const contrastWithWhite = (LIGHT_TEXT_LUMINANCE + 0.05) / (lum + 0.05);
+  const contrastWithDark = (lum + 0.05) / (DARK_TEXT_LUMINANCE + 0.05);
+  return contrastWithWhite >= contrastWithDark ? LIGHT_TEXT_HEX : DARK_TEXT_HEX;
+}
+
+/**
+ * Get theme by name (prototype-safe lookup; falls back to education).
  */
 export function getTheme(name: string): ColorPalette {
-  return THEMES[name] || THEMES.education;
+  if (typeof name !== 'string') {
+    return { ...THEMES.education };
+  }
+  const key = name.trim();
+  const palette = Object.prototype.hasOwnProperty.call(THEMES, key)
+    ? THEMES[key]
+    : THEMES.education;
+  return { ...palette };
 }
 
 /**
@@ -87,20 +143,28 @@ export function getThemeNames(): string[] {
  * Parse color string, removing # if present.
  */
 export function parseColor(color: string): string {
-  return color.replace(/^#/, '');
+  return typeof color === 'string' ? color.trim().replace(/^#/, '') : '';
+}
+
+function sanitizeHexColor(value: unknown, fallback: string): string {
+  if (typeof value === 'string' && HEX_COLOR_RE.test(value.trim())) {
+    return parseColor(value);
+  }
+  return parseColor(fallback);
 }
 
 /**
- * Create custom theme from partial palette.
+ * Create custom theme from partial palette (invalid hex values fall back to base theme).
  */
 export function createTheme(partial: Partial<ColorPalette>, baseName: string = 'education'): ColorPalette {
   const base = getTheme(baseName);
+  const safePartial = partial && typeof partial === 'object' ? partial : {};
   return {
-    primary: parseColor(partial.primary || base.primary),
-    secondary: parseColor(partial.secondary || base.secondary),
-    accent: parseColor(partial.accent || base.accent),
-    text: parseColor(partial.text || base.text),
-    background: parseColor(partial.background || base.background),
+    primary: sanitizeHexColor(safePartial.primary, base.primary),
+    secondary: sanitizeHexColor(safePartial.secondary, base.secondary),
+    accent: sanitizeHexColor(safePartial.accent, base.accent),
+    text: sanitizeHexColor(safePartial.text, base.text),
+    background: sanitizeHexColor(safePartial.background, base.background),
   };
 }
 

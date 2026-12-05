@@ -5,9 +5,18 @@
 import PptxGenJSModule from 'pptxgenjs';
 import { readFile } from 'fs/promises';
 import { resolveEffectiveLayout, shouldShowVisual, type BoxRect } from './layouts.js';
-import { getTheme, createTheme, parseColor, type ColorPalette } from './themes.js';
+import {
+  getTheme,
+  createTheme,
+  parseColor,
+  isDarkColor,
+  getContrastingTextColor,
+  type ColorPalette,
+} from './themes.js';
 import type { SlideData, SlideItem, SlideVisual } from '../schema-validator.js';
 import type { GeneratorResult } from '../visual/base-generator.js';
+
+export { isDarkColor, getContrastingTextColor };
 
 // Handle ESM/CJS default export
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -39,7 +48,7 @@ interface CalloutStyle {
   labelColor: string;
 }
 
-interface NativeTableData {
+export interface NativeTableData {
   title?: string;
   headers: string[];
   rows: string[][];
@@ -51,30 +60,170 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const VIETNAMESE_CHAR_RE = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
 
 /**
- * Determine whether a hex color is dark using WCAG relative luminance (< 0.4).
+ * Safely extract display text from primitive or object table cells (never `[object Object]`).
  */
-export function isDarkColor(hex: string): boolean {
-  if (typeof hex !== 'string') return false;
-  const clean = hex.trim().replace(/^#/, '');
-  const expanded =
-    clean.length === 3
-      ? clean
-          .split('')
-          .map((c) => c + c)
-          .join('')
-      : clean;
-  if (!/^[0-9A-Fa-f]{6}$/.test(expanded)) return false;
+export function formatTableCell(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) {
+    return value.map((v) => formatTableCell(v)).filter(Boolean).join(', ');
+  }
+  if (typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    const candidate = obj.label ?? obj.name ?? obj.text ?? obj.title;
+    if (candidate !== undefined && candidate !== null) {
+      return formatTableCell(candidate);
+    }
+    return Object.values(obj)
+      .map((v) => formatTableCell(v))
+      .filter(Boolean)
+      .join(': ');
+  }
+  return String(value);
+}
 
-  const toLinear = (channel: number): number => {
-    const srgb = channel / 255;
-    return srgb <= 0.03928 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
-  };
+/**
+ * Extract structured native PPTX table data for `table` and `comparison` visuals.
+ * Infers comparison feature keys when `comparison.features` is omitted and extracts
+ * `label ?? name ?? text ?? title` from object cells.
+ * Returns null when visualSpec lacks non-empty structured rows so callers can fall back.
+ */
+export function extractNativeTableData(visual: SlideVisual | undefined): NativeTableData | null {
+  if (!visual) return null;
+  const kind = typeof visual.kind === 'string' ? visual.kind.trim().toLowerCase() : '';
+  if (kind !== 'table' && kind !== 'comparison') return null;
 
-  const r = toLinear(parseInt(expanded.slice(0, 2), 16));
-  const g = toLinear(parseInt(expanded.slice(2, 4), 16));
-  const b = toLinear(parseInt(expanded.slice(4, 6), 16));
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return luminance < 0.4;
+  const spec =
+    visual.visualSpec && typeof visual.visualSpec === 'object' && !Array.isArray(visual.visualSpec)
+      ? (visual.visualSpec as Record<string, unknown>)
+      : null;
+  if (!spec) return null;
+
+  // 1. Structured comparison: comparison.items (+ optional comparison.features)
+  const compRaw = spec.comparison;
+  if (compRaw && typeof compRaw === 'object' && !Array.isArray(compRaw)) {
+    const comp = compRaw as {
+      title?: unknown;
+      items?: Array<Record<string, unknown> | unknown>;
+      features?: unknown[];
+      columns?: unknown[];
+      headers?: unknown[];
+      rows?: unknown[][];
+    };
+    const items = Array.isArray(comp.items) ? comp.items : [];
+    const rawFeatures = Array.isArray(comp.features) ? comp.features : [];
+
+    if (items.length > 0) {
+      let features = rawFeatures.map((f) => formatTableCell(f).trim()).filter(Boolean);
+      if (features.length === 0) {
+        const inferred = new Set<string>();
+        for (const item of items) {
+          if (item && typeof item === 'object' && !Array.isArray(item)) {
+            const obj = item as Record<string, unknown>;
+            if (obj.features && typeof obj.features === 'object' && !Array.isArray(obj.features)) {
+              for (const key of Object.keys(obj.features as Record<string, unknown>)) {
+                if (key.trim()) inferred.add(key.trim());
+              }
+            } else {
+              for (const key of Object.keys(obj)) {
+                if (!['name', 'title', 'label', 'id', 'features'].includes(key) && key.trim()) {
+                  inferred.add(key.trim());
+                }
+              }
+            }
+          }
+        }
+        features = [...inferred];
+      }
+
+      if (features.length > 0) {
+        const itemNames = items.map((it, idx) => {
+          if (it && typeof it === 'object' && !Array.isArray(it)) {
+            const obj = it as Record<string, unknown>;
+            return formatTableCell(obj.name ?? obj.title ?? obj.label ?? `Option ${idx + 1}`).trim();
+          }
+          return formatTableCell(it).trim() || `Option ${idx + 1}`;
+        });
+        const sampleText = [formatTableCell(comp.title), ...itemNames, ...features].join(' ');
+        const firstColHeader = VIETNAMESE_CHAR_RE.test(sampleText) ? 'Tiêu chí' : 'Feature';
+        const headers = [firstColHeader, ...itemNames];
+        const rows = features.map((featureKey) => {
+          const values = items.map((it) => {
+            let rawVal: unknown;
+            if (it && typeof it === 'object' && !Array.isArray(it)) {
+              const obj = it as Record<string, unknown>;
+              if (obj.features && typeof obj.features === 'object' && !Array.isArray(obj.features)) {
+                rawVal = (obj.features as Record<string, unknown>)[featureKey];
+              } else {
+                rawVal = obj[featureKey];
+              }
+            }
+            const formatted = formatTableCell(rawVal).trim();
+            return formatted === '' ? '—' : formatted;
+          });
+          return [featureKey, ...values];
+        });
+        const titleStr = formatTableCell(comp.title).trim();
+        return { title: titleStr || undefined, headers, rows, boldFirstColumn: true };
+      }
+    }
+
+    // Comparison spec given as tabular columns/headers + rows
+    const compCols =
+      Array.isArray(comp.columns) && comp.columns.length > 0
+        ? comp.columns
+        : Array.isArray(comp.headers) && comp.headers.length > 0
+          ? comp.headers
+          : [];
+    const compRows = Array.isArray(comp.rows) ? comp.rows : [];
+    if (compCols.length > 0 && compRows.length > 0) {
+      const headers = compCols.map((c) => formatTableCell(c).trim());
+      const rows = compRows.map((row) => {
+        const arr = Array.isArray(row) ? row : [row];
+        return headers.map((_, idx) => formatTableCell(arr[idx]));
+      });
+      const titleStr = formatTableCell(comp.title).trim();
+      return { title: titleStr || undefined, headers, rows, boldFirstColumn: true };
+    }
+  }
+
+  // 2. Structured table: table.columns / table.headers + table.rows
+  const tableRaw = spec.table;
+  if (tableRaw && typeof tableRaw === 'object' && !Array.isArray(tableRaw)) {
+    const table = tableRaw as {
+      title?: unknown;
+      columns?: unknown[];
+      headers?: unknown[];
+      rows?: unknown[][];
+    };
+    const cols =
+      Array.isArray(table.columns) && table.columns.length > 0
+        ? table.columns
+        : Array.isArray(table.headers) && table.headers.length > 0
+          ? table.headers
+          : [];
+    const rawRows = Array.isArray(table.rows) ? table.rows : [];
+    if (cols.length > 0 && rawRows.length > 0) {
+      const headers = cols.map((c) => formatTableCell(c).trim());
+      const rows = rawRows.map((row) => {
+        const arr = Array.isArray(row) ? row : [row];
+        return headers.map((_, idx) => formatTableCell(arr[idx]));
+      });
+      const titleStr = formatTableCell(table.title).trim();
+      return { title: titleStr || undefined, headers, rows, boldFirstColumn: false };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Determine whether SlideBuilder renders this slide's visual natively as an editable `<a:tbl>`
+ * (so Pipeline can skip Puppeteer / HTMLGenerator).
+ */
+export function hasNativePptxTable(slide: SlideItem): boolean {
+  return extractNativeTableData(slide.visual) !== null;
 }
 
 function extractValidPalette(raw: unknown): Partial<ColorPalette> {
@@ -260,24 +409,33 @@ export class SlideBuilder {
         ? { ...this.deckPalette, ...extractValidPalette(styleObj.colorPalette) }
         : { ...this.deckPalette };
 
-    const defaultTypographyPt =
-      this.deckDefaultStyle?.typographyPt && typeof this.deckDefaultStyle.typographyPt === 'object'
-        ? (this.deckDefaultStyle.typographyPt as Record<string, unknown>)
+    const asPlainObj = (value: unknown): Record<string, unknown> | undefined =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
         : undefined;
-    const slideTypographyPt =
-      styleObj?.typographyPt && typeof styleObj.typographyPt === 'object'
-        ? (styleObj.typographyPt as Record<string, unknown>)
-        : undefined;
+
+    const defaultTypography = asPlainObj(this.deckDefaultStyle?.typography);
+    const defaultTypographyPt = asPlainObj(this.deckDefaultStyle?.typographyPt);
+    const slideTypography = asPlainObj(styleObj?.typography);
+    const slideTypographyPt = asPlainObj(styleObj?.typographyPt);
     const typographyPt =
-      defaultTypographyPt || slideTypographyPt
-        ? { ...(defaultTypographyPt || {}), ...(slideTypographyPt || {}) }
+      defaultTypography || defaultTypographyPt || slideTypography || slideTypographyPt
+        ? {
+            ...(defaultTypography || {}),
+            ...(defaultTypographyPt || {}),
+            ...(slideTypography || {}),
+            ...(slideTypographyPt || {}),
+          }
         : undefined;
 
     const darkBg = isDarkColor(slidePalette.background);
+    const bgUpper = slidePalette.background.toUpperCase();
+    const darkSurfaceFill = bgUpper === '283548' ? '162032' : '283548';
+    const mutedTextColor = darkBg ? 'CBD5E1' : '4A6572';
 
     // Resolve visual presence & non-overlapping effective layout (prefer native editable PPTX tables)
     const visualResult = visualMap.get(slideNum);
-    const nativeTable = this.extractNativeTableData(data.visual);
+    const nativeTable = extractNativeTableData(data.visual);
     const hasVisual = shouldShowVisual(slideType, Boolean(nativeTable || visualResult));
     const layout = resolveEffectiveLayout(slideType, hasVisual);
 
@@ -385,7 +543,7 @@ export class SlideBuilder {
     if (defBox && defRect) {
       const defStyle: CalloutStyle = darkBg
         ? {
-            fillColor: '1E293B',
+            fillColor: darkSurfaceFill,
             borderColor: '475569',
             accentColor: slidePalette.primary,
             labelColor: 'E2E8F0',
@@ -456,7 +614,7 @@ export class SlideBuilder {
           y: visualArea.y,
           w: visualArea.w,
           h: visualArea.h,
-          fill: { color: darkBg ? '1E293B' : 'F8FAFC' },
+          fill: { color: darkBg ? darkSurfaceFill : 'F8FAFC' },
           line: { color: darkBg ? '475569' : 'E2E8F0', width: 1 },
         });
         visualArea = {
@@ -489,7 +647,7 @@ export class SlideBuilder {
           h: 0.44,
           fontSize: captionPt,
           italic: true,
-          color: slidePalette.secondary,
+          color: mutedTextColor,
           fontFace: 'Arial',
           align: 'center',
           valign: 'top',
@@ -516,7 +674,7 @@ export class SlideBuilder {
           w: 11.4,
           h: 0.32,
           fontSize: 10,
-          color: darkBg ? '94A3B8' : '64748B',
+          color: mutedTextColor,
           fontFace: 'Arial',
           align: 'left',
           valign: 'middle',
@@ -530,11 +688,16 @@ export class SlideBuilder {
       slide.addNotes(richNotes);
     }
 
-    // Add slide number (bottom right)
+    // Add slide number (bottom right, strictly inside 13.333" x 7.5" canvas: x + w = 13.03")
     slide.slideNumber = {
-      x: '95%',
-      y: '95%',
-      color: slidePalette.secondary,
+      x: 12.23,
+      y: 7.05,
+      w: 0.8,
+      h: 0.32,
+      align: 'right',
+      valign: 'middle',
+      color: mutedTextColor,
+      fontFace: 'Arial',
       fontSize: 10,
     };
   }
@@ -675,7 +838,12 @@ export class SlideBuilder {
       line: { color: style.accentColor, width: 0 },
     });
 
-    const bodyTextColor = darkBg && isDarkColor(palette.text) ? 'F1F5F9' : palette.text;
+    const bodyTextColor =
+      darkBg && isDarkColor(palette.text)
+        ? getContrastingTextColor(style.fillColor)
+        : !darkBg && !isDarkColor(palette.text)
+          ? getContrastingTextColor(style.fillColor)
+          : palette.text;
     const bodyFontSize = lines.length > 2 || lines.join(' ').length > 160 ? 14 : 16;
     const runs: Array<{ text: string; options: Record<string, unknown> }> = [
       {
@@ -711,114 +879,6 @@ export class SlideBuilder {
       valign: 'middle',
       margin: [2, 4, 2, 4],
     });
-  }
-
-  /**
-   * Extract structured native PPTX table data for `table` and `comparison` visuals.
-   * Returns null when visualSpec lacks non-empty structured rows so callers can fall back to image embedding.
-   */
-  private extractNativeTableData(visual: SlideVisual | undefined): NativeTableData | null {
-    if (!visual) return null;
-    const kind = typeof visual.kind === 'string' ? visual.kind.trim().toLowerCase() : '';
-    if (kind !== 'table' && kind !== 'comparison') return null;
-
-    const spec =
-      visual.visualSpec && typeof visual.visualSpec === 'object' && !Array.isArray(visual.visualSpec)
-        ? (visual.visualSpec as Record<string, unknown>)
-        : null;
-    if (!spec) return null;
-
-    // 1. Structured comparison: comparison.items + comparison.features
-    const compRaw = spec.comparison;
-    if (compRaw && typeof compRaw === 'object' && !Array.isArray(compRaw)) {
-      const comp = compRaw as {
-        title?: unknown;
-        items?: Array<{ name?: unknown; features?: Record<string, unknown> }>;
-        features?: unknown[];
-        columns?: unknown[];
-        headers?: unknown[];
-        rows?: unknown[][];
-      };
-      const items = Array.isArray(comp.items) ? comp.items : [];
-      const features = Array.isArray(comp.features) ? comp.features : [];
-      if (items.length > 0 && features.length > 0) {
-        const sampleText = [
-          String(comp.title ?? ''),
-          ...items.map((i) => String(i?.name ?? '')),
-          ...features.map((f) => String(f ?? '')),
-        ].join(' ');
-        const firstColHeader = VIETNAMESE_CHAR_RE.test(sampleText) ? 'Tiêu chí' : 'Feature';
-        const headers = [firstColHeader, ...items.map((i) => String(i?.name ?? '').trim())];
-        const rows = features.map((feature) => {
-          const featureKey = String(feature ?? '').trim();
-          const values = items.map((item) => {
-            const rawVal = item?.features?.[featureKey];
-            return rawVal === undefined || rawVal === null || String(rawVal).trim() === ''
-              ? '—'
-              : String(rawVal);
-          });
-          return [featureKey, ...values];
-        });
-        const title =
-          typeof comp.title === 'string' && comp.title.trim().length > 0
-            ? comp.title.trim()
-            : undefined;
-        return { title, headers, rows, boldFirstColumn: true };
-      }
-
-      // Comparison spec given as tabular columns/headers + rows
-      const compCols =
-        Array.isArray(comp.columns) && comp.columns.length > 0
-          ? comp.columns
-          : Array.isArray(comp.headers) && comp.headers.length > 0
-            ? comp.headers
-            : [];
-      const compRows = Array.isArray(comp.rows) ? comp.rows : [];
-      if (compCols.length > 0 && compRows.length > 0) {
-        const headers = compCols.map((c) => String(c ?? '').trim());
-        const rows = compRows.map((row) => {
-          const arr = Array.isArray(row) ? row : [row];
-          return headers.map((_, idx) => String(arr[idx] ?? ''));
-        });
-        const title =
-          typeof comp.title === 'string' && comp.title.trim().length > 0
-            ? comp.title.trim()
-            : undefined;
-        return { title, headers, rows, boldFirstColumn: true };
-      }
-    }
-
-    // 2. Structured table: table.columns / table.headers + table.rows
-    const tableRaw = spec.table;
-    if (tableRaw && typeof tableRaw === 'object' && !Array.isArray(tableRaw)) {
-      const table = tableRaw as {
-        title?: unknown;
-        columns?: unknown[];
-        headers?: unknown[];
-        rows?: unknown[][];
-      };
-      const cols =
-        Array.isArray(table.columns) && table.columns.length > 0
-          ? table.columns
-          : Array.isArray(table.headers) && table.headers.length > 0
-            ? table.headers
-            : [];
-      const rawRows = Array.isArray(table.rows) ? table.rows : [];
-      if (cols.length > 0 && rawRows.length > 0) {
-        const headers = cols.map((c) => String(c ?? '').trim());
-        const rows = rawRows.map((row) => {
-          const arr = Array.isArray(row) ? row : [row];
-          return headers.map((_, idx) => String(arr[idx] ?? ''));
-        });
-        const title =
-          typeof table.title === 'string' && table.title.trim().length > 0
-            ? table.title.trim()
-            : undefined;
-        return { title, headers, rows, boldFirstColumn: false };
-      }
-    }
-
-    return null;
   }
 
   /**
@@ -860,29 +920,52 @@ export class SlideBuilder {
       ...tableData.headers.map((h) => h.length),
       ...tableData.rows.flatMap((r) => r.map((c) => c.length))
     );
-    const fontSize =
-      rowCount >= 6 || colCount >= 4 || maxCellLen > 38 ? 14 : rowCount >= 5 ? 15 : 16;
+
+    // Scale font cleanly for dense tables (>8 rows: 10–14pt) so 16-row tables never overflow 7.5"
+    let fontSize: number;
+    if (rowCount > 12) {
+      fontSize = 10;
+    } else if (rowCount > 10) {
+      fontSize = 11;
+    } else if (rowCount > 8) {
+      fontSize = 12;
+    } else if (rowCount >= 6 || colCount >= 4 || maxCellLen > 38) {
+      fontSize = 14;
+    } else if (rowCount >= 5) {
+      fontSize = 15;
+    } else {
+      fontSize = 16;
+    }
+
+    const cellMargin: [number, number, number, number] =
+      rowCount > 8 ? [2, 4, 2, 4] : [4, 6, 4, 6];
 
     const borderColor = darkBg ? '475569' : 'CBD5E1';
-    const textColor = darkBg && isDarkColor(palette.text) ? 'F1F5F9' : palette.text;
     const evenRowFill = darkBg ? '1E293B' : 'FFFFFF';
     const oddRowFill = darkBg ? '0F172A' : 'F8FAFC';
+    const textColor =
+      darkBg && isDarkColor(palette.text)
+        ? getContrastingTextColor(evenRowFill)
+        : !darkBg && !isDarkColor(palette.text)
+          ? getContrastingTextColor(evenRowFill)
+          : palette.text;
+    const headerTextColor = getContrastingTextColor(palette.primary);
 
     const tableRows: Array<Array<{ text: string; options: Record<string, unknown> }>> = [];
 
-    // Header row
+    // Header row (auto-contrasting text color against palette.primary)
     tableRows.push(
       tableData.headers.map((header) => ({
         text: header,
         options: {
           bold: true,
           fontSize,
-          color: 'FFFFFF',
+          color: headerTextColor,
           fill: { color: palette.primary },
           fontFace: 'Arial',
           align: 'left',
           valign: 'middle',
-          margin: [4, 6, 4, 6],
+          margin: cellMargin,
         },
       }))
     );
@@ -902,7 +985,7 @@ export class SlideBuilder {
             fontFace: 'Arial',
             align: 'left',
             valign: 'middle',
-            margin: [4, 6, 4, 6],
+            margin: cellMargin,
           },
         }))
       );
@@ -924,7 +1007,7 @@ export class SlideBuilder {
     }
 
     const totalRows = tableRows.length;
-    const rowH = Math.min(0.65, Math.max(0.36, Number((tableRect.h / totalRows).toFixed(3))));
+    const rowH = Number(Math.min(0.45, Math.max(0.22, tableRect.h / totalRows)).toFixed(3));
 
     slide.addTable(tableRows, {
       x: tableRect.x,
@@ -1050,11 +1133,19 @@ export class SlideBuilder {
     palette: ColorPalette
   ): void {
     const textItems: Array<{ text: string; options: Record<string, unknown> }> = [];
+    const darkBg = isDarkColor(palette.background);
+    const bulletTextColor =
+      darkBg && isDarkColor(palette.text)
+        ? getContrastingTextColor(palette.background)
+        : !darkBg && !isDarkColor(palette.text)
+          ? getContrastingTextColor(palette.background)
+          : palette.text;
 
     for (const bullet of bullets) {
-      // Check for sub-bullets (starting with -)
-      const isSubBullet = bullet.trim().startsWith('-');
-      const text = isSubBullet ? bullet.trim().substring(1).trim() : bullet;
+      // Check for sub-bullets (require space after dash so negative numbers like "-128 đến +127" stay intact)
+      const trimmed = bullet.trim();
+      const isSubBullet = trimmed.startsWith('- ') || trimmed.startsWith('– ');
+      const text = isSubBullet ? trimmed.slice(2).trim() : bullet;
       const indentLevel = isSubBullet ? 1 : 0;
 
       textItems.push({
@@ -1063,7 +1154,7 @@ export class SlideBuilder {
           bullet: true,
           indentLevel,
           fontSize,
-          color: palette.text,
+          color: bulletTextColor,
           fontFace: 'Arial',
           breakLine: true,
           paraSpaceAfter: 6,
@@ -1128,6 +1219,7 @@ export class SlideBuilder {
       console.warn(`Failed to embed visual: ${visual.path}`, error);
 
       // Add placeholder text instead
+      const darkFallbackFill = palette.background.toUpperCase() === '283548' ? '162032' : '283548';
       slide.addText('[Visual: Unable to embed]', {
         x: position.x,
         y: position.y,
@@ -1135,9 +1227,9 @@ export class SlideBuilder {
         h: position.h,
         align: 'center',
         valign: 'middle',
-        color: palette.secondary,
+        color: darkBg ? 'CBD5E1' : '4A6572',
         fontSize: 14,
-        fill: { color: darkBg ? '1E293B' : 'F5F5F5' },
+        fill: { color: darkBg ? darkFallbackFill : 'F5F5F5' },
       });
     }
   }

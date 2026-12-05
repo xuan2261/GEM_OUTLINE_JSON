@@ -31,23 +31,46 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function stripDangerousKeys<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripDangerousKeys(item)) as unknown as T;
+  }
+  if (isPlainObject(value)) {
+    const clean: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value)) {
+      if (DANGEROUS_KEYS.has(key) || val === undefined) continue;
+      clean[key] = stripDangerousKeys(val);
+    }
+    return clean as T;
+  }
+  return value;
+}
+
 /**
  * Recursively merge plain objects up to `maxDepth` nested levels without mutating inputs.
+ * Ignores prototype-pollution keys (`__proto__`, `constructor`, `prototype`).
  */
 function mergePlainObjects(
   base: Record<string, unknown>,
   override: Record<string, unknown>,
   maxDepth: number
 ): Record<string, unknown> {
-  const merged = deepClone(base);
+  const merged: Record<string, unknown> = {};
+
+  for (const [key, value] of Object.entries(base)) {
+    if (DANGEROUS_KEYS.has(key) || value === undefined) continue;
+    merged[key] = stripDangerousKeys(deepClone(value));
+  }
 
   for (const [key, value] of Object.entries(override)) {
-    if (value === undefined) continue;
-    const existing = merged[key];
+    if (DANGEROUS_KEYS.has(key) || value === undefined) continue;
+    const existing = Object.prototype.hasOwnProperty.call(merged, key) ? merged[key] : undefined;
     if (maxDepth > 0 && isPlainObject(existing) && isPlainObject(value)) {
       merged[key] = mergePlainObjects(existing, value, maxDepth - 1);
     } else {
-      merged[key] = deepClone(value);
+      merged[key] = stripDangerousKeys(deepClone(value));
     }
   }
 
@@ -67,8 +90,8 @@ export function mergeStyle(
   const hasSlide = isPlainObject(slideStyle);
 
   if (!hasDefault && !hasSlide) return undefined;
-  if (!hasDefault) return deepClone(slideStyle!);
-  if (!hasSlide) return deepClone(defaultStyle!);
+  if (!hasDefault) return stripDangerousKeys(deepClone(slideStyle!));
+  if (!hasSlide) return stripDangerousKeys(deepClone(defaultStyle!));
 
   return mergePlainObjects(defaultStyle!, slideStyle!, 2);
 }
@@ -187,13 +210,21 @@ export function normalizeDeck(data: SlideData): NormalizedSlideData {
       })
     : [];
 
-  // Resolve root colorPalette without fabricating a light palette over an explicit deck theme
+  // Resolve root colorPalette with unified precedence (defaultStyle.colorPalette > deck.colorPalette)
+  // without fabricating a light palette over an explicit deck theme.
   const defaultStylePalette = isPlainObject(rawDefaultStyle?.colorPalette)
-    ? (deepClone(rawDefaultStyle.colorPalette) as Record<string, string>)
+    ? (stripDangerousKeys(deepClone(rawDefaultStyle.colorPalette)) as Record<string, string>)
     : undefined;
+  const effectiveDeckPalette =
+    rawDeckColorPalette && defaultStylePalette
+      ? (mergePlainObjects(rawDeckColorPalette, defaultStylePalette, 1) as Record<string, string>)
+      : defaultStylePalette
+        ? defaultStylePalette
+        : rawDeckColorPalette
+          ? (stripDangerousKeys(deepClone(rawDeckColorPalette)) as Record<string, string>)
+          : undefined;
   const colorPalette =
-    rawDeckColorPalette ||
-    defaultStylePalette ||
+    effectiveDeckPalette ||
     (hasExplicitTheme
       ? undefined
       : {
