@@ -165,15 +165,126 @@ const CARDS_GRID_TYPES = new Set([
 ]);
 const QUIZ_TYPES = new Set(['quiz', 'check_previous_mcq', 'check_previous_essay', 'exercise', 'practice']);
 
+/** All six valid `slides[].layout` archetype values (mirrors slide-schema.json enum). */
+export const LAYOUT_ARCHETYPES: readonly LayoutArchetype[] = [
+  'hero-cover',
+  'visual-dominant',
+  'content-split',
+  'comparison-split',
+  'cards-grid',
+  'quiz-card',
+];
+const LAYOUT_ARCHETYPE_SET = new Set<string>(LAYOUT_ARCHETYPES);
+
+/** Base (no-visual) geometry per archetype, used when an explicit `layout` overrides the type default. */
+const ARCHETYPE_BASE_LAYOUTS: Record<LayoutArchetype, LayoutConfig> = {
+  'hero-cover': HERO_COVER_LAYOUT(40),
+  'visual-dominant': VISUAL_DOMINANT_LAYOUT(32),
+  'content-split': CONTENT_SPLIT_LAYOUT(32),
+  'comparison-split': COMPARISON_SPLIT_LAYOUT(32),
+  'cards-grid': CARDS_GRID_LAYOUT(32),
+  'quiz-card': QUIZ_CARD_LAYOUT(32),
+};
+
+export function isLayoutArchetype(value: unknown): value is LayoutArchetype {
+  return typeof value === 'string' && LAYOUT_ARCHETYPE_SET.has(value);
+}
+
+/** Content facts used to decide whether an explicit `layout` can be honored. */
+export interface ExplicitLayoutContext {
+  /** Slide carries quiz data (miniCheck, MCQ options, questions, or a quiz slide type). */
+  hasQuizData?: boolean;
+  /** Number of content columns available for a comparison (table/comparison columns or text + visual). */
+  comparisonColumns?: number;
+}
+
+/**
+ * Validate an explicit `slides[].layout` value. Returns the archetype to honor, or `null`
+ * to fall back to type/kind heuristics (unknown value, `quiz-card` without quiz data,
+ * `comparison-split` with fewer than 2 content columns). Never throws.
+ */
+export function resolveExplicitLayout(
+  layout: unknown,
+  ctx: ExplicitLayoutContext = {}
+): LayoutArchetype | null {
+  if (typeof layout !== 'string') return null;
+  const norm = layout.trim().toLowerCase();
+  if (!isLayoutArchetype(norm)) return null;
+  if (norm === 'quiz-card' && !ctx.hasQuizData) return null;
+  if (norm === 'comparison-split' && (ctx.comparisonColumns ?? 0) < 2) return null;
+  return norm;
+}
+
+const MCQ_OPTION_LINE_RE = /^\s{0,8}[A-D][.)][ \t]/;
+
+interface LayoutSlideLike {
+  type?: string;
+  layout?: unknown;
+  bulletsOnSlide?: unknown;
+  miniCheck?: { question?: unknown; answer?: unknown } | null;
+  visual?: { visualSpec?: Record<string, unknown> } | null;
+}
+
+function countSpecColumns(spec: Record<string, unknown> | undefined): number {
+  if (!spec || typeof spec !== 'object') return 0;
+  let best = 0;
+  for (const key of ['comparison', 'table']) {
+    const node = spec[key];
+    if (!node || typeof node !== 'object' || Array.isArray(node)) continue;
+    const obj = node as Record<string, unknown>;
+    for (const field of ['columns', 'headers', 'items']) {
+      const arr = obj[field];
+      if (Array.isArray(arr)) best = Math.max(best, arr.length);
+    }
+  }
+  return best;
+}
+
+/**
+ * Build the explicit-layout context for a slide and resolve its honored archetype (or `null`).
+ * Shared by the PPTX and HTML builders so both make the same decision.
+ */
+export function resolveSlideExplicitLayout(
+  slide: LayoutSlideLike,
+  hasVisualContent: boolean,
+  hasBodyContent: boolean
+): LayoutArchetype | null {
+  if (slide.layout === undefined || slide.layout === null) return null;
+  const bullets = Array.isArray(slide.bulletsOnSlide)
+    ? slide.bulletsOnSlide.filter((b): b is string => typeof b === 'string')
+    : [];
+  const mc = slide.miniCheck;
+  const hasMiniCheck = Boolean(
+    mc &&
+      ((typeof mc.question === 'string' && mc.question.trim().length > 0) ||
+        (typeof mc.answer === 'string' && mc.answer.trim().length > 0))
+  );
+  const mcqOptionCount = bullets.filter((b) => MCQ_OPTION_LINE_RE.test(b)).length;
+  const hasQuestion = bullets.some((b) => b.includes('?'));
+  const normType = typeof slide.type === 'string' ? slide.type.trim().toLowerCase() : '';
+  const hasQuizData = hasMiniCheck || mcqOptionCount >= 2 || hasQuestion || QUIZ_TYPES.has(normType);
+
+  const specColumns = countSpecColumns(slide.visual?.visualSpec);
+  const comparisonColumns =
+    specColumns >= 2 ? specColumns : (hasBodyContent ? 1 : 0) + (hasVisualContent ? 1 : 0);
+
+  return resolveExplicitLayout(slide.layout, { hasQuizData, comparisonColumns });
+}
+
 /**
  * Resolve the visual layout archetype driven by slideType, layoutIntent, and visualKind.
+ * An already-validated explicit archetype (see `resolveExplicitLayout`) always wins.
  */
 export function resolveLayoutArchetype(
   slideType: string,
   hasVisualContent: boolean,
   layoutIntent?: LayoutIntentHint,
-  visualKind?: string
+  visualKind?: string,
+  explicitLayout?: LayoutArchetype | null
 ): LayoutArchetype {
+  if (isLayoutArchetype(explicitLayout)) {
+    return explicitLayout;
+  }
   const normType = typeof slideType === 'string' ? slideType.trim().toLowerCase() : 'content';
   const normKind = typeof visualKind === 'string' ? visualKind.trim().toLowerCase() : '';
 
@@ -234,16 +345,19 @@ export function shouldShowVisual(_slideType: string, hasVisualContent: boolean):
  * - Produces >= 5 genuinely distinct slide geometries (`hero-cover`, `visual-dominant`,
  *   `comparison-split`, `cards-grid`, `quiz-card`, `content-split`).
  * - If no visual is present, expands body cleanly across the full width.
+ * - An explicit validated archetype (from `slides[].layout`) overrides the type default geometry.
  */
 export function resolveEffectiveLayout(
   slideType: string,
   hasVisualContent: boolean,
   layoutIntent?: LayoutIntentHint,
-  visualKind?: string
+  visualKind?: string,
+  explicitLayout?: LayoutArchetype | null
 ): LayoutConfig {
   const normType = typeof slideType === 'string' ? slideType.trim().toLowerCase() : 'content';
-  const base = getLayout(normType);
-  const archetype = resolveLayoutArchetype(normType, hasVisualContent, layoutIntent, visualKind);
+  const explicit = isLayoutArchetype(explicitLayout) ? explicitLayout : null;
+  const base = explicit ? ARCHETYPE_BASE_LAYOUTS[explicit] : getLayout(normType);
+  const archetype = resolveLayoutArchetype(normType, hasVisualContent, layoutIntent, visualKind, explicit);
 
   if (!hasVisualContent) {
     const expandedBodyWidth =

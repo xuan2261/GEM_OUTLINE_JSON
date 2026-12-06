@@ -74,8 +74,17 @@ export const OPENAI_CATEGORIES = new Set([
 export const MAX_BODY_TOKENS = 3000;
 export const WARN_BODY_TOKENS = 2900;
 export const CHARS_PER_TOKEN = 3.2;
+export const MAX_SKILL_TOTAL_CHARS = 7500;
 export const REQUIRED_REFERENCE_COUNT = 5;
 export const MAX_PACKAGE_BYTES = 1024 * 1024; // 1 MB (< 100 MB Gemini cap)
+export const CHATGPT_PROJECT_FILES = [
+  { srcRel: 'SKILL.md', destName: 'SKILL.md' },
+  { srcRel: 'references/01-stage1-analysis-and-sizing.md', destName: '01-stage1-analysis-and-sizing.md' },
+  { srcRel: 'references/02-stage2-pedagogy-and-outline.md', destName: '02-stage2-pedagogy-and-outline.md' },
+  { srcRel: 'references/03-stage3-design-and-visual-prompts.md', destName: '03-stage3-design-and-visual-prompts.md' },
+  { srcRel: 'references/04a-stage4a-json-pptx.md', destName: '04a-stage4a-json-pptx.md' },
+  { srcRel: 'scripts/build_pptx_mini.py', destName: 'build_pptx_mini.py' },
+];
 
 export const BANNED_EXTENSIONS = new Set([
   '.ts',
@@ -148,10 +157,15 @@ export function getDefaultChatGptPluginRelZip(version) {
   return `dist/releases/chatgpt-plugin-${EXPECTED_PLUGIN_NAME}-v${version}.zip`;
 }
 
+export function getDefaultChatGptProjectFilesRelDir() {
+  return 'dist/releases/ChatGPT-Project-Files';
+}
+
 const DEFAULT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '6.1.1';
+export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '6.2.0';
 export const DEFAULT_OUT_REL_ZIP = getDefaultOutRelZip(EXPECTED_PLUGIN_VERSION);
 export const DEFAULT_CHATGPT_PLUGIN_REL_ZIP = getDefaultChatGptPluginRelZip(EXPECTED_PLUGIN_VERSION);
+export const DEFAULT_CHATGPT_PROJECT_FILES_REL_DIR = getDefaultChatGptProjectFilesRelDir();
 
 // ---------------------------------------------------------------------------
 // Utilities
@@ -467,6 +481,7 @@ export function validateSkillDir(skillDir, schemaSourcePath) {
   const warnings = [];
   /** @type {Record<string, unknown> | null} */
   let frontmatter = null;
+  let totalChars = 0;
   let bodyChars = 0;
   let estimatedTokens = 0;
   /** @type {string[]} */
@@ -484,6 +499,7 @@ export function validateSkillDir(skillDir, schemaSourcePath) {
         fileCount: 0,
         referenceCount: 0,
         referenceFiles: [],
+        totalChars: 0,
         bodyChars: 0,
         estimatedTokens: 0,
         totalBytes: 0,
@@ -503,6 +519,7 @@ export function validateSkillDir(skillDir, schemaSourcePath) {
   } else {
     try {
       const rawSkillMd = readFileSync(skillMdPath, 'utf-8');
+      totalChars = rawSkillMd.length;
       const parsed = parseFrontmatter(rawSkillMd);
       frontmatter = parsed.frontmatter;
 
@@ -620,6 +637,7 @@ export function validateSkillDir(skillDir, schemaSourcePath) {
       fileCount: scan.files.length,
       referenceCount: referenceFiles.length,
       referenceFiles,
+      totalChars,
       bodyChars,
       estimatedTokens,
       totalBytes: scan.totalBytes,
@@ -853,7 +871,7 @@ export function validateManifests(repoRoot) {
       targetVersion = rootPlugin.version;
     } else {
       errors.push(
-        `plugin.json: "version" must be a valid SemVer string (e.g. "6.1.1"), got "${String(rootPlugin.version ?? '')}"`
+        `plugin.json: "version" must be a valid SemVer string (e.g. "6.2.0"), got "${String(rootPlugin.version ?? '')}"`
       );
     }
     if (typeof rootPlugin.description !== 'string' || rootPlugin.description.trim() === '') {
@@ -1055,7 +1073,7 @@ export function validateManifests(repoRoot) {
       claudeVersion = claudePlugin.version;
     } else {
       errors.push(
-        `.claude-plugin/plugin.json: "version" must be a valid SemVer string (e.g. "6.1.1"), got "${String(claudePlugin.version ?? '')}"`
+        `.claude-plugin/plugin.json: "version" must be a valid SemVer string (e.g. "6.2.0"), got "${String(claudePlugin.version ?? '')}"`
       );
     }
     if (typeof claudePlugin.description !== 'string' || claudePlugin.description.trim() === '') {
@@ -1099,7 +1117,7 @@ export function validateManifests(repoRoot) {
       packageVersion = packageJson.version;
     } else {
       errors.push(
-        `package.json: "version" must be a valid SemVer string (e.g. "6.1.1"), got "${String(packageJson.version ?? '')}"`
+        `package.json: "version" must be a valid SemVer string (e.g. "6.2.0"), got "${String(packageJson.version ?? '')}"`
       );
     }
   }
@@ -1514,6 +1532,114 @@ export function packChatGptPluginZip(repoRoot, skillDir, outPluginZipPath) {
   };
 }
 
+/**
+ * Validate and resolve the 6 source files required for `ChatGPT-Project-Files/`.
+ * Rejects symlinks and realpath escapes outside `skillDir`.
+ *
+ * @param {string} skillDir
+ * @returns {{ entries: Array<{ srcRel: string, destName: string, absPath: string, size: number }>, errors: string[] }}
+ */
+function resolveChatGptProjectSources(skillDir) {
+  const resolvedSkillDir = resolve(skillDir);
+  /** @type {string[]} */
+  const errors = [];
+  /** @type {Array<{ srcRel: string, destName: string, absPath: string, size: number }>} */
+  const entries = [];
+
+  let dirStat;
+  try {
+    dirStat = lstatSync(resolvedSkillDir);
+  } catch {
+    return { entries, errors: [`Skill directory does not exist: ${resolvedSkillDir}`] };
+  }
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    return {
+      entries,
+      errors: [`Skill directory must be a regular non-symlink directory: ${resolvedSkillDir}`],
+    };
+  }
+
+  const skillReal = realpathSync(resolvedSkillDir);
+  for (const item of CHATGPT_PROJECT_FILES) {
+    const segments = item.srcRel.split('/').filter(Boolean);
+    let cur = resolvedSkillDir;
+    let failed = false;
+    for (const seg of segments) {
+      cur = join(cur, seg);
+      let st;
+      try {
+        st = lstatSync(cur);
+      } catch {
+        errors.push(`Missing ChatGPT Project source file: ${item.srcRel}`);
+        failed = true;
+        break;
+      }
+      if (st.isSymbolicLink()) {
+        errors.push(`Symlink not allowed for ChatGPT Project source file: ${item.srcRel}`);
+        failed = true;
+        break;
+      }
+    }
+    if (failed) continue;
+
+    const absPath = join(resolvedSkillDir, ...segments);
+    const st = lstatSync(absPath);
+    if (!st.isFile()) {
+      errors.push(`ChatGPT Project source must be a regular file: ${item.srcRel}`);
+      continue;
+    }
+    const realTarget = realpathSync(absPath);
+    if (realTarget !== skillReal && !realTarget.startsWith(skillReal + sep)) {
+      errors.push(`ChatGPT Project source escapes skillDir: ${item.srcRel}`);
+      continue;
+    }
+    entries.push({ ...item, absPath, size: st.size });
+  }
+
+  return { entries, errors };
+}
+
+/**
+ * Deterministically populate `outDir` (e.g. `dist/releases/ChatGPT-Project-Files/`)
+ * with the exact 6 byte-identical files needed for self-contained ChatGPT Projects.
+ *
+ * @param {string} skillDir
+ * @param {string} outDir
+ */
+export function packChatGptProjectFiles(skillDir, outDir) {
+  const resolvedOutDir = resolve(outDir);
+  const { entries, errors } = resolveChatGptProjectSources(skillDir);
+  if (errors.length > 0) {
+    throw new Error(`Refusing to write ChatGPT Project files:\n- ${errors.join('\n- ')}`);
+  }
+
+  rmSync(resolvedOutDir, { recursive: true, force: true });
+  mkdirSync(resolvedOutDir, { recursive: true });
+
+  const files = [];
+  let totalBytes = 0;
+  for (const entry of entries) {
+    const outPath = join(resolvedOutDir, entry.destName);
+    copyFileSync(entry.absPath, outPath);
+    const sha256 = sha256File(outPath);
+    totalBytes += entry.size;
+    files.push({
+      destName: entry.destName,
+      srcRel: entry.srcRel,
+      outPath,
+      size: entry.size,
+      sha256,
+    });
+  }
+
+  return {
+    outDir: resolvedOutDir,
+    files,
+    fileCount: files.length,
+    totalBytes,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 4. runPack(repoRoot, options)
 // ---------------------------------------------------------------------------
@@ -1525,9 +1651,10 @@ export function packChatGptPluginZip(repoRoot, skillDir, outPluginZipPath) {
  *   2. Validate skill directory (`SKILL.md`, `references/`, banned files, size).
  *   3. Validate all 3 Portable manifests (`plugin.json`, `.agents/plugins/marketplace.json`, `.claude-plugin/plugin.json`)
  *      and verify version parity across `plugin.json`, `.claude-plugin/plugin.json`, and `SKILL.md` `metadata.version` (if present).
- *   4. Pack deterministic ZIPs (unless `checkOnly`):
+ *   4. Pack deterministic ZIPs + ChatGPT Project Files (unless `checkOnly`):
  *      - Gemini App Skills ZIP: `dist/releases/lecture-slide-architect-v<version>.zip` (`SKILL.md` at root)
  *      - ChatGPT Web Plugin ZIP: `dist/releases/chatgpt-plugin-lecture-slide-architect-v<version>.zip` (`plugin.json` + `skills/...` at root)
+ *      - ChatGPT Project Files dir: `dist/releases/ChatGPT-Project-Files/` (exact 6 byte-identical files)
  *
  * @param {string} repoRoot
  * @param {{
@@ -1535,6 +1662,7 @@ export function packChatGptPluginZip(repoRoot, skillDir, outPluginZipPath) {
  *   outZipPath?: string,
  *   out?: string,
  *   outPluginZipPath?: string,
+ *   outProjectFilesDir?: string,
  *   skillDir?: string,
  *   schemaSourcePath?: string,
  * }} [options]
@@ -1566,8 +1694,17 @@ export function runPack(repoRoot, options = {}) {
     }
   }
 
-  // Step 2-4: Validate skill directory
+  // Step 2-4: Validate skill directory + SKILL.md 7500 total char cap + ChatGPT Project sources
   const skill = validateSkillDir(skillDir, schemaSourcePath);
+  /** @type {string[]} */
+  const budgetAndProjectErrors = [];
+  if (skill.stats.totalChars > MAX_SKILL_TOTAL_CHARS) {
+    budgetAndProjectErrors.push(
+      `SKILL.md total length (${skill.stats.totalChars} chars incl. frontmatter) exceeds ${MAX_SKILL_TOTAL_CHARS} chars`
+    );
+  }
+  const projectSourcesCheck = resolveChatGptProjectSources(skillDir);
+  budgetAndProjectErrors.push(...projectSourcesCheck.errors);
 
   // Step 5: Validate all 3 plugin manifests (reads target version dynamically from plugin.json)
   const manifests = validateManifests(root);
@@ -1614,8 +1751,20 @@ export function runPack(repoRoot, options = {}) {
         ? join(dirname(outZipPath), `chatgpt-plugin-${outZipPath.split(sep).pop()}`)
         : join(root, getDefaultChatGptPluginRelZip(resolvedVersion)))
   );
+  const outProjectFilesDir = resolve(
+    options.outProjectFilesDir ??
+      (options.outZipPath || options.out
+        ? join(dirname(outZipPath), 'ChatGPT-Project-Files')
+        : join(root, getDefaultChatGptProjectFilesRelDir()))
+  );
 
-  const errors = [...preErrors, ...skill.errors, ...manifests.errors, ...parityErrors];
+  const errors = [
+    ...preErrors,
+    ...skill.errors,
+    ...budgetAndProjectErrors,
+    ...manifests.errors,
+    ...parityErrors,
+  ];
   const warnings = [...skill.warnings, ...manifests.warnings];
 
   if (errors.length > 0) {
@@ -1628,18 +1777,21 @@ export function runPack(repoRoot, options = {}) {
       manifests,
       zip: null,
       pluginZip: null,
+      projectFiles: null,
       errors,
       warnings,
     };
   }
 
-  // Step 6: Build clean deterministic ZIPs (Gemini Skill ZIP + ChatGPT Plugin ZIP)
+  // Step 6: Build clean deterministic ZIPs + ChatGPT Project Files dir
   let zip = null;
   let pluginZip = null;
+  let projectFiles = null;
   if (!checkOnly) {
     try {
       zip = packSkillZip(skillDir, outZipPath);
       pluginZip = packChatGptPluginZip(root, skillDir, outPluginZipPath);
+      projectFiles = packChatGptProjectFiles(skillDir, outProjectFilesDir);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       errors.push(msg);
@@ -1652,6 +1804,7 @@ export function runPack(repoRoot, options = {}) {
         manifests,
         zip: null,
         pluginZip: null,
+        projectFiles: null,
         errors,
         warnings,
       };
@@ -1667,6 +1820,7 @@ export function runPack(repoRoot, options = {}) {
     manifests,
     zip,
     pluginZip,
+    projectFiles,
     errors,
     warnings,
   };
@@ -1702,7 +1856,7 @@ export function formatSummary(result, repoRoot) {
 
   lines.push(`=== pack-skill v${displayVersion} [${mode}] : ${status} ===`);
   lines.push(
-    `Skill      : ${String(fm.name ?? '(unknown)')} | desc ${descLen}/${MAX_DESCRIPTION_LENGTH} chars | body ~${result.skill.stats.estimatedTokens}/${MAX_BODY_TOKENS} tokens (${result.skill.stats.bodyChars} chars)`
+    `Skill      : ${String(fm.name ?? '(unknown)')} | desc ${descLen}/${MAX_DESCRIPTION_LENGTH} chars | total ${result.skill.stats.totalChars}/${MAX_SKILL_TOTAL_CHARS} chars | body ~${result.skill.stats.estimatedTokens}/${MAX_BODY_TOKENS} tokens (${result.skill.stats.bodyChars} chars)`
   );
   lines.push(
     `References : ${result.skill.stats.referenceCount}/${REQUIRED_REFERENCE_COUNT} .md files`
@@ -1728,6 +1882,14 @@ export function formatSummary(result, repoRoot) {
       `Plugin ZIP : ${relPluginZip} | ${result.pluginZip.fileCount} files | raw ${formatBytes(result.pluginZip.uncompressedBytes)} -> zip ${formatBytes(result.pluginZip.zipBytes)} | sha256:${result.pluginZip.sha256.slice(0, 12)}`
     );
     lines.push(`Plugin Root: ${result.pluginZip.entries.join(', ')}`);
+  }
+
+  if (result.projectFiles) {
+    const relProj = toPosix(relative(resolve(repoRoot), result.projectFiles.outDir));
+    lines.push(
+      `ChatGPT Dir: ${relProj}/ | ${result.projectFiles.fileCount} files | ${formatBytes(result.projectFiles.totalBytes)}`
+    );
+    lines.push(`ChatGPT Set: ${result.projectFiles.files.map((f) => f.destName).join(', ')}`);
   }
 
   if (result.warnings.length > 0) {

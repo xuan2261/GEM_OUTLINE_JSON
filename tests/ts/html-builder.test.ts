@@ -377,14 +377,16 @@ describe('Pipeline E2E (format: html & both) on golden Stage 4A fixture', () => 
     expect(res.htmlOutputPath).toBe(htmlOut);
     expect(res.slides).toBe(6);
     // Slides 4 and 5 are structured tables (native HTML) -> skipped from batchRouteVisuals!
-    // Slides 1 (image), 2 (process), 3 (circuit), 6 (diagram) -> 4 SVG visuals generated.
-    expect(res.visuals).toBe(4);
+    // Slides 1 (image), 3 (circuit), and 6 (diagram) have inline visual.svg -> skipped from redundant external generation.
+    // Slide 2 (process) -> 1 external SVG visual generated.
+    expect(res.visuals).toBe(1);
 
     const visualFiles = await readdir(join(outDir, 'visuals'));
     expect(visualFiles.some((f) => f.includes('table_slide4'))).toBe(false);
     expect(visualFiles.some((f) => f.includes('table_slide5'))).toBe(false);
-    expect(visualFiles.some((f) => f.includes('circuit_slide3'))).toBe(true);
-    expect(visualFiles.some((f) => f.includes('diagram_slide6'))).toBe(true);
+    expect(visualFiles.some((f) => f.includes('process_slide2'))).toBe(true);
+    expect(visualFiles.some((f) => f.includes('circuit_slide3'))).toBe(false);
+    expect(visualFiles.some((f) => f.includes('diagram_slide6'))).toBe(false);
 
     const html = await readFile(htmlOut, 'utf-8');
     expect(Buffer.byteLength(html, 'utf-8')).toBeLessThan(500 * 1024);
@@ -1456,5 +1458,183 @@ describe('Worker 3 html-builder, SVG sanitizer & ppt-master-exporter regressions
       await browser.close();
     }
   }, 45000);
+
+  it('v6.2.0: blocks 50k DOCTYPE ReDoS, image-set(, >64 <use> bombs, linearizes MCQ_OPTION_RE & math scan, preserves decimals, and honors layout/visual.svg/imageFile priority', async () => {
+    const { MCQ_OPTION_RE } = await import('../../src/slides/html-builder.js');
+    const { mkdir } = await import('fs/promises');
+
+    // 1. P1-S1 DOCTYPE 50k ReDoS (< 200ms) & image-set( blocked
+    const tDoc0 = performance.now();
+    const evilDoctype = `<!DOCTYPE ${'a'.repeat(50000)}><svg viewBox="0 0 100 100"><rect width="10" height="10"/></svg>`;
+    const docClean = sanitizeSvg(evilDoctype);
+    expect(performance.now() - tDoc0).toBeLessThan(200);
+    expect(docClean).not.toContain('<!DOCTYPE');
+    expect(docClean).toContain('<rect');
+
+    const imgSetClean = sanitizeSvg(
+      '<svg viewBox="0 0 100 100"><style>.x{background:image-set("https://evil.test/a.png" 1x)}</style><rect width="10" height="10"/></svg>'
+    );
+    expect(imgSetClean).not.toContain('image-set(');
+    expect(imgSetClean).not.toContain('evil.test');
+
+    // 2. P2 <use> bomb (>64) rejected on HTML sanitizer & HtmlBuilder path
+    const okUseSvg = `<svg viewBox="0 0 100 100">${'<use href="#x"/>'.repeat(64)}</svg>`;
+    const bombUseSvg = `<svg viewBox="0 0 100 100">${'<use href="#x"/>'.repeat(65)}</svg>`;
+    expect(sanitizeSvg(okUseSvg)).toContain('<use');
+    expect(sanitizeSvg(bombUseSvg)).toBe('');
+
+    // 3. P2 MCQ_OPTION_RE 50k linear (< 200ms)
+    const tMcq0 = performance.now();
+    const evilMcq = `A.${' '.repeat(50000)}\n`;
+    expect(MCQ_OPTION_RE.test(evilMcq)).toBe(false);
+    expect(performance.now() - tMcq0).toBeLessThan(200);
+    expect(MCQ_OPTION_RE.test('  B) Đáp án B')).toBe(true);
+
+    // 4. P2 MATH_SYMBOL_RE 50k linear (< 200ms) & keeps valid equations
+    const tMath0 = performance.now();
+    expect(hasMathContent({ bulletsOnSlide: ['a'.repeat(50000), `x = ${'b'.repeat(50000)}`] })).toBe(false);
+    expect(performance.now() - tMath0).toBeLessThan(200);
+    expect(hasMathContent({ bulletsOnSlide: ['V_out = V_in * R2 / (R1 + R2)'] })).toBe(true);
+    expect(hasMathContent({ bulletsOnSlide: ['Q = D XOR K'] })).toBe(true);
+    expect(hasMathContent({ bulletsOnSlide: ['r = a mod b'] })).toBe(true);
+
+    // 5. P1-C1 decimals/section numbers preserved + valid step badges matched + explicit layout & media priority
+    const baseDir = await makeTempDir('j2s-html-v620-');
+    const outsideDir = await makeTempDir('j2s-html-out-');
+    await mkdir(join(baseDir, 'img'), { recursive: true });
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    await writeFile(join(baseDir, 'img', 'ok.png'), pngBytes);
+    await writeFile(join(outsideDir, 'escape.png'), pngBytes);
+
+    const waveformSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 220"><polyline points="20,160 120,160 120,60 280,60 280,160 440,160" fill="none" stroke="#0F766E" stroke-width="4"/></svg>';
+
+    const deck: SlideData = {
+      deckName: 'v6.2.0 HTML Suite',
+      totalSlides: 6,
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'Badges vs Decimals',
+          type: 'summary',
+          layout: 'cards-grid',
+          bulletsOnSlide: [
+            '12.5% sinh viên đạt điểm tối đa',
+            '1.2.3 là mục tổng quan hệ thống',
+            '1. Nội dung thứ nhất',
+            'Câu 2: Nội dung thứ hai',
+            '3) Nội dung thứ ba',
+            '4 - Nội dung thứ tư',
+          ],
+          sources: ['Ref A'],
+        },
+        {
+          slideNumber: 2,
+          title: 'Inline Waveform Priority',
+          type: 'content',
+          layout: 'visual-dominant',
+          bulletsOnSlide: ['Quan sát biên độ xung vuông'],
+          visual: {
+            kind: 'circuit',
+            description: 'Square waveform',
+            altText: 'Waveform trace',
+            svg: waveformSvg,
+          } as never,
+          sources: ['Ref B'],
+        },
+        {
+          slideNumber: 3,
+          title: 'Relative PNG Asset',
+          type: 'content',
+          layout: 'content-split',
+          bulletsOnSlide: ['Ảnh minh họa cục bộ'],
+          visual: {
+            kind: 'image',
+            description: 'Local image',
+            altText: 'Valid PNG',
+            imageFile: 'img/ok.png',
+          } as never,
+          sources: ['Ref C'],
+        },
+        {
+          slideNumber: 4,
+          title: 'Traversal Image Rejected',
+          type: 'content',
+          bulletsOnSlide: ['Nội dung an toàn'],
+          visual: {
+            kind: 'image',
+            description: 'Traversal fallback',
+            imageFile: '../escape.png',
+          } as never,
+          sources: ['Ref D'],
+        },
+        {
+          slideNumber: 5,
+          title: 'SVG Use Bomb Rejected',
+          type: 'content',
+          bulletsOnSlide: ['Fallback text'],
+          visual: {
+            kind: 'diagram',
+            description: 'Bomb rejected',
+            svg: bombUseSvg,
+          } as never,
+          sources: ['Ref E'],
+        },
+        {
+          slideNumber: 6,
+          title: 'Explicit Layout Fallback Without Quiz Data',
+          type: 'content',
+          layout: 'quiz-card',
+          bulletsOnSlide: ['Chỉ có một ý thông thường, không có câu hỏi'],
+          sources: ['Ref F'],
+        },
+        {
+          slideNumber: 7,
+          title: 'Quiz Card Decimal Preservation',
+          type: 'quiz',
+          layout: 'quiz-card',
+          bulletsOnSlide: [
+            'Câu 1: Tỉ lệ 12.5% sinh viên chọn gì?',
+            '1.2.3 là mục nào trong giáo trình?',
+            '1. Phương án một',
+          ],
+          sources: ['Ref G'],
+        },
+      ],
+    };
+
+    const html = await new HtmlBuilder({ theme: 'education', baseDir }).build(deck, new Map());
+
+    // Decimals & section numbers remain intact without a numeric tile-num badge across both cards-grid and quiz-card
+    expect(html).not.toContain('<span class="tile-num">12</span>');
+    expect(html).not.toContain('<span class="tile-num">1.2</span>');
+    expect(html).toContain('12.5% sinh viên đạt điểm tối đa');
+    expect(html).toContain('1.2.3 là mục tổng quan hệ thống');
+    expect(html).toContain('Tỉ lệ 12.5% sinh viên chọn gì?');
+    expect(html).toContain('1.2.3 là mục nào trong giáo trình?');
+    // Valid numbered formats match
+    expect(html).toContain('<span class="tile-num">1</span>');
+    expect(html).toContain('<span class="tile-num">2</span>');
+    expect(html).toContain('Nội dung thứ hai');
+    expect(html).toContain('<span class="tile-num">3</span>');
+    expect(html).toContain('<span class="tile-num">4</span>');
+
+    // Explicit layout + waveform SVG + valid PNG + invalid layout fallback
+    expect(html).toContain('data-layout-archetype="visual-dominant"');
+    expect(html).toContain('data-layout-archetype="content-split"');
+    expect(html).toContain('class="visual-svg-img" src="data:image/svg+xml;base64,');
+    expect(html).toContain('class="visual-img" src="data:image/png;base64,');
+    expect(html).toContain('Fallback text');
+    // Slide 6 had layout: 'quiz-card' with no quiz data -> fell back cleanly to content-split
+    expect(html).toContain('Chỉ có một ý thông thường, không có câu hỏi');
+    expect(html).toMatch(/data-slide-number="6"[^>]*data-layout-archetype="content-split"/);
+    // Only 1 valid PNG data URI (not 2 from traversal)
+    expect(html.match(/src="data:image\/png;base64,/g)).toHaveLength(1);
+    // Only 1 SVG data URI (bomb on slide 5 was rejected)
+    expect(html.match(/src="data:image\/svg\+xml;base64,/g)).toHaveLength(1);
+  });
 });
 

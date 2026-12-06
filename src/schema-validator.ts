@@ -97,6 +97,10 @@ export interface SlideVisual {
   assumptions?: string[];
   validationChecklist?: string[];
   visualSpec?: Record<string, unknown>;
+  /** Author-drawn inline SVG (≤ 16384 UTF-8 bytes); rendered before imageFile / visualSpec. */
+  svg?: string;
+  /** Relative PNG/JPEG path (resolved against the input JSON directory); rendered before visualSpec. */
+  imageFile?: string;
   mermaidExport?: {
     type?: string;
     code?: string;
@@ -109,6 +113,8 @@ export interface SlideItem {
   slideNumber: number;
   title: string;
   type: string;
+  /** Optional explicit layout archetype honored before type/kind heuristics. */
+  layout?: string;
   session?: string;
   section?: string;
   coveredKUs?: string[];
@@ -303,12 +309,57 @@ export function validateStrictQualityGates(data: SlideData): string[] {
   return errors;
 }
 
+/** Maximum JSON nesting depth accepted before any recursive processing (deepClone, AJV, exporters). */
+export const MAX_JSON_DEPTH = 64;
+export const JSON_DEPTH_ERROR_PREFIX = 'root: JSON nesting depth exceeds';
+
+/**
+ * Iteratively measure JSON nesting depth (root container = depth 1), stopping early once
+ * `limit` is exceeded. Never recurses, so it is safe on inputs nested 100k+ levels deep.
+ */
+export function measureJsonDepth(data: unknown, limit: number = MAX_JSON_DEPTH): number {
+  if (data === null || typeof data !== 'object') return 0;
+  let maxDepth = 0;
+  const stack: Array<{ node: object; depth: number }> = [{ node: data as object, depth: 1 }];
+  while (stack.length > 0) {
+    const { node, depth } = stack.pop()!;
+    if (depth > maxDepth) {
+      maxDepth = depth;
+      if (maxDepth > limit) return maxDepth;
+    }
+    const values = Array.isArray(node) ? node : Object.values(node as Record<string, unknown>);
+    for (const child of values) {
+      if (child !== null && typeof child === 'object') {
+        stack.push({ node: child as object, depth: depth + 1 });
+      }
+    }
+  }
+  return maxDepth;
+}
+
+/**
+ * Validate that JSON nesting depth stays within MAX_JSON_DEPTH.
+ */
+export function validateJsonDepth(data: unknown): string[] {
+  const depth = measureJsonDepth(data, MAX_JSON_DEPTH);
+  if (depth > MAX_JSON_DEPTH) {
+    return [`${JSON_DEPTH_ERROR_PREFIX} ${MAX_JSON_DEPTH} levels`];
+  }
+  return [];
+}
+
 /**
  * Run all validations.
  */
 export function validateAll(data: unknown, options: ValidateOptions = {}): ValidationResult {
   const errors: string[] = [];
   const warnings: string[] = [];
+
+  // Depth guard first: deeply nested input would blow the stack in recursive walkers
+  const depthErrors = validateJsonDepth(data);
+  if (depthErrors.length > 0) {
+    return { valid: false, errors: depthErrors, warnings };
+  }
 
   // Schema validation
   errors.push(...validateSchema(data));

@@ -14,6 +14,13 @@ import { CircuitGenerator } from './circuit-generator.js';
 import { HTMLGenerator } from './html-generator.js';
 import { ImageGenerator } from './image-generator.js';
 import { VisualCache } from './cache.js';
+import { sanitizeSvg } from '../slides/html-builder.js';
+import {
+  MAX_SVG_USE_REFS,
+  countSvgUseRefs,
+  isValidImageFile,
+  validateInlineSvgStructure,
+} from '../slides/media-utils.js';
 import type { SlideData } from '../schema-validator.js';
 
 const STALE_FALLBACK_MARKERS = [
@@ -30,6 +37,31 @@ async function isStalePlaceholderSvg(filePath: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+async function hasAuthorProvidedVisual(
+  visual: { svg?: unknown; imageFile?: unknown } | undefined,
+  baseDir?: string
+): Promise<boolean> {
+  if (!visual) return false;
+
+  if (typeof visual.svg === 'string' && visual.svg.trim().length > 0) {
+    const svgCheck = validateInlineSvgStructure(visual.svg);
+    if (svgCheck.ok) {
+      const sanitized = sanitizeSvg(svgCheck.svg);
+      if (sanitized.trim() && countSvgUseRefs(sanitized) <= MAX_SVG_USE_REFS) {
+        return true;
+      }
+    }
+  }
+
+  if (visual.imageFile !== undefined && visual.imageFile !== null) {
+    if (await isValidImageFile(visual.imageFile, baseDir)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 // Generator instances
@@ -53,11 +85,16 @@ type GeneratorKind = keyof typeof generators;
  * Route visual to appropriate generator.
  */
 export async function routeVisual(
-  visual: VisualSpec,
+  visual: VisualSpec & { svg?: unknown; imageFile?: unknown },
   outputDir: string,
   slideNumber: number,
-  cache?: VisualCache
+  cache?: VisualCache,
+  options?: { baseDir?: string }
 ): Promise<GeneratorResult | null> {
+  if (await hasAuthorProvidedVisual(visual, options?.baseDir)) {
+    return null;
+  }
+
   const rawKind = visual.kind;
   const kind = rawKind !== undefined && rawKind !== '' ? sanitizeKind(rawKind) : 'text';
 
@@ -133,10 +170,11 @@ export async function batchRouteVisuals(
   outputDir: string,
   options?: {
     cache?: VisualCache;
+    baseDir?: string;
     onProgress?: (current: number, total: number, message: string) => void;
   }
 ): Promise<Map<number, GeneratorResult>> {
-  const { cache, onProgress } = options || {};
+  const { cache, baseDir, onProgress } = options || {};
   const visualMap = new Map<number, GeneratorResult>();
   const slides = data.slides || [];
   const total = slides.length;
@@ -151,12 +189,20 @@ export async function batchRouteVisuals(
     const slideNum = slide.slideNumber;
 
     if (slide.visual && slide.visual.kind !== 'text') {
+      if (await hasAuthorProvidedVisual(slide.visual, baseDir)) {
+        if (onProgress) {
+          onProgress(i + 1, total, `Slide ${slideNum}`);
+        }
+        continue;
+      }
+
       try {
         const result = await routeVisual(
-          slide.visual as VisualSpec,
+          slide.visual as VisualSpec & { svg?: unknown; imageFile?: unknown },
           outputDir,
           slideNum,
-          cache
+          cache,
+          { baseDir }
         );
 
         if (result) {

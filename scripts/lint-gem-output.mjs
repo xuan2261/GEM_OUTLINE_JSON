@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Automated GEM Output Linter (v6.1.1 — 45-min default, 16 gates)
+ * Automated GEM Output Linter (v6.2.0 gates — 45-min default, 22 gates)
  *
  * Zero-dependency Node 22 ESM linter for Stage 3 Markdown prompts and
  * Stage 4A Universal JSON (batch wrapper `{ slides: [...] }` or full deck).
@@ -9,16 +9,16 @@
  *   node scripts/lint-gem-output.mjs <file.json|file.md> [--strict] [--json] [--session-minutes <45|90>]
  */
 
-import { readFileSync } from 'node:fs';
-import { extname, resolve } from 'node:path';
+import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { dirname, extname, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 // ---------------------------------------------------------------------------
-// Canonical v6.1.1 Shared Contract constants (45-min default)
+// Canonical v6.2.0 Shared Contract constants (45-min default)
 // ---------------------------------------------------------------------------
 
-export const LINTER_VERSION = 'v6.1.1 (45-min default)';
+export const LINTER_VERSION = 'v6.2.0 (45-min default)';
 
 export const DEFAULT_SESSION_MINUTES = 45;
 
@@ -162,10 +162,312 @@ export const SLIDE_META_TALK_PATTERNS = [
   /không\s+phải\s+giới\s+hạn\s+chung/iu,
   /as\s+(?:stated|described|noted)\s+in\s+the\s+(?:lesson\s+plan|syllabus)/iu,
   /reconstructed\s+from\s+source\s+figure/iu,
+  // v6.2.0 widened family (audit A9): paraphrased source/pipeline meta-talk
+  /(?:theo|trong|dẫn\s+theo)\s+(?:giáo\s+án|giáo\s+trình|tài\s+liệu)/iu,
+  /giáo\s+án\s+(?:nêu|ghi|cho\s+biết)/iu,
+  /tài\s+liệu\s+(?:nêu|ghi|cho\s+biết)/iu,
+  /nguồn\s+(?:cho\s+biết|ghi)/iu,
+  /minh\s+họa\s+khái\s+niệm/iu,
+  /slide\s+này\s+(?:trình\s+bày|giới\s+thiệu)/iu,
 ];
+
+export const LAYOUT_ARCHETYPES = new Set([
+  'hero-cover',
+  'visual-dominant',
+  'content-split',
+  'comparison-split',
+  'cards-grid',
+  'quiz-card',
+]);
+
+export const RENDER_JACCARD_THRESHOLD = 0.6;
+export const NOTES_MIN_WORDS_PER_MINUTE = 40;
+export const SVG_MAX_BYTES = 16384;
+export const SVG_MIN_FONT_SIZE = 14;
+export const IMAGE_FILE_MAX_BYTES = 5 * 1024 * 1024;
+export const TEACHING_MIN_DECK_MINUTES = 30;
+
+// Kinds whose generic renderer draws exactly the structured spec (no free-form figure) are exempt.
+const TECH_FIGURE_EXEMPT_KINDS = new Set([
+  'text',
+  'none',
+  'table',
+  'list',
+  'process',
+  'flowchart',
+  'timeline',
+  'tree',
+  'comparison',
+]);
+const TECH_FIGURE_TERMS_CI = [
+  'xung',
+  'clock',
+  'dạng sóng',
+  'giản đồ thời gian',
+  'timing',
+  'waveform',
+  'cổng logic',
+  'mạch',
+  'flip-flop',
+  'trigger',
+  'latch',
+  'chốt',
+  'ký hiệu',
+  'symbol',
+  'circuit',
+];
+const TECH_FIGURE_TERMS_CS = ['FF', 'IC'];
+
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const TECH_FIGURE_RE_CI = new RegExp(
+  `(?<![\\p{L}\\p{N}_])(?:${TECH_FIGURE_TERMS_CI.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`,
+  'iu'
+);
+const TECH_FIGURE_RE_CS = new RegExp(
+  `(?<![\\p{L}\\p{N}_])(?:${TECH_FIGURE_TERMS_CS.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`,
+  'u'
+);
+
+const WORKED_EXAMPLE_RE = /ví\s+dụ|bài\s+tập\s+mẫu|worked|example|minh\s+họa\s+tính/iu;
+const CHECKPOINT_TITLE_RE = /kiểm\s+tra\s+nhanh|checkpoint|mini-?check/iu;
+const CHECKPOINT_TYPES = new Set(['quiz', 'exercise']);
 
 const PLACEHOLDER_RE = /^(n\/a|none|null|undefined|-|—|tbd|\[\]|\{\})$/i;
 const QUOTE_CHARS = new Set(['"', "'", '“', '”']);
+
+// ---------------------------------------------------------------------------
+// v6.2.0 gate helpers (layout, svg, imageFile, technical figures, Jaccard, teaching)
+// ---------------------------------------------------------------------------
+
+function lc(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+/**
+ * Token set for Jaccard similarity: lowercase, NFC, split on non letter/digit.
+ * @param {unknown} text
+ * @returns {Set<string>}
+ */
+export function tokenSet(text) {
+  if (typeof text !== 'string') return new Set();
+  return new Set(
+    text
+      .normalize('NFC')
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean)
+  );
+}
+
+/**
+ * Token-set Jaccard similarity in [0, 1]; 0 when either side is empty.
+ */
+export function tokenJaccard(a, b) {
+  const A = tokenSet(a);
+  const B = tokenSet(b);
+  if (A.size === 0 || B.size === 0) return 0;
+  let inter = 0;
+  for (const t of A) if (B.has(t)) inter++;
+  const union = A.size + B.size - inter;
+  return union === 0 ? 0 : inter / union;
+}
+
+/**
+ * Validate an author-drawn inline SVG against the v6.2.0 sanitizer contract.
+ * @param {unknown} svg
+ * @returns {{ errors: string[], warnings: string[] }}
+ */
+export function checkVisualSvg(svg) {
+  const errors = [];
+  const warnings = [];
+  if (typeof svg !== 'string') {
+    errors.push('visual.svg must be a string');
+    return { errors, warnings };
+  }
+  const src = svg.trim();
+  if (!/^<svg[\s>]/i.test(src)) errors.push('must start with "<svg"');
+  if (!/(?:\s|["'])viewBox\s*=\s*["'][^"']+["']/i.test(src)) errors.push('is missing a viewBox attribute');
+  const bytes = Buffer.byteLength(src, 'utf8');
+  if (bytes > SVG_MAX_BYTES) errors.push(`is ${bytes} bytes (> ${SVG_MAX_BYTES} UTF-8 bytes)`);
+  if (/<script\b/i.test(src)) errors.push('contains <script>');
+  if (/<foreignObject\b/i.test(src)) errors.push('contains <foreignObject>');
+  if (/<image\b/i.test(src)) errors.push('contains <image>');
+  if (/<!DOCTYPE/i.test(src)) errors.push('contains <!DOCTYPE>');
+  if (/<!ENTITY/i.test(src)) errors.push('contains <!ENTITY>');
+  const tags = src.match(/<[^>]*>/g) || [];
+  if (tags.some((t) => /[\s"'/]on\w+\s*=/i.test(t))) {
+    errors.push('contains an on* event-handler attribute');
+  }
+  const hrefRe = /(?:^|[\s"'])(?:xlink:)?href\s*=\s*(["'])(.*?)\1/gis;
+  let hm;
+  let badHref = false;
+  while ((hm = hrefRe.exec(src)) !== null) {
+    if (!hm[2].trim().startsWith('#')) badHref = true;
+  }
+  if (/(?:^|[\s"'])(?:xlink:)?href\s*=\s*[^"'\s]/i.test(src)) badHref = true;
+  if (badHref) errors.push('has href/xlink:href that is not a #fragment (external <use>/links forbidden)');
+  if (/url\(\s*(?!["']?\s*#)/i.test(src)) errors.push('has CSS url(...) that is not url(#...)');
+  if (/@import/i.test(src)) errors.push('contains @import');
+  if (/image-set\(/i.test(src)) errors.push('contains image-set(');
+  if (/javascript:/i.test(src)) errors.push('contains javascript:');
+
+  let minFont = Infinity;
+  const fontRe = /font-size\s*(?:=\s*["']\s*|:\s*)(\d+(?:\.\d+)?)/gi;
+  let fm;
+  while ((fm = fontRe.exec(src)) !== null) {
+    const v = Number.parseFloat(fm[1]);
+    if (Number.isFinite(v) && v < minFont) minFont = v;
+  }
+  if (minFont < SVG_MIN_FONT_SIZE) {
+    warnings.push(
+      `visual.svg has text with font-size ${minFont} < ${SVG_MIN_FONT_SIZE} (viewBox units) — enlarge labels.`
+    );
+  }
+  return { errors, warnings };
+}
+
+/**
+ * Validate visual.imageFile path (and the file itself when baseDir is known).
+ * @returns {{ errors: string[], warnings: string[] }}
+ */
+export function checkVisualImageFile(imageFile, baseDir) {
+  const errors = [];
+  const warnings = [];
+  if (typeof imageFile !== 'string' || imageFile.trim().length === 0) {
+    errors.push('visual.imageFile must be a non-empty string');
+    return { errors, warnings };
+  }
+  const p = imageFile.trim();
+  if (p.includes('\0')) errors.push('visual.imageFile contains a NUL byte');
+  if (/^[\\/]/.test(p) || /^[a-zA-Z]:/.test(p)) {
+    errors.push(`visual.imageFile "${p}" must be a relative path (no absolute path)`);
+  } else if (/^[a-z][a-z0-9+.-]*:/i.test(p)) {
+    errors.push(`visual.imageFile "${p}" must be a relative path (no URL/scheme)`);
+  }
+  if (p.split(/[\\/]+/).includes('..')) errors.push(`visual.imageFile "${p}" must not contain ".."`);
+  if (!/\.(?:png|jpe?g)$/i.test(p)) errors.push(`visual.imageFile "${p}" must end in .png, .jpg or .jpeg`);
+  if (errors.length > 0) return { errors, warnings };
+
+  if (!baseDir) {
+    warnings.push(`visual.imageFile "${p}" not found next to the JSON — builders will fall back.`);
+    return { errors, warnings };
+  }
+  const full = resolve(baseDir, p);
+  let st;
+  try {
+    st = statSync(full);
+  } catch {
+    st = null;
+  }
+  if (!st || !st.isFile()) {
+    warnings.push(`visual.imageFile "${p}" not found next to the JSON — builders will fall back.`);
+    return { errors, warnings };
+  }
+  if (st.size > IMAGE_FILE_MAX_BYTES) {
+    errors.push(`visual.imageFile "${p}" is ${st.size} bytes (> 5 MiB)`);
+    return { errors, warnings };
+  }
+  const head = Buffer.alloc(8);
+  let fd;
+  try {
+    fd = openSync(full, 'r');
+    readSync(fd, head, 0, 8, 0);
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+  const isPng = head.equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  const isJpeg = head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  const wantPng = /\.png$/i.test(p);
+  if ((wantPng && !isPng) || (!wantPng && !isJpeg)) {
+    errors.push(`visual.imageFile "${p}" magic bytes do not match its ${wantPng ? 'PNG' : 'JPEG'} extension`);
+  }
+  return { errors, warnings };
+}
+
+/**
+ * True when visual supplies author-drawn svg or imageFile.
+ */
+function hasAuthoredFigure(visual) {
+  if (!visual || typeof visual !== 'object') return false;
+  return (
+    (typeof visual.svg === 'string' && visual.svg.trim().length > 0) ||
+    (typeof visual.imageFile === 'string' && visual.imageFile.trim().length > 0)
+  );
+}
+
+/**
+ * True when visual describes a technical figure subject (non-exempt kind + technical terms).
+ */
+export function isTechnicalFigureCandidate(visual) {
+  if (!visual || typeof visual !== 'object') return false;
+  const kindLc = lc(visual.kind);
+  if (TECH_FIGURE_EXEMPT_KINDS.has(kindLc)) return false;
+  const hay = [visual.kind, visual.title, visual.description, visual.renderDescription]
+    .filter((v) => typeof v === 'string')
+    .join(' \n ')
+    .normalize('NFC');
+  return TECH_FIGURE_RE_CI.test(hay) || TECH_FIGURE_RE_CS.test(hay);
+}
+
+/**
+ * True when a visual describes a technical figure (waveform, gate, IC symbol...) but has no
+ * author-drawn svg / rendered imageFile.
+ */
+export function isUndrawnTechnicalFigure(visual) {
+  return isTechnicalFigureCandidate(visual) && !hasAuthoredFigure(visual);
+}
+
+/**
+ * Per-slide minutes from pacing.suggestedMinutes (or top-level suggestedMinutes).
+ * @returns {number|null}
+ */
+export function slideMinutes(slide) {
+  const p = slide?.pacing?.suggestedMinutes;
+  if (typeof p === 'number' && Number.isFinite(p) && p > 0) return p;
+  const s = slide?.suggestedMinutes;
+  return typeof s === 'number' && Number.isFinite(s) && s > 0 ? s : null;
+}
+
+function hasMiniCheck(mc) {
+  if (!mc) return false;
+  if (typeof mc === 'string') return isMeaningful(mc);
+  if (Array.isArray(mc)) return mc.some((x) => hasMiniCheck(x));
+  if (typeof mc === 'object') {
+    return (
+      isMeaningful(mc.question) ||
+      isMeaningful(mc.answer) ||
+      isMeaningful(mc.text) ||
+      (Array.isArray(mc.items) && mc.items.some((x) => hasMiniCheck(x))) ||
+      (Array.isArray(mc.questions) && mc.questions.some((x) => hasMiniCheck(x)))
+    );
+  }
+  return false;
+}
+
+export function isCheckpointSlide(slide) {
+  if (CHECKPOINT_TYPES.has(lc(slide?.type))) return true;
+  if (hasMiniCheck(slide?.miniCheck)) return true;
+  return typeof slide?.title === 'string' && CHECKPOINT_TITLE_RE.test(slide.title.normalize('NFC'));
+}
+
+export function isWorkedExampleSlide(slide) {
+  const t = typeof slide?.title === 'string' ? slide.title.normalize('NFC') : '';
+  const ty = typeof slide?.type === 'string' ? slide.type.normalize('NFC') : '';
+  return WORKED_EXAMPLE_RE.test(t) || WORKED_EXAMPLE_RE.test(ty);
+}
+
+export function findNotesMetaTalk(slide) {
+  const notes = typeof slide?.speakerNotes === 'string' ? slide.speakerNotes.normalize('NFC') : '';
+  if (!notes.trim()) return null;
+  for (const pattern of SLIDE_META_TALK_PATTERNS) {
+    const m = notes.match(pattern);
+    if (m) return m[0].trim();
+  }
+  return null;
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -450,8 +752,9 @@ function extractStudentFacingEntries(slide) {
 export function findSlideMetaTalk(slide) {
   const hits = [];
   for (const entry of extractStudentFacingEntries(slide)) {
+    const normalized = entry.text.normalize('NFC');
     for (const pattern of SLIDE_META_TALK_PATTERNS) {
-      const m = entry.text.match(pattern);
+      const m = normalized.match(pattern);
       if (m) {
         hits.push({
           field: entry.field,
@@ -935,6 +1238,8 @@ export function lintDeck(parsedDeck, options = {}) {
   }
   const { targetMax, hardCap } = sessionLimits;
   const strict = Boolean(options?.strict);
+  const baseDir =
+    typeof options?.baseDir === 'string' && options.baseDir.length > 0 ? options.baseDir : null;
 
   const slides = parsedDeck.slides || [];
   const errors = [];
@@ -992,7 +1297,7 @@ export function lintDeck(parsedDeck, options = {}) {
       status: 'PASS',
     },
     noSlideMetaTalk: {
-      label: 'No slide meta-talk (student-facing)',
+      label: 'No meta-talk (slide face + speakerNotes)',
       passed: 0,
       total: 0,
       status: 'PASS',
@@ -1003,6 +1308,35 @@ export function lintDeck(parsedDeck, options = {}) {
       total: 0,
       status: 'N/A',
     },
+    layoutArchetype: {
+      label: 'Layout archetypes (valid; ≥4 kinds; ≤2 in a row)',
+      passed: 0,
+      total: 0,
+      status: 'N/A',
+    },
+    svgSafety: { label: 'Inline visual.svg safety', passed: 0, total: 0, status: 'N/A' },
+    imageFile: { label: 'visual.imageFile safety', passed: 0, total: 0, status: 'N/A' },
+    technicalFigure: {
+      label: 'Technical figures drawn (svg/imageFile)',
+      passed: 0,
+      total: 0,
+      status: 'N/A',
+    },
+    notesPace: { label: 'Notes pace (≥40 words/min)', passed: 0, total: 0, status: 'N/A' },
+    teachingMoves: {
+      label: 'Teaching moves (mid checkpoint; worked example)',
+      passed: 0,
+      total: 0,
+      status: 'N/A',
+    },
+  };
+
+  const passMetric = (m) => {
+    m.passed++;
+    if (m.status === 'N/A') m.status = 'PASS';
+  };
+  const warnMetric = (m) => {
+    if (m.status !== 'FAIL') m.status = 'WARN';
   };
 
   // Validate deck-level defaultStyle.layout.marginPx when present so omitting per-slide style never bypasses Gate #7
@@ -1037,6 +1371,7 @@ export function lintDeck(parsedDeck, options = {}) {
     }
 
     const type = typeof slide?.type === 'string' ? slide.type.trim() : '';
+    const typeLc = type.toLowerCase();
 
     // 1. Slide type check
     metrics.slideTypes.total++;
@@ -1063,18 +1398,19 @@ export function lintDeck(parsedDeck, options = {}) {
       ? String(slide.session).trim()
       : '__default__';
     if (!sessionSlides.has(sessionKey)) sessionSlides.set(sessionKey, []);
-    sessionSlides.get(sessionKey).push({ num, type });
+    sessionSlides.get(sessionKey).push({ num, type: typeLc });
 
     // 2. Visual checks (kind, altText, structured visualSpec, academic ratio, distinct renderDescription)
     const visual = slide?.visual;
     if (visual && typeof visual === 'object') {
       const kind = typeof visual.kind === 'string' ? visual.kind.trim() : '';
+      const kindLc = kind.toLowerCase();
       metrics.visualKinds.total++;
+      if (ACADEMIC_VISUAL_KINDS.has(kindLc)) {
+        academicVisualCount++;
+      }
       if (CANONICAL_VISUAL_KINDS.has(kind)) {
         metrics.visualKinds.passed++;
-        if (ACADEMIC_VISUAL_KINDS.has(kind)) {
-          academicVisualCount++;
-        }
       } else {
         addError(
           num,
@@ -1085,9 +1421,12 @@ export function lintDeck(parsedDeck, options = {}) {
       }
 
       // Structured JSON visuals should include populated visualSpec data or mermaidExport.code
-      if (!isMarkdownInput && STRUCTURED_VISUAL_KINDS.has(kind)) {
+      if (!isMarkdownInput && STRUCTURED_VISUAL_KINDS.has(kindLc)) {
         metrics.visualSpec.total++;
-        if (hasPopulatedVisualSpec(visual)) {
+        const hasAuthoredFigure =
+          (typeof visual.svg === 'string' && visual.svg.trim().length > 0) ||
+          (typeof visual.imageFile === 'string' && visual.imageFile.trim().length > 0);
+        if (hasPopulatedVisualSpec(visual) || hasAuthoredFigure) {
           metrics.visualSpec.passed++;
         } else {
           addWarning(
@@ -1112,7 +1451,7 @@ export function lintDeck(parsedDeck, options = {}) {
         metrics.altText.status = 'FAIL';
       }
 
-      const isNonVisualKind = NON_VISUAL_KINDS.has(kind.toLowerCase());
+      const isNonVisualKind = NON_VISUAL_KINDS.has(kindLc);
 
       // Gate 14: distinctRenderDescription (anti-copy-paste visual specs; exempt non-visual 'text'/'none')
       if (!isNonVisualKind) {
@@ -1123,26 +1462,29 @@ export function lintDeck(parsedDeck, options = {}) {
         if (normRender.length > 0) {
           metrics.distinctRenderDescription.total++;
           const duplicatedFields = [];
-          if (normDesc.length > 0 && normRender === normDesc) {
-            duplicatedFields.push('visual.description');
+          if (normDesc.length > 0) {
+            const j = normRender === normDesc ? 1 : tokenJaccard(normRender, normDesc);
+            if (j >= RENDER_JACCARD_THRESHOLD) duplicatedFields.push(`visual.description (Jaccard ${j.toFixed(2)} ≥ ${RENDER_JACCARD_THRESHOLD})`);
           }
-          if (normAlt.length > 0 && normRender === normAlt) {
-            duplicatedFields.push('visual.altText');
+          if (normAlt.length > 0) {
+            const j = normRender === normAlt ? 1 : tokenJaccard(normRender, normAlt);
+            if (j >= RENDER_JACCARD_THRESHOLD) duplicatedFields.push(`visual.altText (Jaccard ${j.toFixed(2)} ≥ ${RENDER_JACCARD_THRESHOLD})`);
           }
           if (duplicatedFields.length > 0) {
             renderCopyPasteViolations.push({
               slideNumber: num,
-              message: `visual.renderDescription is verbatim identical to ${duplicatedFields.join(' and ')} — write concrete visual layout/node/axis instructions instead of copy-pasting prose.`,
+              message: `visual.renderDescription is a near-copy of ${duplicatedFields.join(' and ')} — write concrete visual layout/node/axis instructions instead of copy-pasting prose.`,
             });
           } else {
             metrics.distinctRenderDescription.passed++;
           }
         } else if (!isMarkdownInput && normDesc.length > 0 && normAlt.length > 0) {
           metrics.distinctRenderDescription.total++;
-          if (normDesc === normAlt) {
+          const j = normDesc === normAlt ? 1 : tokenJaccard(normDesc, normAlt);
+          if (j >= RENDER_JACCARD_THRESHOLD) {
             renderCopyPasteViolations.push({
               slideNumber: num,
-              message: `visual.description is verbatim identical to visual.altText (and visual.renderDescription is omitted) — write distinct description, altText, and renderDescription.`,
+              message: `visual.description is a near-copy of visual.altText (Jaccard ${j.toFixed(2)} ≥ ${RENDER_JACCARD_THRESHOLD}; visual.renderDescription is omitted) — write distinct description, altText, and renderDescription.`,
             });
           } else {
             metrics.distinctRenderDescription.passed++;
@@ -1151,8 +1493,61 @@ export function lintDeck(parsedDeck, options = {}) {
       }
     }
 
+    // G_svg / G_imageFile / G_techfig (v6.2.0): author-drawn technical figures
+    if (visual && typeof visual === 'object') {
+      if (visual.svg !== undefined && visual.svg !== null) {
+        metrics.svgSafety.total++;
+        const r = checkVisualSvg(visual.svg);
+        for (const e of r.errors) {
+          addError(num, 'svg-unsafe', e.startsWith('visual.svg') ? e : `visual.svg ${e}`);
+        }
+        for (const w of r.warnings) addWarning(num, 'svg-text-size', w);
+        if (r.errors.length > 0) metrics.svgSafety.status = 'FAIL';
+        else if (r.warnings.length > 0) warnMetric(metrics.svgSafety);
+        else passMetric(metrics.svgSafety);
+      }
+      if (visual.imageFile !== undefined && visual.imageFile !== null) {
+        metrics.imageFile.total++;
+        const r = checkVisualImageFile(visual.imageFile, baseDir);
+        for (const e of r.errors) addError(num, 'image-file-unsafe', e);
+        for (const w of r.warnings) addWarning(num, 'image-file-missing', w);
+        if (r.errors.length > 0) metrics.imageFile.status = 'FAIL';
+        else if (r.warnings.length > 0) warnMetric(metrics.imageFile);
+        else passMetric(metrics.imageFile);
+      }
+      if (isTechnicalFigureCandidate(visual)) {
+        metrics.technicalFigure.total++;
+        if (hasAuthoredFigure(visual)) {
+          passMetric(metrics.technicalFigure);
+        } else {
+          addWarning(
+            num,
+            'technical-figure',
+            'Technical figure without visual.svg/imageFile — author visual.svg or imageFile; generic visualSpec misdraws technical figures.'
+          );
+          warnMetric(metrics.technicalFigure);
+        }
+      }
+    }
+
+    // G_layout (per-slide enum check)
+    if (slide?.layout !== undefined && slide?.layout !== null) {
+      const lay = typeof slide.layout === 'string' ? slide.layout.trim() : '';
+      metrics.layoutArchetype.total++;
+      if (LAYOUT_ARCHETYPES.has(lay)) {
+        passMetric(metrics.layoutArchetype);
+      } else {
+        addError(
+          num,
+          'layout-invalid',
+          `Invalid layout "${typeof slide.layout === 'string' ? slide.layout : JSON.stringify(slide.layout)}" — must be one of: ${[...LAYOUT_ARCHETYPES].join(', ')}.`
+        );
+        metrics.layoutArchetype.status = 'FAIL';
+      }
+    }
+
     // 3. Sources check (required on all slides except title and session_divider)
-    if (!SOURCES_EXEMPT_TYPES.has(type)) {
+    if (!SOURCES_EXEMPT_TYPES.has(typeLc)) {
       metrics.sources.total++;
       const srcs = Array.isArray(slide?.sources)
         ? slide.sources.filter(isMeaningful)
@@ -1193,11 +1588,11 @@ export function lintDeck(parsedDeck, options = {}) {
       ? slide.bulletsOnSlide.filter((b) => typeof b === 'string' && b.trim().length > 0)
       : [];
     const visualKind = typeof visual?.kind === 'string' ? visual.kind.trim() : '';
-    const isLevel1 = LEVEL1_SLIDE_TYPES.has(type);
+    const isLevel1 = LEVEL1_SLIDE_TYPES.has(typeLc);
     const isVisualHeavy =
       !isLevel1 &&
-      (VISUAL_HEAVY_SLIDE_TYPES.has(type) ||
-        (Boolean(visualKind) && ACADEMIC_VISUAL_KINDS.has(visualKind)));
+      (VISUAL_HEAVY_SLIDE_TYPES.has(typeLc) ||
+        (Boolean(visualKind) && ACADEMIC_VISUAL_KINDS.has(visualKind.toLowerCase())));
 
     metrics.bulletCount.total++;
     if (bullets.length > 10) {
@@ -1287,8 +1682,25 @@ export function lintDeck(parsedDeck, options = {}) {
       metrics.speakerNotes.passed++;
     }
 
+    // G_notes_pace (v6.2.0): spoken words per suggested minute
+    const minutes = slideMinutes(slide);
+    if (minutes !== null && notesWords > 0) {
+      metrics.notesPace.total++;
+      const rate = notesWords / minutes;
+      if (rate < NOTES_MIN_WORDS_PER_MINUTE) {
+        addWarning(
+          num,
+          'notes-pace',
+          `speakerNotes pace ${notesWords} words / ${minutes} min = ${rate.toFixed(1)} w/min < ${NOTES_MIN_WORDS_PER_MINUTE} — write ~60–80 spoken words per minute.`
+        );
+        warnMetric(metrics.notesPace);
+      } else {
+        passMetric(metrics.notesPace);
+      }
+    }
+
     // 7. coveredKUs on core content slides
-    if (CORE_CONTENT_SLIDE_TYPES.has(type)) {
+    if (CORE_CONTENT_SLIDE_TYPES.has(typeLc)) {
       metrics.coveredKUs.total++;
       const kus = Array.isArray(slide?.coveredKUs)
         ? slide.coveredKUs.filter(isMeaningful)
@@ -1305,11 +1717,20 @@ export function lintDeck(parsedDeck, options = {}) {
       }
     }
 
-    // Gate 15: noSlideMetaTalk (scan student-facing slide text only; never speakerNotes)
+    // Gate 15: noSlideMetaTalk (student-facing slide text + v6.2.0 speakerNotes direct-speech check)
     metrics.noSlideMetaTalk.total++;
     const metaTalkHits = findSlideMetaTalk(slide);
+    const notesMetaHit = findNotesMetaTalk(slide);
+    if (notesMetaHit) {
+      addError(
+        num,
+        'notes-meta-talk',
+        `speakerNotes contains source/pipeline meta-talk ("${notesMetaHit}") — speak directly to learners; move caveats to notesElaboration.`
+      );
+      metrics.noSlideMetaTalk.status = 'FAIL';
+    }
     if (metaTalkHits.length === 0) {
-      metrics.noSlideMetaTalk.passed++;
+      if (!notesMetaHit) metrics.noSlideMetaTalk.passed++;
     } else {
       metrics.noSlideMetaTalk.status = 'FAIL';
       for (const hit of metaTalkHits) {
@@ -1483,7 +1904,7 @@ export function lintDeck(parsedDeck, options = {}) {
 
     // 16a. Callout boxes: apply only when (isFullDeck && slides.length >= 6) OR batch has >= 4 Core/Closing slides
     const coreClosingSlides = slides.filter((s) => {
-      const t = typeof s?.type === 'string' ? s.type.trim() : '';
+      const t = lc(s?.type);
       return CORE_CONTENT_SLIDE_TYPES.has(t) || CLOSING_SLIDE_TYPES.has(t);
     });
     if ((parsedDeck.isFullDeck && slides.length >= 6) || coreClosingSlides.length >= 4) {
@@ -1542,7 +1963,7 @@ export function lintDeck(parsedDeck, options = {}) {
     // 16c. Layout variety: on full decks (>= 8 slides), flag monotony when >= 80% of content slides share identical (visualPercent, bulletCount)
     if (parsedDeck.isFullDeck && slides.length >= 8) {
       const contentSlides = slides.filter((s) => {
-        const t = typeof s?.type === 'string' ? s.type.trim() : '';
+        const t = lc(s?.type);
         return !STRUCTURAL_SLIDE_TYPES.has(t);
       });
 
@@ -1581,6 +2002,107 @@ export function lintDeck(parsedDeck, options = {}) {
             metrics.pedagogicalRichness.status = 'PASS';
           }
         }
+      }
+    }
+  }
+
+  // G_layout deck-level (v6.2.0): variety (≥4 archetypes on decks ≥6 slides) and ≤2 consecutive
+  {
+    const contentIdx = [];
+    for (let i = 0; i < slides.length; i++) {
+      if (!STRUCTURAL_SLIDE_TYPES.has(lc(slides[i]?.type))) contentIdx.push(i);
+    }
+    const validLayoutAt = (i) => {
+      const v = slides[i]?.layout;
+      const t = typeof v === 'string' ? v.trim() : '';
+      return LAYOUT_ARCHETYPES.has(t) ? t : null;
+    };
+    const declaredContent = contentIdx.filter((i) => validLayoutAt(i) !== null).length;
+    const applies = contentIdx.length > 0 && declaredContent / contentIdx.length >= 0.5;
+    if (applies) {
+      const reportLayoutIssue = (slideNumber, rule, message) => {
+        if (strict) {
+          addError(slideNumber, rule, message);
+          metrics.layoutArchetype.status = 'FAIL';
+        } else {
+          addWarning(slideNumber, rule, message);
+          warnMetric(metrics.layoutArchetype);
+        }
+      };
+      const numAt = (i) =>
+        typeof slides[i]?.slideNumber === 'number' ? slides[i].slideNumber : i + 1;
+      if (slides.length >= 6) {
+        const distinct = new Set();
+        for (let i = 0; i < slides.length; i++) {
+          const v = validLayoutAt(i);
+          if (v) distinct.add(v);
+        }
+        if (distinct.size < 4) {
+          reportLayoutIssue(
+            null,
+            'layout-variety',
+            `Deck uses only ${distinct.size} distinct layout archetype(s) (${[...distinct].join(', ')}) — use at least 4.`
+          );
+        }
+      }
+      let runStart = 0;
+      for (let i = 1; i <= slides.length; i++) {
+        const prev = validLayoutAt(i - 1);
+        const cur = i < slides.length ? validLayoutAt(i) : null;
+        if (cur !== null && cur === prev) continue;
+        const runLen = i - runStart;
+        if (prev !== null && runLen > 2) {
+          reportLayoutIssue(
+            numAt(runStart),
+            'layout-consecutive',
+            `Layout "${prev}" repeats on ${runLen} consecutive slides (${String(numAt(runStart)).padStart(2, '0')}–${String(numAt(i - 1)).padStart(2, '0')}) — max 2 in a row.`
+          );
+        }
+        runStart = i;
+      }
+    }
+  }
+
+  // G_teaching (v6.2.0, warn only): mid-deck checkpoint + worked example on full decks ≥30 min
+  if (parsedDeck.isFullDeck) {
+    const mins = slides.map(slideMinutes);
+    const anyMinutes = mins.some((m) => m !== null);
+    const deckMinutes = anyMinutes ? mins.reduce((a, m) => a + (m ?? 0), 0) : sessionMinutes;
+    if (deckMinutes >= TEACHING_MIN_DECK_MINUTES) {
+      const n = slides.length;
+      const allMinutes = mins.every((m) => m !== null);
+      const inMiddle = [];
+      if (allMinutes) {
+        let start = 0;
+        for (let i = 0; i < n; i++) {
+          const end = start + mins[i];
+          if (start < (2 * deckMinutes) / 3 && end > deckMinutes / 3) inMiddle.push(i);
+          start = end;
+        }
+      } else {
+        for (let i = Math.floor(n / 3); i < Math.ceil((2 * n) / 3); i++) inMiddle.push(i);
+      }
+      metrics.teachingMoves.total++;
+      if (inMiddle.some((i) => isCheckpointSlide(slides[i]))) {
+        passMetric(metrics.teachingMoves);
+      } else {
+        addWarning(
+          null,
+          'teaching-checkpoint',
+          `No checkpoint (quiz/exercise/miniCheck) in the middle third of this ${deckMinutes}-min deck — add a checkpoint around minutes 18–28.`
+        );
+        warnMetric(metrics.teachingMoves);
+      }
+      metrics.teachingMoves.total++;
+      if (slides.some(isWorkedExampleSlide)) {
+        passMetric(metrics.teachingMoves);
+      } else {
+        addWarning(
+          null,
+          'teaching-worked-example',
+          'No worked-example slide (title/type matching "ví dụ|bài tập mẫu|worked|example|minh họa tính") — add at least one worked example per core cluster.'
+        );
+        warnMetric(metrics.teachingMoves);
       }
     }
   }
@@ -1802,7 +2324,7 @@ function main() {
     process.exit(1);
   }
 
-  const report = lintDeck(parsedDeck, { sessionMinutes, strict });
+  const report = lintDeck(parsedDeck, { sessionMinutes, strict, baseDir: dirname(resolvedPath) });
   const passed = report.errorCount === 0 && (!strict || report.warningCount === 0);
 
   if (jsonOutput) {

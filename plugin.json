@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "lecture-slide-architect",
-  "version": "6.1.1",
-  "description": "Coverage-first university lecture slide architect (Vietnamese & English, 45-min standard): Full Stage or Fast Track, 5 Anti-Slop craft rules, External Slide Designer Handoff ($slide-design-pro, ppt-master, Gemini Canvas, Claude), Universal JSON & json2slides / uploaded build_pptx_mini.py.",
+  "version": "6.2.0",
+  "description": "Coverage-first university lecture slide architect (VI/EN, 45m): Full Stage or Fast Track, Teaching Moves, 6 layout archetypes, visual.svg/imageFile, 22 quality gates (--lint-only, honest QA), Design-Ready Deck Brief, and Universal JSON for json2slides or build_pptx_mini.py.",
   "author": {
     "name": "Xuan2261",
     "url": "https://github.com/xuan2261"
@@ -24,7 +24,7 @@
       "interface": {
         "displayName": "Lecture Slide Architect",
         "shortDescription": "Soạn slide 45p: PPTX & HTML",
-        "longDescription": "Chuyển giáo trình PDF/DOCX/MD thành bài giảng đại học phủ 100% kiến thức (Coverage-First, 5 luật Anti-Slop, 45p = 10–15 slide). Hỗ trợ Full Stage từng bước hoặc Fast Track, bàn giao Design-Ready Deck Brief cho plugin thiết kế slide ngoài ($slide-design-pro, ppt-master, Gemini Canvas), hoặc xuất Universal JSON cho json2slides / build_pptx_mini.py (khi tải script lên Project/chat).",
+        "longDescription": "Chuyển giáo trình PDF/DOCX/MD thành bài giảng đại học phủ 100% kiến thức (Coverage-First, Pending=0, chuẩn 45p = 10–15 slide). Áp dụng Teaching Moves (CĐR Bloom-VN, hook xung đột 5′ đầu, ví dụ mẫu từng bước, checkpoint phút 18–28, speakerNotes lời nói trực tiếp) và 5 luật Anti-Slop với 22 cổng kiểm định: xoay vòng 6 layout archetypes (slides[].layout), hình kỹ thuật tự vẽ (visual.svg hoặc matplotlib PNG qua visual.imageFile), 0 meta-talk, QA trung thực (PASS/FAIL chỉ từ output lint-gem-output.mjs hoặc build_pptx_mini.py --lint-only). Hỗ trợ Full Stage hoặc Fast Track, bàn giao Design-Ready Deck Brief ($slide-design-pro, ppt-master, Gemini Canvas), xuất Universal JSON cho json2slides / build_pptx_mini.py hoặc render python-pptx theo hợp đồng khi builder vắng mặt.",
         "developerName": "Xuan2261",
         "category": "Education & Research",
         "capabilities": [
@@ -32,9 +32,9 @@
         ],
         "websiteURL": "https://github.com/xuan2261/GEM_OUTLINE_JSON",
         "defaultPrompt": [
-          "Soạn bài giảng 45 phút (Full Stage) từ giáo trình đính kèm — chỉ chạy Stage 1 trước và dừng chờ duyệt.",
-          "Xuất Stage 4A Universal JSON (root defaultStyle) chuẩn 16 cổng để dựng PPTX & HTML ngoại tuyến.",
-          "Chuyển dàn ý Stage 2B sang Design-Ready Deck Brief cho plugin thiết kế slide hoặc Gemini Canvas."
+          "Soạn bài giảng 45p (Full Stage, Teaching Moves, xoay vòng layout) từ giáo trình đính kèm — chạy Stage 1 trước và dừng.",
+          "Xuất Stage 4A JSON (layout, visual.svg/imageFile) đạt 22 cổng; lint qua --lint-only hoặc dựng PPTX theo hợp đồng.",
+          "Chuyển dàn ý Stage 2B sang Design-Ready Deck Brief cho $slide-design-pro, ppt-master hoặc Gemini Canvas (<= 15 slide/Brief)."
         ],
         "brandColor": "#2E5266",
         "composerIcon": "./assets/icon.png",

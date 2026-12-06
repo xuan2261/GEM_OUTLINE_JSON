@@ -281,4 +281,102 @@ describe('mergeDecks, layouts, Pipeline, and built CLI E2E', () => {
     expect(mergedData.totalSlides).toBe(2);
     expect(mergedData.slides.map((s) => s.slideNumber)).toEqual([1, 2]);
   });
+
+  it('converts v6.2.0 deck with explicit layout, waveform visual.svg, and relative visual.imageFile across both formats', async () => {
+    const { mkdir } = await import('fs/promises');
+    const workDir = await makeTempDir('j2s-v620-e2e-');
+    await mkdir(join(workDir, 'figures'), { recursive: true });
+
+    const validPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAAAe+0t9AAAAFElEQVR42mP8z8BQz0AEYBxVSF8ABwYBA/9G92wAAAAASUVORK5CYII=',
+      'base64'
+    );
+    await writeFile(join(workDir, 'figures', 'scope.png'), validPng);
+
+    const waveformSvg = [
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 320">',
+      '<rect width="800" height="320" fill="#F8FAFC"/>',
+      '<polyline points="40,220 140,220 140,90 320,90 320,220 500,220 500,90 680,90 680,220 760,220" fill="none" stroke="#0F766E" stroke-width="4"/>',
+      '<text x="400" y="280" text-anchor="middle" font-size="20" fill="#1E293B">Square Clock Waveform</text>',
+      '</svg>',
+    ].join('');
+
+    const inputPath = join(workDir, 'v620_deck.json');
+    const outBase = join(workDir, 'out', 'deck');
+    await writeFile(
+      inputPath,
+      JSON.stringify({
+        deckName: 'Digital Waveforms v6.2.0',
+        totalSlides: 2,
+        slides: [
+          {
+            slideNumber: 1,
+            title: 'Clock Signal Waveform',
+            type: 'content',
+            layout: 'visual-dominant',
+            bulletsOnSlide: ['Chu kỳ xung vuông $T = t_H + t_L$'],
+            sources: ['Digital Electronics Lab'],
+            speakerNotes: 'Observe rising and falling clock edges on the oscilloscope trace.',
+            visual: {
+              kind: 'circuit',
+              description: 'Square clock waveform',
+              altText: 'Square wave clock trace',
+              svg: waveformSvg,
+            },
+          },
+          {
+            slideNumber: 2,
+            title: 'Oscilloscope Capture',
+            type: 'content',
+            layout: 'content-split',
+            bulletsOnSlide: ['Dạng sóng đo trực tiếp từ kênh CH1'],
+            sources: ['Lab Capture'],
+            speakerNotes: 'Notice the measured voltage peak from CH1.',
+            visual: {
+              kind: 'image',
+              description: 'CH1 scope screenshot',
+              altText: 'Measured CH1 PNG',
+              imageFile: 'figures/scope.png',
+            },
+          },
+        ],
+      }),
+      'utf-8'
+    );
+
+    const cliRes = await execFileAsync(process.execPath, [
+      CLI_PATH,
+      'convert',
+      inputPath,
+      '-f',
+      'both',
+      '-o',
+      outBase,
+    ]);
+    expect(cliRes.stdout).toContain('0 visuals');
+
+    const pptxBuf = await readFile(`${outBase}.pptx`);
+    const htmlStr = await readFile(`${outBase}.html`, 'utf-8');
+
+    const JSZip = (await import('jszip')).default;
+    const zip = await JSZip.loadAsync(pptxBuf);
+    const mediaEntries = Object.keys(zip.files).filter(
+      (k) => k.startsWith('ppt/media/') && !zip.files[k].dir
+    );
+    expect(mediaEntries.length).toBeGreaterThanOrEqual(2);
+    for (const entry of mediaEntries) {
+      const bytes = await zip.file(entry)!.async('nodebuffer');
+      expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    }
+
+    const s1Xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
+    const s2Xml = await zip.file('ppt/slides/slide2.xml')!.async('string');
+    expect(s1Xml).toContain('Square wave clock trace');
+    expect(s2Xml).toContain('Measured CH1 PNG');
+
+    expect(htmlStr).toContain('data-layout-archetype="visual-dominant"');
+    expect(htmlStr).toContain('data-layout-archetype="content-split"');
+    expect(htmlStr).toContain('class="visual-svg-img" src="data:image/svg+xml;base64,');
+    expect(htmlStr).toContain('class="visual-img" src="data:image/png;base64,');
+  });
 });

@@ -23,8 +23,14 @@ visuals/
 *.pdf
 *.rar
 *.zip
+slide-deck/
 slide-deck/**/*.png
 Test*/
+Test1/
+TestN19Th1/
+C4ISR/
+DuAn_UTM/
+GEM_PACKAGE_SAVE_archive/
 repomix-output.xml
 ChatGPT-*.md
 

@@ -347,7 +347,8 @@ describe('OOXML PPTX quality & v5.1.1/v6.0.0/v6.0.1 regressions', () => {
     const res = await pipeline.run(MINI_GOLDEN, outPptx);
     expect(res.success).toBe(true);
     expect(res.slides).toBe(6);
-    expect(res.visuals).toBe(4);
+    // Slides 1, 3, and 6 have bespoke inline visual.svg; slides 4 and 5 are native tables -> only slide 2 generates an external visual.
+    expect(res.visuals).toBe(1);
 
     const ooxml = await inspectPptxOoxml(outPptx);
 
@@ -2097,6 +2098,195 @@ print(json.dumps({'s2': shapes(sys.argv[1]), 's3': shapes(sys.argv[2])}))
     for (const item of geom.s3.filter((el) => el.txt.startsWith('Mục quy trình số '))) {
       expect(item.bottom).toBeLessThanOrEqual(s3Caption!.y);
     }
+  });
+
+  it('v6.2.0: prevents card overflow via 20->14pt scaling & bullet fallback, strips lone surrogates, localizes English list overflow, raises font floors, and renders layout/visual.svg/imageFile', async () => {
+    const { sanitizeXmlText } = await import('../../src/slides/builder.js');
+    const { mkdir } = await import('fs/promises');
+
+    // P2 lone UTF-16 surrogates stripped while valid surrogate pairs are preserved
+    expect(sanitizeXmlText('Valid \uD83D\uDE00 + High \uD800 + Low \uDC00')).toBe(
+      'Valid \uD83D\uDE00 + High  + Low '
+    );
+
+    const workDir = await makeTempDir('j2s-ooxml-v620-');
+    const outsideDir = await makeTempDir('j2s-ooxml-out-');
+    await mkdir(join(workDir, 'figs'), { recursive: true });
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAAAe+0t9AAAAFElEQVR42mP8z8BQz0AEYBxVSF8ABwYBA/9G92wAAAAASUVORK5CYII=',
+      'base64'
+    );
+    await writeFile(join(workDir, 'figs', 'plot.png'), pngBytes);
+    await writeFile(join(outsideDir, 'secret.png'), pngBytes);
+
+    const outPptx = join(workDir, 'v620.pptx');
+    const waveformSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 320"><polyline points="20,240 160,240 160,80 380,80 380,240 600,240" fill="none" stroke="#0F766E" stroke-width="5"/></svg>';
+
+    const deck: SlideData = {
+      deckName: 'v6.2.0 PPTX Features',
+      totalSlides: 6,
+      slides: [
+        {
+          // Slide 1: 5 long items inside compressed single-column cards-grid region (matches stress.json Slide 3) -> clean bullet fallback
+          slideNumber: 1,
+          title: 'Compressed 5-Card Stress Fallback',
+          type: 'summary',
+          bulletsOnSlide: [
+            'Điểm nhấn thứ nhất rất dài mô tả chi tiết nguyên lý thiết kế và tiêu chuẩn sư phạm hiện đại',
+            'Điểm nhấn thứ hai rất dài phân tích mối quan hệ giữa tải dung kháng và thời hằng mạch điện',
+            'Điểm nhấn thứ ba rất dài trình bày phương pháp kiểm tra định tính trước khi đo thực nghiệm',
+            'Điểm nhấn thứ tư rất dài giải thích sai số phổ biến khi đọc dạng sóng trên dao động ký số',
+            'Điểm nhấn thứ năm rất dài tổng hợp các bước hiệu chỉnh tham số đảm bảo độ ổn định cao',
+          ],
+          definitionBox: { label: 'ĐỊNH NGHĨA', text: 'Tóm tắt trọng tâm cần nắm vững trong bài học.' },
+          rememberBox: { label: 'GHI NHỚ', items: ['Kiểm tra đơn vị trước khi tính toán.'] },
+          visual: {
+            kind: 'table',
+            description: 'Compact reference table',
+            altText: 'Reference table',
+            visualSpec: {
+              table: {
+                headers: ['Mục', 'Giá trị'],
+                rows: [['τ', 'R·C'], ['tx', '1 ms']],
+              },
+            },
+          },
+          sources: ['Stress Fixture'],
+        },
+        {
+          // Slide 2: 3 very long items in normal single-column card height -> scales down between 14pt and 19pt without falling back
+          slideNumber: 2,
+          title: 'Long 3-Card Font Scale',
+          type: 'summary',
+          bulletsOnSlide: [
+            'Mục tiêu thứ nhất có nội dung dài hơn mức thông thường rất nhiều để buộc thuật toán co giãn cỡ chữ từ hai mươi xuống khoảng mười bốn đến mười bảy điểm mà vẫn nằm gọn hoàn toàn bên trong chiều cao khung thẻ chuẩn.',
+            'Mục tiêu thứ hai tiếp tục bổ sung giải thích chi tiết về cấu trúc hệ thống đếm đồng bộ và bất đồng bộ, cách đọc giản đồ xung và phương pháp kiểm chứng sai số trễ lan truyền nhằm đảm bảo không tràn khung.',
+            'Mục tiêu thứ ba tổng kết quy trình kiểm chứng kết quả bằng giản đồ thời gian thực tế và phân tích biên độ xung trên dao động ký số trong phòng thí nghiệm điện tử số.',
+          ],
+          visual: {
+            kind: 'table',
+            description: 'Compact parameter table',
+            altText: 'Parameter table',
+            visualSpec: {
+              table: {
+                headers: ['Thông số', 'Chuẩn'],
+                rows: [['Vdd', '5V'], ['f_clk', '1 MHz']],
+              },
+            },
+          },
+          sources: ['Scale Fixture'],
+        },
+        {
+          // Slide 3: English deck >7 list items -> "... and 3 more", item font >= 14pt, badge >= 12pt
+          slideNumber: 3,
+          title: 'English Native List Overflow',
+          type: 'content',
+          bulletsOnSlide: ['Core concepts overview'],
+          visual: {
+            kind: 'list',
+            description: 'Ten English steps',
+            altText: 'English step list',
+            visualSpec: {
+              list: {
+                ordered: true,
+                title: 'Workflow Steps',
+                items: Array.from({ length: 10 }, (_, idx) => `Step ${idx + 1}: Execute verification pass`),
+              },
+            },
+          },
+          sources: ['English Curriculum'],
+        },
+        {
+          // Slide 4: Explicit layout + waveform visual.svg -> rasterized PNG <p:pic> in visual-dominant stage
+          slideNumber: 4,
+          title: 'Waveform Inline SVG',
+          type: 'content',
+          layout: 'visual-dominant',
+          bulletsOnSlide: ['Square wave trace'],
+          visual: {
+            kind: 'circuit',
+            description: 'Square clock trace',
+            altText: 'Square clock waveform PNG',
+            svg: waveformSvg,
+          } as never,
+          sources: ['Lab Manual'],
+        },
+        {
+          // Slide 5: Explicit layout + valid relative visual.imageFile -> embedded PNG <p:pic>
+          slideNumber: 5,
+          title: 'Relative PNG File',
+          type: 'content',
+          layout: 'content-split',
+          bulletsOnSlide: ['Captured image'],
+          visual: {
+            kind: 'image',
+            description: 'Measured PNG',
+            altText: 'Local relative PNG',
+            imageFile: 'figs/plot.png',
+          } as never,
+          sources: ['Lab Manual'],
+        },
+        {
+          // Slide 6: Traversal imageFile -> rejected cleanly without embedding a picture
+          slideNumber: 6,
+          title: 'Unsafe Traversal Rejected',
+          type: 'content',
+          bulletsOnSlide: ['Safe text only'],
+          visual: {
+            kind: 'image',
+            description: 'Traversal attempt',
+            altText: 'Should not embed',
+            imageFile: '../secret.png',
+          } as never,
+          sources: ['Security Check'],
+        },
+      ],
+    };
+
+    const builder = new SlideBuilder({ theme: 'education', skipBrowser: true, baseDir: workDir });
+    await builder.build(deck, new Map(), workDir);
+    await builder.save(outPptx);
+
+    const ooxml = await inspectPptxOoxml(outPptx);
+
+    // Slide 1 fell back cleanly to 18pt bullets instead of overflowing 0.52" cards
+    const s1 = ooxml.slides['ppt/slides/slide1.xml'];
+    expect(s1.bulletSizes.length).toBe(5);
+    expect(s1.bulletSizes.every((sz) => sz >= 1400 && sz <= 1800)).toBe(true);
+
+    // Slide 2 kept cards and scaled font cleanly into [14pt, 19pt]
+    const s2 = ooxml.slides['ppt/slides/slide2.xml'];
+    expect(s2.bulletSizes.length).toBe(3);
+    expect(s2.bulletSizes.every((sz) => sz >= 1400 && sz < 2000)).toBe(true);
+
+    // Slide 3 localized English overflow label and kept list items >= 14pt, badges >= 12pt
+    const s3 = ooxml.slides['ppt/slides/slide3.xml'];
+    expect(s3.allTexts.join(' ')).toContain('... and 3 more');
+    expect(s3.allTexts.join(' ')).not.toContain('... và 3 mục khác');
+
+    const JSZip = (await import('jszip')).default;
+    const zip = await JSZip.loadAsync(await readFile(outPptx));
+    const s3Xml = await zip.file('ppt/slides/slide3.xml')!.async('string');
+    const stepRuns = s3Xml.split('<a:r>');
+    const step1Run = stepRuns.find((r) => r.includes('Step 1: Execute'));
+    const badge1Run = stepRuns.find((r) => r.includes('>1</a:t>'));
+    expect(step1Run).toBeDefined();
+    expect(Number(step1Run!.match(/\bsz="(\d+)"/)?.[1] ?? '0')).toBeGreaterThanOrEqual(1400);
+    expect(badge1Run).toBeDefined();
+    expect(Number(badge1Run!.match(/\bsz="(\d+)"/)?.[1] ?? '0')).toBeGreaterThanOrEqual(1200);
+
+    // Slide 4 & 5 embed PNG pictures with real altText; Slide 6 embeds no picture
+    const s4 = ooxml.slides['ppt/slides/slide4.xml'];
+    expect(s4.picCount).toBe(1);
+    expect(s4.picDescrs).toContain('Square clock waveform PNG');
+
+    const s5 = ooxml.slides['ppt/slides/slide5.xml'];
+    expect(s5.picCount).toBe(1);
+    expect(s5.picDescrs).toContain('Local relative PNG');
+
+    const s6 = ooxml.slides['ppt/slides/slide6.xml'];
+    expect(s6.picCount).toBe(0);
   });
 });
 

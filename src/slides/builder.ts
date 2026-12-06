@@ -1,14 +1,15 @@
 /**
  * Slide Builder - Main class for building PowerPoint presentations using PptxGenJS.
  *
- * v6.1.0:
+ * v6.2.0:
+ * - Honors explicit `slides[].layout` archetypes (`hero-cover`, `visual-dominant`,
+ *   `comparison-split`, `cards-grid`, `quiz-card`, `content-split`) and author-drawn
+ *   `visual.svg` / `visual.imageFile` figures ahead of generic visual fallbacks.
  * - Zero corrupt SVG-in-PNG fallbacks: rasterizes SVGs to genuine 2x high-DPI PNGs
  *   (true `\x89PNG\r\n\x1a\n` magic bytes) via a lazy shared headless Chromium page,
  *   with a spec-compliant pure-Node PNG encoder fallback if Chromium is unavailable.
- * - Native PowerPoint styled cards for `visual.kind === 'list'` / `visualSpec.list`.
- * - Accessible OOXML `descr` altText on ALL visual slides (images, native tables, native lists).
- * - 6 distinct layout archetypes (`hero-cover`, `visual-dominant`, `comparison-split`,
- *   `cards-grid`, `quiz-card`, `content-split`) with projector-safe semantic accents.
+ * - Adaptive list/card typography (`>= 14pt` body floor, overflow bullet fallback),
+ *   native PowerPoint tables/cards, and accessible OOXML `descr` altText.
  */
 
 import PptxGenJSModule from 'pptxgenjs';
@@ -18,6 +19,7 @@ import { dirname } from 'path';
 import { deflateSync } from 'zlib';
 import {
   resolveEffectiveLayout,
+  resolveSlideExplicitLayout,
   shouldShowVisual,
   type BoxRect,
   type LayoutArchetype,
@@ -34,6 +36,13 @@ import {
   type SemanticTokens,
 } from './themes.js';
 import { sanitizeSvg } from './html-builder.js';
+import {
+  MAX_SVG_USE_REFS,
+  countSvgUseRefs,
+  validateInlineSvgStructure,
+  loadValidatedImageFile,
+  type LoadedImageFile,
+} from './media-utils.js';
 import { resolveChromiumPath } from '../visual/html-generator.js';
 import type { SlideData, SlideItem, SlideVisual } from '../schema-validator.js';
 import type { GeneratorResult } from '../visual/base-generator.js';
@@ -54,6 +63,8 @@ export interface BuilderConfig {
   subject?: string;
   /** Disable headless Chromium SVG rasterization (uses pure-Node valid PNG fallback). */
   skipBrowser?: boolean;
+  /** Base directory used to resolve relative `visual.imageFile` paths safely. */
+  baseDir?: string;
 }
 
 export interface BuildResult {
@@ -95,8 +106,8 @@ const HEX_COLOR_RE = /^#?[0-9A-Fa-f]{6}$/;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const VIETNAMESE_CHAR_RE = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
 const XML_ILLEGAL_CTRL_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g;
+const UNPAIRED_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 const MAX_RASTER_SVG_BYTES = 2 * 1024 * 1024;
-const MAX_RASTER_SVG_USE_REFS = 64;
 const ALLOWED_RASTER_DATA_URI_RE = /^data:image\/(?:png|jpeg|webp|gif);base64,/i;
 
 // Process-level bounded in-memory SVG -> PNG cache keyed by SHA-256 of SVG content
@@ -104,7 +115,9 @@ const SVG_PNG_CACHE = new Map<string, { png: Buffer; width: number; height: numb
 const MAX_SVG_PNG_CACHE = 64;
 
 export function sanitizeXmlText(value: unknown): string {
-  return String(value ?? '').replace(XML_ILLEGAL_CTRL_RE, '');
+  return String(value ?? '')
+    .replace(XML_ILLEGAL_CTRL_RE, '')
+    .replace(UNPAIRED_SURROGATE_RE, '');
 }
 
 function escapeXmlAttr(value: string): string {
@@ -576,6 +589,7 @@ export class SlideBuilder {
   private deckDefaultStyle?: Record<string, unknown>;
   private themeOverridden: boolean = false;
   private config: BuilderConfig;
+  private effectiveBaseDir?: string;
   private slideCount: number = 0;
   private slideNativeAltTexts: Map<number, NativeSlideAltRecord> = new Map();
 
@@ -588,6 +602,7 @@ export class SlideBuilder {
 
   constructor(config: BuilderConfig = {}) {
     this.config = config;
+    this.effectiveBaseDir = config.baseDir;
     this.pres = new PptxGenJS();
 
     // Set presentation metadata
@@ -618,8 +633,17 @@ export class SlideBuilder {
    */
   async build(
     jsonData: SlideData,
-    visualMap: Map<number, GeneratorResult> = new Map()
+    visualMap: Map<number, GeneratorResult> = new Map(),
+    baseDirOrOpts?: string | { baseDir?: string }
   ): Promise<void> {
+    const buildBaseDir =
+      typeof baseDirOrOpts === 'string'
+        ? baseDirOrOpts
+        : baseDirOrOpts && typeof baseDirOrOpts === 'object'
+          ? baseDirOrOpts.baseDir
+          : undefined;
+    this.effectiveBaseDir = buildBaseDir ?? this.config.baseDir;
+
     this.pres.title = sanitizeXmlText(jsonData.deckName || 'Untitled');
     this.deckDefaultStyle =
       jsonData.defaultStyle &&
@@ -695,17 +719,15 @@ export class SlideBuilder {
 
     // Reject oversized SVGs (> 2 MiB) or SVG <use> amplification bombs (> 64 occurrences)
     const rawSvgBytes = Buffer.byteLength(svgMarkup, 'utf8');
-    const rawUseMatches = svgMarkup.match(/<(?:[A-Za-z_][\w.-]*:)?use\b/gi);
     if (
       rawSvgBytes > MAX_RASTER_SVG_BYTES ||
-      (rawUseMatches !== null && rawUseMatches.length > MAX_RASTER_SVG_USE_REFS)
+      countSvgUseRefs(svgMarkup) > MAX_SVG_USE_REFS
     ) {
       return { png: encodeFallbackCardPng(safeW, safeH), width: safeW, height: safeH };
     }
 
     const safeSvg = sanitizeSvg(svgMarkup);
-    const safeUseMatches = safeSvg.match(/<(?:[A-Za-z_][\w.-]*:)?use\b/gi);
-    if (safeUseMatches !== null && safeUseMatches.length > MAX_RASTER_SVG_USE_REFS) {
+    if (!safeSvg.trim() || countSvgUseRefs(safeSvg) > MAX_SVG_USE_REFS) {
       return { png: encodeFallbackCardPng(safeW, safeH), width: safeW, height: safeH };
     }
 
@@ -859,16 +881,79 @@ export class SlideBuilder {
           }
         : undefined;
 
+    // Gather body content & callout presence up front for explicit layout resolution
+    const bodyBullets = this.collectBodyLines(data, slideType);
+    const defTextRaw =
+      typeof data.definitionBox?.text === 'string' ? sanitizeXmlText(data.definitionBox.text).trim() : '';
+    const defBox =
+      defTextRaw.length > 0
+        ? {
+            label:
+              (typeof data.definitionBox?.label === 'string'
+                ? sanitizeXmlText(data.definitionBox.label).trim()
+                : '') || 'ĐỊNH NGHĨA',
+            text: defTextRaw,
+          }
+        : null;
+    const remItems = Array.isArray(data.rememberBox?.items)
+      ? data.rememberBox.items
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => sanitizeXmlText(item).trim())
+          .filter(Boolean)
+      : [];
+    const remBox =
+      remItems.length > 0
+        ? {
+            label:
+              (typeof data.rememberBox?.label === 'string'
+                ? sanitizeXmlText(data.rememberBox.label).trim()
+                : '') || 'GHI NHỚ',
+            items: remItems,
+          }
+        : null;
+    const hasBodyContent = bodyBullets.length > 0 || Boolean(defBox || remBox);
+
+    // Resolve visual priority FIRST: inline visual.svg -> relative visual.imageFile -> visualMap / native table / list
+    let inlineSvgMarkup: string | null = null;
+    if (typeof data.visual?.svg === 'string' && data.visual.svg.trim().length > 0) {
+      const svgStruct = validateInlineSvgStructure(data.visual.svg);
+      if (svgStruct.ok) {
+        const sanitizedInline = sanitizeSvg(svgStruct.svg);
+        if (sanitizedInline.trim() && countSvgUseRefs(sanitizedInline) <= MAX_SVG_USE_REFS) {
+          inlineSvgMarkup = sanitizedInline;
+        } else {
+          console.warn(`[Slide ${slideNum}] Skipping inline visual.svg: rejected by SVG sanitizer.`);
+        }
+      } else {
+        console.warn(`[Slide ${slideNum}] Skipping invalid visual.svg: ${svgStruct.reason}`);
+      }
+    }
+
+    let loadedImageFile: LoadedImageFile | null = null;
+    if (!inlineSvgMarkup && data.visual?.imageFile !== undefined && data.visual?.imageFile !== null) {
+      const imgRes = await loadValidatedImageFile(data.visual.imageFile, this.effectiveBaseDir);
+      if (imgRes.ok) {
+        loadedImageFile = imgRes.image;
+      } else {
+        console.warn(`[Slide ${slideNum}] Skipping invalid visual.imageFile: ${imgRes.reason}`);
+      }
+    }
+
     // Resolve visual presence & archetype-driven non-overlapping effective layout
     const visualResult = visualMap.get(slideNum);
     const nativeTable = extractNativeTableData(data.visual);
     const nativeList = extractNativeListData(data.visual);
-    const hasVisual = shouldShowVisual(slideType, Boolean(nativeTable || nativeList || visualResult));
+    const hasVisual = shouldShowVisual(
+      slideType,
+      Boolean(inlineSvgMarkup || loadedImageFile || nativeTable || nativeList || visualResult)
+    );
+    const explicitLayout = resolveSlideExplicitLayout(data, hasVisual, hasBodyContent);
     const layout: LayoutConfig = resolveEffectiveLayout(
       slideType,
       hasVisual,
       data.visual?.layoutIntent,
-      data.visual?.kind
+      data.visual?.kind,
+      explicitLayout
     );
     const archetype = layout.archetype;
     const isHero = archetype === 'hero-cover';
@@ -931,7 +1016,7 @@ export class SlideBuilder {
             y: hasVisual ? 0.72 : 1.15,
             w: layout.title.w,
             h: 0.36,
-            fontSize: 13,
+            fontSize: 14,
             bold: true,
             color: tokens.accentAmber,
             fontFace: 'Arial',
@@ -997,7 +1082,7 @@ export class SlideBuilder {
         y: 0.36,
         w: badgeW,
         h: 0.34,
-        fontSize: 10.5,
+        fontSize: 12,
         bold: true,
         color: badgeFg,
         fill: { color: badgeBg },
@@ -1043,36 +1128,6 @@ export class SlideBuilder {
     }
 
     // 3. Body Content + Structured Callout Cards (definitionBox & rememberBox)
-    const bodyBullets = this.collectBodyLines(data, slideType);
-    const defTextRaw =
-      typeof data.definitionBox?.text === 'string' ? sanitizeXmlText(data.definitionBox.text).trim() : '';
-    const defBox =
-      defTextRaw.length > 0
-        ? {
-            label:
-              (typeof data.definitionBox?.label === 'string'
-                ? sanitizeXmlText(data.definitionBox.label).trim()
-                : '') || 'ĐỊNH NGHĨA',
-            text: defTextRaw,
-          }
-        : null;
-    const remItems = Array.isArray(data.rememberBox?.items)
-      ? data.rememberBox.items
-          .filter((item): item is string => typeof item === 'string')
-          .map((item) => sanitizeXmlText(item).trim())
-          .filter(Boolean)
-      : [];
-    const remBox =
-      remItems.length > 0
-        ? {
-            label:
-              (typeof data.rememberBox?.label === 'string'
-                ? sanitizeXmlText(data.rememberBox.label).trim()
-                : '') || 'GHI NHỚ',
-            items: remItems,
-          }
-        : null;
-
     const hasCallouts = Boolean(defBox || remBox);
     const { bulletsBox, defRect, remRect } = this.allocateBodyRegions(
       layout.body,
@@ -1214,8 +1269,8 @@ export class SlideBuilder {
       );
     }
 
-    // 4. Visual Stage (Native Table, Native Styled List Cards, or Genuine High-DPI PNG)
-    if (hasVisual && (nativeTable || nativeList || visualResult)) {
+    // 4. Visual Stage (inline visual.svg, validated visual.imageFile, Native Table, Native List Cards, or High-DPI PNG)
+    if (hasVisual && (inlineSvgMarkup || loadedImageFile || nativeTable || nativeList || visualResult)) {
       const altText =
         sanitizeXmlText(
           data.visual?.altText?.trim() ||
@@ -1224,12 +1279,15 @@ export class SlideBuilder {
             'Slide visual'
         ) || 'Slide visual';
       const caption = sanitizeXmlText(data.visual?.caption?.trim() || '');
-      const captionPt = clampPt(typographyPt?.caption, 13, 16, 13.5);
+      const captionPt = clampPt(typographyPt?.caption, 14, 16, 14);
       const visualDarkBg = isHero ? false : darkBg;
       const visualTokens =
         isHero && darkBg
           ? getSemanticTokens({ ...slidePalette, background: 'FFFFFF' })
           : tokens;
+
+      const renderAsNativeList =
+        !inlineSvgMarkup && !loadedImageFile && !nativeTable && Boolean(nativeList);
 
       let visualArea: BoxRect = { ...layout.visual };
 
@@ -1257,7 +1315,7 @@ export class SlideBuilder {
           w: Math.max(1, visualArea.w - 0.32),
           h: Math.max(1, visualArea.h - 0.34),
         };
-      } else if (!nativeList) {
+      } else if (!renderAsNativeList) {
         const stageBorderW = archetype === 'visual-dominant' ? 2 : 1.5;
         const stageFill = darkBg ? darkSurfaceFill : tokens.stageBg;
         slide.addShape(rectShape, {
@@ -1284,7 +1342,18 @@ export class SlideBuilder {
         h: Math.max(1.5, visualArea.h - captionReserve),
       };
 
-      if (nativeTable) {
+      if (inlineSvgMarkup) {
+        await this.addInlineSvgVisual(
+          slide,
+          inlineSvgMarkup,
+          visualBox,
+          altText,
+          slidePalette,
+          visualDarkBg
+        );
+      } else if (loadedImageFile) {
+        this.addLoadedImageVisual(slide, loadedImageFile, visualBox, altText);
+      } else if (nativeTable) {
         this.addNativeTable(
           slide,
           nativeTable,
@@ -1408,7 +1477,8 @@ export class SlideBuilder {
           ? getContrastingTextColor(cardFill)
           : palette.text;
 
-    const cardFontSize = Math.max(20, Math.min(22, fontSize));
+    const maxCardFontSize = Math.max(20, Math.min(22, fontSize));
+    const minCardFontSize = 14;
     const accentCycle = isQuiz
       ? [tokens.accentAmber, tokens.accentAmber, tokens.accentAmber, tokens.accentAmber]
       : [palette.primary, tokens.accentTeal, tokens.accentAmber, palette.primary];
@@ -1425,7 +1495,13 @@ export class SlideBuilder {
 
     // Degrade gracefully to clean wrapped bullets when >5 cards cannot meet min readable card height
     if (count > 5 && rawCardH < minCardH) {
-      this.addBullets(slide, items, { ...rect, h: availH }, fontSize, palette);
+      this.addBullets(
+        slide,
+        items,
+        { ...rect, h: availH },
+        Math.max(14, Math.min(18, fontSize)),
+        palette
+      );
       return;
     }
 
@@ -1438,6 +1514,54 @@ export class SlideBuilder {
       (availH - clampedGapY * Math.max(0, rows - 1)) / Math.max(1, rows)
     );
     const cardH = Math.min(maxCardH, strictRawCardH);
+
+    const parsedItems = items.map((raw) => {
+      const rawText = sanitizeXmlText(String(raw ?? '')).trim();
+      const isOption = isQuiz && /^[A-D][.)]\s+/.test(rawText);
+      const isSub = rawText.startsWith('- ') || rawText.startsWith('– ');
+      const displayText = isSub ? rawText.slice(2).trim() : rawText;
+      return { rawText, isOption, isSub, displayText };
+    });
+
+    const barW = 0.09;
+    const textW = Math.max(1.0, cardW - barW - 0.18);
+    const usableTextPt = Math.max(40, textW * 72 - 28);
+    const cardPadV = cardH < 0.85 ? 0.02 : 0.04;
+    const availCardTextH = Math.max(0.24, cardH - cardPadV * 2);
+
+    let chosenCardFontSize: number | null = null;
+    for (let fs = maxCardFontSize; fs >= minCardFontSize; fs--) {
+      const cpl = Math.max(10, Math.floor(usableTextPt / (0.53 * fs)));
+      let fitsAll = true;
+      for (const item of parsedItems) {
+        const segs = item.displayText.split(/\r?\n/);
+        let lineCount = 0;
+        for (const seg of segs) {
+          lineCount += Math.max(1, Math.ceil(seg.length / cpl));
+        }
+        const estH = (lineCount * fs * 1.15) / 72;
+        if (estH > availCardTextH || (lineCount >= 2 && cardH < 0.6)) {
+          fitsAll = false;
+          break;
+        }
+      }
+      if (fitsAll) {
+        chosenCardFontSize = fs;
+        break;
+      }
+    }
+
+    if (chosenCardFontSize === null) {
+      this.addBullets(
+        slide,
+        items,
+        { ...rect, h: availH },
+        Math.max(14, Math.min(18, fontSize)),
+        palette
+      );
+      return;
+    }
+
     const totalUsedH = cardH * rows + clampedGapY * Math.max(0, rows - 1);
     const startY = rect.y + Math.max(0, Math.min(0.35, (availH - totalUsedH) * 0.22));
 
@@ -1447,10 +1571,7 @@ export class SlideBuilder {
       const x = rect.x + c * (cardW + gapX);
       const y = startY + r * (cardH + clampedGapY);
 
-      const rawText = sanitizeXmlText(String(items[i] ?? '')).trim();
-      const isOption = isQuiz && /^[A-D][.)]\s+/.test(rawText);
-      const isSub = rawText.startsWith('- ') || rawText.startsWith('– ');
-      const displayText = isSub ? rawText.slice(2).trim() : rawText;
+      const { isOption, isSub, displayText } = parsedItems[i];
       const barColor = isOption ? palette.primary : accentCycle[i % accentCycle.length];
 
       // Card container
@@ -1464,7 +1585,6 @@ export class SlideBuilder {
       });
 
       // Left semantic accent stripe
-      const barW = 0.09;
       slide.addShape(rectShape, {
         x,
         y,
@@ -1474,7 +1594,7 @@ export class SlideBuilder {
         line: { color: barColor, width: 0 },
       });
 
-      // Native OOXML bullet text inside card (editable + >=20pt + wrap:true)
+      // Native OOXML bullet text inside card (editable + wrap:true)
       const alreadyNumbered = /^(?:Câu\s*\d+|Q\d+|\d+[.)]|[A-D][.)])\s*/i.test(displayText);
       const bulletOpt = alreadyNumbered
         ? { characterCode: '25B8' }
@@ -1487,7 +1607,7 @@ export class SlideBuilder {
             options: {
               bullet: bulletOpt,
               indentLevel: isSub ? 1 : 0,
-              fontSize: cardFontSize,
+              fontSize: chosenCardFontSize,
               bold: isQuiz && !isOption && i === 0 && count > 2,
               color: textColor,
               fontFace: 'Arial',
@@ -1496,9 +1616,9 @@ export class SlideBuilder {
         ],
         {
           x: x + barW + 0.1,
-          y: y + 0.04,
-          w: Math.max(1.0, cardW - barW - 0.18),
-          h: Math.max(0.24, cardH - 0.08),
+          y: y + cardPadV,
+          w: textW,
+          h: availCardTextH,
           valign: 'middle',
           margin: [2, 6, 2, 6],
           wrap: true,
@@ -1634,7 +1754,7 @@ export class SlideBuilder {
       : isDarkColor(palette.text)
         ? palette.text
         : getContrastingTextColor(itemFill);
-    const itemFontSize = itemH < 0.45 ? 11.5 : count >= 6 ? 14 : count >= 5 ? 15 : 16.5;
+    const itemFontSize = count >= 6 || itemH < 0.45 ? 14 : count >= 5 ? 15 : 16.5;
     const accentColors = [tokens.accentTeal, palette.primary, tokens.accentAmber];
 
     visibleItems.forEach((itemText, idx) => {
@@ -1671,7 +1791,7 @@ export class SlideBuilder {
           y: badgeY,
           w: badgeSize,
           h: badgeSize,
-          fontSize: itemH < 0.45 ? 10 : 12,
+          fontSize: 12,
           bold: true,
           color: getContrastingTextColor(accent),
           fill: { color: accent },
@@ -1710,12 +1830,15 @@ export class SlideBuilder {
         position.y + position.h - overflowIndicatorH - 0.04,
         startY + totalCardsH + 0.05
       );
-      slide.addText(sanitizeXmlText(`... và ${hiddenCount} mục khác`), {
+      const overflowLabel = isVietnamese
+        ? `... và ${hiddenCount} mục khác`
+        : `... and ${hiddenCount} more`;
+      slide.addText(sanitizeXmlText(overflowLabel), {
         x: innerX,
         y: indicatorY,
         w: innerW,
         h: overflowIndicatorH,
-        fontSize: 11.5,
+        fontSize: 12,
         italic: true,
         color: darkBg ? 'CBD5E1' : '475569',
         fontFace: 'Arial',
@@ -1875,7 +1998,7 @@ export class SlideBuilder {
         text: sanitizeXmlText(label),
         options: {
           bold: true,
-          fontSize: 13.5,
+          fontSize: 14,
           color: style.labelColor,
           fontFace: 'Arial',
           breakLine: true,
@@ -2231,6 +2354,99 @@ export class SlideBuilder {
       h: position.h,
       valign: 'top',
       wrap: true,
+    });
+  }
+
+  /**
+   * Rasterize author-drawn inline `visual.svg` to PNG while preserving viewBox aspect ratio.
+   */
+  private async addInlineSvgVisual(
+    slide: Slide,
+    svgMarkup: string,
+    position: BoxRect,
+    altText: string,
+    palette: ColorPalette,
+    darkBg: boolean = false
+  ): Promise<void> {
+    try {
+      const rawDims = measureImageDimensions(svgMarkup, 'svg') ?? { width: 800, height: 450 };
+      const aspect = rawDims.width / Math.max(1, rawDims.height);
+      let targetW = Math.max(800, Math.round(rawDims.width));
+      let targetH = Math.round(targetW / Math.max(0.05, aspect));
+      if (targetW > 1400) {
+        targetW = 1400;
+        targetH = Math.round(targetW / Math.max(0.05, aspect));
+      }
+      if (targetH > 1050) {
+        targetH = 1050;
+        targetW = Math.max(200, Math.round(targetH * aspect));
+      }
+      if (targetH < 120) {
+        targetH = 120;
+        targetW = Math.min(1600, Math.round(targetH * aspect));
+      }
+
+      const raster = await this.rasterizeSvgToPng(svgMarkup, targetW, targetH);
+      const dataUri = `image/png;base64,${raster.png.toString('base64')}`;
+      const intrinsicW = raster.width / 96;
+      const intrinsicH = raster.height / 96;
+
+      slide.addImage({
+        data: dataUri,
+        x: position.x,
+        y: position.y,
+        w: intrinsicW,
+        h: intrinsicH,
+        altText: sanitizeXmlText(altText) || 'Slide visual',
+        sizing: {
+          type: 'contain',
+          w: position.w,
+          h: position.h,
+        },
+      });
+    } catch (error) {
+      console.warn('Failed to rasterize inline visual.svg:', error);
+      const darkFallbackFill = palette.background.toUpperCase() === '283548' ? '162032' : '283548';
+      slide.addText('[Visual: Unable to embed]', {
+        x: position.x,
+        y: position.y,
+        w: position.w,
+        h: position.h,
+        align: 'center',
+        valign: 'middle',
+        color: darkBg ? 'CBD5E1' : '4A6572',
+        fontSize: 14,
+        fill: { color: darkBg ? darkFallbackFill : 'F5F5F5' },
+        wrap: true,
+      });
+    }
+  }
+
+  /**
+   * Embed a validated local PNG/JPEG file from `visual.imageFile` with contain sizing.
+   */
+  private addLoadedImageVisual(
+    slide: Slide,
+    image: LoadedImageFile,
+    position: BoxRect,
+    altText: string
+  ): void {
+    const dataUri = `image/${image.mime};base64,${image.bytes.toString('base64')}`;
+    const intrinsicW = image.width ? image.width / 96 : position.w;
+    const intrinsicH = image.height ? image.height / 96 : position.h;
+
+    slide.addImage({
+      data: dataUri,
+      x: position.x,
+      y: position.y,
+      w: intrinsicW,
+      h: intrinsicH,
+      altText: sanitizeXmlText(altText) || 'Slide visual',
+      sizing: {
+        type: 'contain',
+        w: position.w,
+        h: position.h,
+      },
     });
   }
 

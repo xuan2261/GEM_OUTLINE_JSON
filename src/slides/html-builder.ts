@@ -17,7 +17,19 @@ import {
   getSemanticTokens,
   type ColorPalette,
 } from './themes.js';
-import { resolveLayoutArchetype, type LayoutArchetype } from './layouts.js';
+import {
+  resolveLayoutArchetype,
+  resolveSlideExplicitLayout,
+  type LayoutArchetype,
+} from './layouts.js';
+import {
+  MAX_SVG_USE_REFS,
+  countSvgUseRefs,
+  validateInlineSvgStructure,
+  loadValidatedImageFile,
+} from './media-utils.js';
+
+export { MAX_SVG_USE_REFS };
 
 export interface HtmlBuilderConfig {
   theme?: string;
@@ -26,6 +38,8 @@ export interface HtmlBuilderConfig {
   palette?: Partial<ColorPalette>;
   title?: string;
   author?: string;
+  /** Base directory used to resolve relative `visual.imageFile` paths safely. */
+  baseDir?: string;
 }
 
 export interface HtmlBuildResult {
@@ -56,7 +70,8 @@ interface ParsedMcq {
 }
 
 const HEX_COLOR_RE = /^#?[0-9A-Fa-f]{6}$/;
-const MCQ_OPTION_RE = /^\s*([A-D])[.)]\s+(.+)$/;
+export const MCQ_OPTION_RE = /^[ \t]{0,12}([A-D])[.)][ \t]+([^\r\n\s][^\r\n]*)$/;
+const LEADING_STEP_BADGE_RE = /^(?:câu\s*)?(\d{1,2})\s*(?:[.):]\s+|-\s+)(.+)$/i;
 const MCQ_ELIGIBLE_TYPES = new Set(['quiz', 'check_previous_mcq', 'exercise']);
 const EXPLICIT_ANSWER_LETTER_RE =
   /(?:đáp án(?:\s+đúng)?(?:\s+là)?|(?:correct(?:\s+answer)?|answer)(?:\s+is)?)(?:\s*[:\-]\s*|\s+)([A-D])(?=\s*[.):,\-(]|\s|$)/i;
@@ -65,7 +80,6 @@ const ALLOWED_SVG_FRAGMENT_RE = /^#[A-Za-z_][A-Za-z0-9_.:-]*$/;
 const ALLOWED_SVG_DATA_URI_RE = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]+$/i;
 const FALLBACK_SVG_MARKER_RE = /not available|Visual placeholder|Placeholder - Visual will be generated/i;
 const OPENING_OR_DIVIDER_TYPES = new Set(['title', 'session_divider', 'section']);
-const VISUAL_PRIMARY_TYPES = new Set(['diagram', 'table', 'comparison', 'workflow']);
 const NATIVE_HTML_VISUAL_KINDS = new Set(['table', 'comparison', 'list']);
 const KNOWN_THEMES = new Set<string>(getThemeNames());
 const SAFE_FALLBACK_PALETTE: ColorPalette = {
@@ -152,7 +166,10 @@ function isDangerousCss(rawCss: string): boolean {
     /(?:javascript|vbscript)\s*:/i.test(unescaped) ||
     /expression\s*\(/i.test(unescaped) ||
     /-moz-binding\s*:/i.test(unescaped) ||
-    /\bbehavior\s*:/i.test(unescaped)
+    /\bbehavior\s*:/i.test(unescaped) ||
+    // CSS functions that can fetch external resources without url(): image-set(), image(), cross-fade(), src()
+    /(?:image-set|cross-fade)\s*\(/i.test(unescaped) ||
+    /\b(?:image|src)\s*\(/i.test(unescaped)
   ) {
     return true;
   }
@@ -448,14 +465,22 @@ function isDangerousForeignObject(block: string): boolean {
 export function sanitizeSvg(rawSvg: string): string {
   let svg = String(rawSvg ?? '');
 
+  if (countSvgUseRefs(svg) > MAX_SVG_USE_REFS) {
+    return '';
+  }
+
   // Run fixed-point loop (up to 5 passes) to neutralize nested reconstruction payloads
   for (let pass = 0; pass < 5; pass++) {
     const prev = svg;
 
     // 0. Strip <!ENTITY ...>, <!DOCTYPE ...>, and DTD declarations (before tag checks)
     svg = svg.replace(/<!(?:ENTITY|ELEMENT|ATTLIST|NOTATION)\b[\s\S]*?>/gi, '');
-    svg = svg.replace(/<!DOCTYPE\b(?:\[[\s\S]*?\]|"[^"]*"|'[^']*'|[^>\[]+)*>/gi, '');
-    svg = svg.replace(/<!DOCTYPE[\s\S]*?>/gi, '');
+    // Linear: the two alternatives are disjoint ('[' vs non-'[') and there is no nested quantifier,
+    // so an unterminated `<!DOCTYPE aaaa…` cannot backtrack exponentially (was a P1 ReDoS).
+    svg = svg.replace(/<!DOCTYPE\b(?:\[[^\]]*\]|[^>[])*>/gi, '');
+    svg = svg.replace(/<!DOCTYPE\b[^>]*>/gi, '');
+    // Unterminated DOCTYPE: drop everything from it to end of input
+    svg = svg.replace(/<!DOCTYPE[\s\S]*$/i, '');
 
     // 1. Strip <?xml-stylesheet ...?> and other non-<?xml?> processing instructions
     svg = svg.replace(/<\?xml-stylesheet\b[\s\S]*?\?>/gi, '');
@@ -526,6 +551,10 @@ export function sanitizeSvg(rawSvg: string): string {
 
     // Remove stray </br> or </hr> closing tags left if input used <br></br>
     svg = svg.replace(/<\/(?:[A-Za-z_][\w.-]*:)?(?:br|hr)\s*>/gi, '');
+
+    if (countSvgUseRefs(svg) > MAX_SVG_USE_REFS) {
+      return '';
+    }
 
     if (svg === prev) break;
   }
@@ -1983,6 +2012,14 @@ html, body {
   object-fit: contain;
   display: block;
 }
+.visual-svg-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
 .visual-title {
   font-size: clamp(12px, 1.15vw, 16px);
   font-weight: 700;
@@ -2450,8 +2487,12 @@ export class HtmlBuilder {
    */
   async build(
     jsonData: SlideData,
-    visualMap: Map<number, GeneratorResult> = new Map()
+    visualMap: Map<number, GeneratorResult> = new Map(),
+    baseDirOrOpts?: string | { baseDir?: string }
   ): Promise<string> {
+    const effectiveBaseDir =
+      (typeof baseDirOrOpts === 'string' ? baseDirOrOpts : baseDirOrOpts?.baseDir) ??
+      this.config.baseDir;
     const rawData = jsonData as unknown as Record<string, unknown>;
     const deckThemeName =
       typeof rawData.theme === 'string' && rawData.theme.trim().length > 0
@@ -2506,7 +2547,14 @@ export class HtmlBuilder {
     for (let idx = 0; idx < slides.length; idx++) {
       const slide = slides[idx];
       const slidePalette = this.resolveSlidePalette(slide, explicitUserTheme);
-      const slideHtml = await this.renderSlide(slide, idx, slides.length, slidePalette, visualMap);
+      const slideHtml = await this.renderSlide(
+        slide,
+        idx,
+        slides.length,
+        slidePalette,
+        visualMap,
+        effectiveBaseDir
+      );
       renderedSlides.push(slideHtml);
       overviewCards.push(this.renderOverviewCard(slide, idx));
     }
@@ -2661,19 +2709,56 @@ export class HtmlBuilder {
 
   private async renderVisualColumn(
     slide: SlideItem,
-    visualMap: Map<number, GeneratorResult>
+    visualMap: Map<number, GeneratorResult>,
+    baseDir?: string
   ): Promise<string | null> {
     const visual = slide.visual;
     const visualResult = visualMap.get(slide.slideNumber);
     const kind = visual?.kind?.toLowerCase();
+    const captionHtml = visual?.caption?.trim()
+      ? `<figcaption class="visual-caption">${escapeHtml(visual.caption.trim())}</figcaption>`
+      : '';
+    const altText =
+      visual?.altText?.trim() ||
+      visual?.description?.trim() ||
+      slide.title?.trim() ||
+      'Slide visual';
 
-    // 1. Native semantic HTML rendering for table / comparison / list when structured visualSpec exists
+    // 1. Author-drawn inline visual.svg (highest priority, works even when visualMap is empty)
+    if (visual && typeof visual.svg === 'string' && visual.svg.trim().length > 0) {
+      const checked = validateInlineSvgStructure(visual.svg);
+      if (checked.ok) {
+        const safeSvg = sanitizeSvg(checked.svg);
+        if (safeSvg.trim().length > 0 && /^<svg(?=[\s>])/i.test(safeSvg.trim())) {
+          const base64 = Buffer.from(safeSvg, 'utf-8').toString('base64');
+          return `<figure class="slide-visual-col" style="margin:0;">
+          <div class="visual-frame"><img class="visual-svg-img" src="data:image/svg+xml;base64,${base64}" alt="${escapeHtml(altText)}"></div>
+          ${captionHtml}
+        </figure>`;
+        }
+        console.warn(`Slide ${slide.slideNumber}: visual.svg rejected by sanitizer; falling back`);
+      } else {
+        console.warn(`Slide ${slide.slideNumber}: invalid visual.svg (${checked.reason}); falling back`);
+      }
+    }
+
+    // 2. Relative visual.imageFile inside baseDir (second priority, works even when visualMap is empty)
+    if (visual && typeof visual.imageFile === 'string' && visual.imageFile.trim().length > 0) {
+      const loaded = await loadValidatedImageFile(visual.imageFile, baseDir);
+      if (loaded.ok) {
+        const base64 = loaded.image.bytes.toString('base64');
+        return `<figure class="slide-visual-col" style="margin:0;">
+          <div class="visual-frame"><img class="visual-img" src="data:image/${loaded.image.mime};base64,${base64}" alt="${escapeHtml(altText)}"></div>
+          ${captionHtml}
+        </figure>`;
+      }
+      console.warn(`Slide ${slide.slideNumber}: skipping imageFile (${loaded.reason}); falling back`);
+    }
+
+    // 3. Native semantic HTML rendering for table / comparison / list when structured visualSpec exists
     if (visual && kind && NATIVE_HTML_VISUAL_KINDS.has(kind)) {
       const nativeHtml = this.renderNativeHtmlVisual(visual, kind);
       if (nativeHtml) {
-        const captionHtml = visual.caption?.trim()
-          ? `<figcaption class="visual-caption">${escapeHtml(visual.caption.trim())}</figcaption>`
-          : '';
         return `<figure class="slide-visual-col" style="margin:0;">
           <div class="visual-frame visual-frame--native">${nativeHtml}</div>
           ${captionHtml}
@@ -2681,7 +2766,7 @@ export class HtmlBuilder {
       }
     }
 
-    // 2. Embedded sanitized SVG or raster PNG/JPEG from visualMap via base64 <img>
+    // 4. Embedded sanitized SVG or raster PNG/JPEG from visualMap via base64 <img>
     //    Guard C1: ignore fallback/error placeholder SVGs and render structured visual card instead
     const isMarkedFallback = Boolean(
       (visualResult as { isFallback?: boolean } | undefined)?.isFallback === true
@@ -2689,9 +2774,6 @@ export class HtmlBuilder {
     if (visualResult && !isMarkedFallback) {
       const imgHtml = await this.renderVisualMapImage(slide, visualResult);
       if (imgHtml) {
-        const captionHtml = visual?.caption?.trim()
-          ? `<figcaption class="visual-caption">${escapeHtml(visual.caption.trim())}</figcaption>`
-          : '';
         return `<figure class="slide-visual-col" style="margin:0;">
           <div class="visual-frame">${imgHtml}</div>
           ${captionHtml}
@@ -2699,16 +2781,13 @@ export class HtmlBuilder {
       }
     }
 
-    // 3. Clean styled text card fallback when visual is declared (and not 'text')
+    // 5. Clean styled text card fallback when visual is declared (and not 'text')
     if (visual && kind && kind !== 'text') {
       const desc = visual.description?.trim() || visual.altText?.trim() || '';
       const labels = Array.isArray(visual.mustIncludeLabels)
         ? visual.mustIncludeLabels.map((l) => String(l ?? '').trim()).filter(Boolean)
         : [];
       const fallbackBody = this.renderVisualFallbackCard(kind, desc, labels, visual);
-      const captionHtml = visual.caption?.trim()
-        ? `<figcaption class="visual-caption">${escapeHtml(visual.caption.trim())}</figcaption>`
-        : '';
       return `<figure class="slide-visual-col" style="margin:0;">
         <div class="visual-frame visual-frame--native">${fallbackBody}</div>
         ${captionHtml}
@@ -2779,6 +2858,9 @@ export class HtmlBuilder {
           return null;
         }
         const safeSvg = sanitizeSvg(rawSvg);
+        if (!safeSvg.trim()) {
+          return null;
+        }
         const base64 = Buffer.from(safeSvg, 'utf-8').toString('base64');
         return `<img class="visual-img" src="data:image/svg+xml;base64,${base64}" alt="${escapeHtml(altText)}">`;
       }
@@ -3015,7 +3097,7 @@ export class HtmlBuilder {
             const trimmed = bullet.trim();
             const isSub = trimmed.startsWith('- ') || trimmed.startsWith('– ');
             const content = isSub ? trimmed.slice(2).trim() : trimmed;
-            const leadingMatch = content.match(/^(?:câu\s*)?(\d{1,2})\s*(?:[.):]\s*|-\s+)(.+)$/i);
+            const leadingMatch = content.match(LEADING_STEP_BADGE_RE);
             const badgeLabel = leadingMatch ? leadingMatch[1] : String(idx + 1);
             const displayText = leadingMatch ? leadingMatch[2].trim() : content;
             return (
@@ -3033,7 +3115,7 @@ export class HtmlBuilder {
             const trimmed = bullet.trim();
             const isSub = trimmed.startsWith('- ') || trimmed.startsWith('– ');
             const content = isSub ? trimmed.slice(2).trim() : trimmed;
-            const leadingMatch = content.match(/^(?:câu\s*)?(\d{1,2})\s*(?:[.):]\s*|-\s+)(.+)$/i);
+            const leadingMatch = content.match(LEADING_STEP_BADGE_RE);
             const badgeLabel = leadingMatch ? leadingMatch[1] : String(idx + 1);
             const displayText = leadingMatch ? leadingMatch[2].trim() : content;
             return (
@@ -3218,18 +3300,40 @@ export class HtmlBuilder {
     index: number,
     totalSlides: number,
     palette: ColorPalette,
-    visualMap: Map<number, GeneratorResult>
+    visualMap: Map<number, GeneratorResult>,
+    baseDir?: string
   ): Promise<string> {
     const slideType = slide.type || 'content';
-    const visualHtml = await this.renderVisualColumn(slide, visualMap);
+    const visualHtml = await this.renderVisualColumn(slide, visualMap, baseDir);
     const hasVisual = visualHtml !== null;
+
+    const bodyBullets = this.collectBodyBullets(slide);
+    const hasDef = Boolean(slide.definitionBox?.text && slide.definitionBox.text.trim().length > 0);
+    const hasRemember =
+      Array.isArray(slide.rememberBox?.items) &&
+      slide.rememberBox.items.some((it) => String(it ?? '').trim().length > 0);
+    const hasMiniCheck = Boolean(
+      slide.miniCheck &&
+        ((typeof slide.miniCheck.question === 'string' && slide.miniCheck.question.trim().length > 0) ||
+          (typeof slide.miniCheck.answer === 'string' && slide.miniCheck.answer.trim().length > 0))
+    );
+    const hasSelfReading = Boolean(
+      slide.selfReadingHint === true &&
+        slide.selfReadingNote &&
+        slide.selfReadingNote.trim().length > 0
+    );
+    const hasBodyContent =
+      bodyBullets.length > 0 || hasDef || hasRemember || hasMiniCheck || hasSelfReading;
+
+    const explicitLayout = resolveSlideExplicitLayout(slide, hasVisual, hasBodyContent);
     const archetype = resolveLayoutArchetype(
       slideType,
       hasVisual,
       slide.visual?.layoutIntent,
-      slide.visual?.kind
+      slide.visual?.kind,
+      explicitLayout
     );
-    const isHero = archetype === 'hero-cover' || OPENING_OR_DIVIDER_TYPES.has(slideType);
+    const isHero = archetype === 'hero-cover';
     const bodyHtml = this.renderBodyContent(slide, isHero, archetype);
     const hasBody = bodyHtml.trim().length > 0;
     const hasTextCol = hasBody || isHero;
@@ -3247,9 +3351,7 @@ export class HtmlBuilder {
       } else if (archetype === 'quiz-card') {
         mainLayoutClass = 'layout-quiz-split';
       } else {
-        mainLayoutClass = VISUAL_PRIMARY_TYPES.has(slideType)
-          ? 'layout-visual-primary'
-          : 'layout-split';
+        mainLayoutClass = 'layout-split';
       }
     } else if (hasVisual && !hasTextCol) {
       mainLayoutClass = 'layout-visual-only';

@@ -39,11 +39,11 @@ Một số slide được thiết kế để sinh viên tự đọc tại nhà, 
 ### 2.1 Nguồn dữ liệu & Chống bịa đặt
 - CHỈ sử dụng thông tin từ tài liệu nguồn user cung cấp (`doc/pdf/md/txt/html/...`).
 - KHÔNG bịa dữ kiện, thông số, định nghĩa hoặc thuật ngữ đặc thù nếu tài liệu nguồn không có.
-- **Kiến thức nền phổ quát:** Chỉ thêm khi thật sự cần làm rõ ý; bắt buộc gắn nhãn **(BỔ SUNG – KIẾN THỨC NỀN)**, không trộn lẫn như trích từ tài liệu, và ghi trong speaker notes: `"Bổ sung để dễ hiểu, không phải trích nguyên văn từ tài liệu"`.
+- **Kiến thức nền phổ quát:** Chỉ thêm ví dụ/liên hệ nền khi thật sự cần làm rõ ý; bắt buộc gắn nhãn `BỔ SUNG – KIẾN THỨC NỀN` trong `sources` (KHÔNG in lên mặt slide), và đặt giải trình phạm vi trong `notesElaboration` (chỉ giảng viên đọc, không lẫn vào lời nói `speakerNotes`).
 
 ### 2.2 Truy vết nguồn (`sources`)
 - Mọi slide (ngoại trừ `title` và `session_divider`) bắt buộc có mảng `sources` không rỗng: `tên file + mục/đoạn/trang` (nếu có).
-- Nếu là kiến thức nền → `sources: ["Kiến thức nền phổ quát"]`.
+- Nếu là kiến thức nền → `sources: ["BỔ SUNG – KIẾN THỨC NỀN: Kiến thức nền phổ quát"]`.
 - Nếu có nhiều file: ưu tiên file bài giảng chính; file phụ chỉ dùng bổ trợ và nêu rõ tên file.
 
 ### 2.3 Ngôn ngữ học thuật & Cấm Meta-Talk trên mặt slide
@@ -51,7 +51,7 @@ Một số slide được thiết kế để sinh viên tự đọc tại nhà, 
 - Thuật ngữ: lần đầu xuất hiện ghi kèm tiếng Anh trong ngoặc, ví dụ `"bus dữ liệu (data bus)"`.
 - Viết tắt: mở rộng lần đầu (`CPU – Central Processing Unit`) ngay trên slide.
 - Giọng văn học thuật, chính xác, tránh cảm thán/emoji trang trí.
-- **CẤM tuyệt đối AI Meta-Talk trên slide sinh viên:** Không in các cụm thanh minh như `"theo giáo án"`, `"dẫn theo giáo án"`, `"nêu trong giáo án"`, `"trình bày trong giáo án"`, `"tái dựng theo hình nguồn"`, `"không phải giới hạn chung"` vào `title`, `subtitle`, `bullets` hay `visual.caption`. Mọi ghi chú phạm vi/miễn trừ chỉ đặt trong `speakerNotes`.
+- **CẤM tuyệt đối AI Meta-Talk trên mặt slide VÀ trong `speakerNotes`:** Không viết các cụm thanh minh như `"theo/trong/dẫn theo giáo án|giáo trình|tài liệu"`, `"giáo án/tài liệu nêu|ghi"`, `"nguồn cho biết"`, `"tái dựng theo hình nguồn"`, `"minh họa khái niệm"`, `"slide này trình bày"`, `"không phải giới hạn chung"` vào `title`, `subtitle`, `bullets`, `visual.caption` hay `speakerNotes`. Mọi ghi chú phạm vi/miễn trừ dành cho giảng viên chỉ đặt trong `notesElaboration`.
 
 ### 2.4 Nguyên tắc thiết kế cốt lõi
 - **1 slide = 1 ý chính:** Nếu một slide chứa 2 objectives → tách slide.
@@ -78,12 +78,12 @@ Làm theo đúng thứ tự data dependency, nhưng CHỈ xuất đúng Stage đ
 - **STEP G — STAGE 2B CONTENT DETAIL:** Xem `references/02-stage2-pedagogy-and-outline.md`. Viết đủ 18 trường chuẩn/slide và điền `firstSlideNumber` cho Glossary *(Fast Track 45m với 1 buổi `<= 15` slides có thể nhảy thẳng từ Stage 2A sang xuất 1 lần hoàn chỉnh ở Bước 2)*.
 - **STEP H — COVERAGE FINAL CHECK:** Xác minh lại `Pending = 0` trước khi xuất Stage 3 / 3.5 / 4A / 4B hoặc bản giao Web/HTML.
 
-### 3.1 Full Staged Pipeline, Hard `full stage` Stop & Fast Track 45m (v6.1.1)
+#### 3.1 Full Staged Pipeline, Hard `full stage` Stop & Fast Track 45m
 - **HARD `full stage` STOP RULE (BẮT BUỘC):** Bất cứ khi nào người dùng yêu cầu `full stage` / `từng stage` / `từng bước` (kể cả khi phối hợp với một plugin thiết kế slide ngoài như `$slide-design-pro`!), **BẮT BUỘC xuất đủ 100% đầu ra của Stage HIỆN TẠI và DỪNG gọn chờ xác nhận** (`Stage 1 → DỪNG → Stage 2A → DỪNG → Stage 2B → DỪNG → Stage 3/4 Handoff`). **TUYỆT ĐỐI KHÔNG** tóm tắt Stage 1 thành 2 đoạn văn rồi bỏ lửng giữa chừng!
-- **Full Staged Pipeline (Khuyên dùng để đạt chiều sâu sư phạm tối đa):** `Stage 1` (5 phần + tính đủ `BaseSlidesKU`, `NeedKU`, `CoreSlidesTime`, `NeedTime`, `Session time plan` đủ 45 phút) → `Stage 2A` (`Pending KU = 0` + Skeleton xoay vòng bố cục) → `Stage 2B` (18 fields + Callout boxes + Technical Visual Blueprints + Oral Notes) → `Stage 3/4A` hoặc **Design-Ready Deck Brief** (`references/04b-stage4b-banana-google-slides.md`).
-- **Fast Track 45m (Tùy chọn cho 1 buổi học `<= 15` slides):**
+- **Full Staged Pipeline (Khuyên dùng để đạt chiều sâu sư phạm tối đa):** `Stage 1` (5 phần + tính đủ `BaseSlidesKU`, `NeedKU`, `CoreSlidesTime`, `NeedTime`, `Session time plan` đủ 45 phút) → `Stage 2A` (`Pending KU = 0` + Skeleton xoay vòng bố cục) → `Stage 2B` (18 fields + Callout boxes + Technical Visual Blueprints + Oral Notes) → `Stage 3/4A` hoặc **Design-Ready Deck Brief** (`04a` §7 hoặc `04b` §2).
+- **Fast Track 45m (Tùy chọn cho 1 buổi `<= 15` slides):**
   - **Bước 1 (`RUN STAGE 1` / `RUN STAGE 2A`):** Khóa Content Map, KU List, Coverage Gate (`Pending KU = 0`) và Skeleton Table gọn.
-  - **Bước 2 (Xuất 1 lần hoàn chỉnh — Single-shot):** Xuất trọn 1 buổi (`10–15` slides) bằng root `defaultStyle` + `theme`. **Lưu ý chống rỗng ruột (v6.1.1):** Root `defaultStyle` là cơ chế tiết kiệm token schema — **KHÔNG BAO GIỜ** cắt bỏ `definitionBox`/`rememberBox` (bắt buộc `>= 25%` Core/Closing, tối thiểu 2 slide trên full deck `>= 6`), `visual.caption` (`>= 50%` visual slides), hay copy-paste `renderDescription === description` để tiết kiệm token! Nếu giao diện web bị cắt giữa chừng, dùng `RESUME FROM SLIDE X`.
+  - **Bước 2 (Xuất 1 lần hoàn chỉnh — Single-shot):** Xuất trọn 1 buổi (`10–15` slides) bằng root `defaultStyle` + `theme`. **Lưu ý chống rỗng ruột:** Root `defaultStyle` là cơ chế tiết kiệm token schema — **KHÔNG BAO GIỜ** cắt bỏ `definitionBox`/`rememberBox` (bắt buộc `>= 25%` Core/Closing, tối thiểu 2 slide trên full deck `>= 6`), `visual.caption` (`>= 50%` visual slides), hay copy-paste `renderDescription === description` để tiết kiệm token! Nếu giao diện web bị cắt giữa chừng, dùng `RESUME FROM SLIDE X`.
 - **Multi-Session / 90m (`> 15` slides):** Tự động chia lô (`10–15` slides/buổi hoặc fallback `3–5` slides/lô ở Stage 4A), dừng chờ `CONTINUE` / `TIẾP TỤC` sau mỗi lô. Toàn bộ lệnh tách từng stage (`RUN STAGE 1 / 2A / 2B / 3 / 3.5 / 4A / 4B`) đều được hỗ trợ 100%.
 
 ---
@@ -132,19 +132,19 @@ Mỗi buổi tiêu chuẩn dạy **1 tiết (45 phút)** (`periodsPerSession = 1
 
 - **Quy tắc schema:** Chuẩn buổi 45p dùng đúng **`2` slides** (`1` `check_previous_essay` + `1` `check_previous_mcq`). Khi ghi đè buổi 90p dùng `2` slides cùng loại, lặp lại đúng canonical type — **KHÔNG** tạo hậu tố `_2`.
 - **Fallback khi thiếu thời gian:** Giữ tối thiểu `1` slide `check_previous_essay` (`1` câu cốt lõi, `3–4`p) + `1` slide `check_previous_mcq` (`2` câu nhanh, `2`p) để luôn bảo toàn thứ tự Essay → MCQ.
-- **Nguồn câu hỏi:** Ưu tiên câu hỏi có sẵn trong tài liệu. Nếu nguồn không có, được phép tạo bám sát KU tiết trước và ghi rõ trong `sources`: `"(Suy từ KU buổi trước theo tài liệu)"` hoặc `"(BỔ SUNG – KIẾN THỨC NỀN)"`.
+- **Nguồn câu hỏi:** Ưu tiên câu hỏi có sẵn trong tài liệu. Nếu nguồn không có, được phép tạo bám sát KU tiết trước và ghi rõ trong `sources`: `"(Suy từ KU buổi trước theo tài liệu)"` hoặc `"BỔ SUNG – KIẾN THỨC NỀN"`.
 
 ### 5.2 Định dạng slide Check-Previous (Chuẩn 45p)
 - **`check_previous_essay` (`1` slide, `4–5` phút):**
   - Title: `"Kiểm tra bài cũ – Tự luận"` hoặc `"Kiểm tra bài cũ – Bài tập"`.
   - Visual chính: Rubric ngắn (bảng) hoặc Answer scaffold.
   - Trên slide: `1` câu tự luận/bài tập ngắn trọng tâm (ghi đè 90p: `2–3` câu), kèm `2–3` gợi ý ngắn (KHÔNG lộ full đáp án), ghi thời gian `~4–5 phút`.
-  - Speaker notes (`80–120` từ văn nói): dàn ý đáp án (`3–6` ý), rubric chấm (đúng khái niệm, đúng cơ chế, có ví dụ, logic), hướng dẫn gọi SV lên bảng.
+  - Speaker notes (lời nói trực tiếp ≈ `60–80` từ/phút): dàn ý đáp án (`3–6` ý), rubric chấm (đúng khái niệm, đúng cơ chế, có ví dụ, logic), lời gọi SV lên bảng.
 - **`check_previous_mcq` (`1` slide, `2–3` phút):**
   - Title: `"Kiểm tra bài cũ – Trắc nghiệm"`.
   - Visual chính: Bảng câu hỏi (Question grid/table) hoặc layout 2 cột.
   - Trên slide: `2–3` câu trắc nghiệm nhanh; mỗi câu có Stem `1–2` dòng + 4 lựa chọn `A/B/C/D`; **CHỈ hiển thị câu hỏi + lựa chọn, KHÔNG hiển thị đáp án**, ghi thời gian `~2–3 phút`.
-  - Speaker notes (`80–120` từ văn nói): đáp án đúng (`A/B/C/D`), giải thích `1–3` câu gắn KU tiết trước, và `1` lỗi sai/bẫy thường gặp.
+  - Speaker notes (lời nói trực tiếp ≈ `60–80` từ/phút): đáp án đúng (`A/B/C/D`), giải thích `1–3` câu gắn KU tiết trước, và `1` lỗi sai/bẫy thường gặp.
 
 ---
 

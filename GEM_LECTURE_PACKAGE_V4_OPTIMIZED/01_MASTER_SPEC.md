@@ -350,7 +350,7 @@ Nếu không tìm thấy thông tin thời gian: ghi "(không thấy mục THỜ
 BaseSlidesKU = ceil( KU_count × slidesPerKU )
 ```
 
-Công thức thống nhất chuẩn đại học (đồng nhất 100% với Agent Skill v6.0.1): **`BaseSlidesKU = ceil(KU_count × 1.5)`** (`1.5` core slides/KU mặc định):
+Công thức thống nhất chuẩn đại học (đồng nhất 100% với Agent Skill v6.x): **`BaseSlidesKU = ceil(KU_count × 1.5)`** (`1.5` core slides/KU mặc định):
 | Mức độ phức tạp / `DetailLevel` | `slidesPerKU` (core slides/KU) | Ghi chú |
 |---------------------------------|--------------------------------|---------|
 | **Mặc định chuẩn đại học** | **`1.5`** | Tách rõ Concept + Diagram/Example theo EDER |

@@ -1,6 +1,8 @@
 # Stage 2 — Pedagogy, Visual Lock, 18-Field Outline & Recovery Playbook
 
-> Reference for **Stage 2A** (`RUN STAGE 2A`), **Stage 2B** (`RUN STAGE 2B`), 25 Canonical Slide Types, Two-Tier Bullets & Oral Speaker Notes, Visual Lock, Hook + EDER + Guiding Questions, Fit Check & Concept Splitting, Batching Protocol, and Recovery/FIX Commands.
+> Reference for **Stage 2A** (`RUN STAGE 2A`), **Stage 2B** (`RUN STAGE 2B`), 25 Canonical Slide Types, Two-Tier Bullets & Oral Speaker Notes, Visual Lock, **Teaching Moves** (Bloom-VN, hook, worked example, checkpoint), Hook + EDER + Guiding Questions, Fit Check & Concept Splitting, Batching Protocol, and Recovery/FIX Commands.
+>
+> **Nguồn số liệu duy nhất** cho bullets/callouts/captions là §2.1; các phần khác (và `03`, `04a`) chỉ tham chiếu tới đây.
 
 ---
 
@@ -53,15 +55,12 @@ Mỗi slide chọn đúng **1 `type`** trong 25 giá trị chuẩn dưới đây
 | `references` | Tài liệu tham khảo | Cuối bài | Level 1 |
 | `appendix` | Phụ lục | Cuối bài | Level 1 |
 
-### 1.6 Quy tắc chọn type, Xoay vòng bố cục & Chiều sâu sư phạm (v6.1.1)
-- **Phân nhóm mật độ & Right-Sized Bullets (thống nhất với linter 16 checks):**
-  - **13 `LEVEL_1_TYPES` (Level 1 — miễn ngưỡng tối thiểu):** `title`, `hook`, `outcomes`, `agenda`, `session_divider`, `check_previous_essay`, `check_previous_mcq`, `purpose`, `section`, `exercise`, `quiz`, `references`, `appendix` (`0–6` bullets; ưu tiên `0–3` trên `title`, `hook`, `section`, `session_divider`, `references`, `appendix`).
-  - **Slide thiên hình ảnh (Visual-Heavy):** Các `slide.type` thiên hình (`diagram`, `table`, `comparison`, `mechanism`, `workflow`) HOẶC bất kỳ canonical core slide nào mang `visual.kind` học thuật (`diagram`, `flowchart`, `circuit`, `chart`, `timeline`, `tree`, `table`, `comparison`, `process`, `equation`) dùng **`2–4` bullets sắc gọn** *(linter chấp nhận `2–5`)* — visual là trung tâm, **KHÔNG** nhồi câu độn cho đủ 4 dòng!
-  - **Slide Core/Closing thiên chữ (Text-Led):** `concept`, `example`, `application`, `tool`, `recap`, `conclusion_guidance`, `summary` (khi không mang visual học thuật đậm) dùng **`3–5` bullets** *(linter chấp nhận `3–6`, tối đa `6`)*.
-- **Anti-Monotony Layout Rotation (Chống đơn điệu):** Xoay vòng **`>= 4` layout archetypes** (`hero-cover`, `visual-dominant`, `content-split`, `comparison-split`, `cards-grid`, `quiz-card`); tối đa **`2` slide liên tiếp** cùng một bố cục; **CẤM** lặp tiêu đề phụ chung chung như `"KIẾN THỨC TRỌNG TÂM"` trên các slide liên tiếp.
+### 1.6 Quy tắc chọn type, Xoay vòng bố cục & Chiều sâu sư phạm (v6.2.0)
+- **Phân nhóm mật độ:** 13 `LEVEL_1_TYPES` (`title`, `hook`, `outcomes`, `agenda`, `session_divider`, `check_previous_essay`, `check_previous_mcq`, `purpose`, `section`, `exercise`, `quiz`, `references`, `appendix`) · Visual-heavy (`diagram`, `table`, `comparison`, `mechanism`, `workflow`, hoặc core slide mang academic `visual.kind`) · Text-led Core/Closing (`concept`, `example`, `application`, `tool`, `recap`, `conclusion_guidance`, `summary`). Số bullet từng nhóm: §2.1.
+- **Anti-Monotony Layout Rotation (Chống đơn điệu):** Xoay vòng **`>= 4` layout archetypes** (`hero-cover`, `visual-dominant`, `content-split`, `comparison-split`, `cards-grid`, `quiz-card`); tối đa **`2` slide liên tiếp** cùng một bố cục; **CẤM** lặp tiêu đề phụ chung chung như `"KIẾN THỨC TRỌNG TÂM"` trên các slide liên tiếp. Archetype chọn ở cột `Layout Archetype` của Stage 2A được giữ nguyên thành `slides[].layout` ở Stage 4A.
 - **Mandatory Pedagogical Depth (Chống rỗng ruột — Gate #16):**
-  - **`>= 25%` slide Core/Closing** (tối thiểu **`2` slides** trên full deck **`>= 6` slides**) **BẮT BUỘC** có `definitionBox` (`ĐỊNH NGHĨA CHUẨN`) hoặc `rememberBox` (`GHI NHỚ`) cụ thể, có giá trị học thuật thực chất.
-  - `purpose`/`outcomes`: `3–4` chuẩn đầu ra ngắn + dàn ý tiết (chuẩn buổi 45p; tối đa `3–6` khi tổng quan bài/ghi đè 90p).
+  - Callout `definitionBox` (`ĐỊNH NGHĨA CHUẨN`) / `rememberBox` (`GHI NHỚ`) phải cụ thể, có giá trị học thuật thực chất (ngưỡng: §2.1).
+  - `purpose`/`outcomes`: `3–4` chuẩn đầu ra ngắn mở đầu bằng động từ Bloom-VN (§4.0) + dàn ý tiết (chuẩn buổi 45p; tối đa `3–6` khi tổng quan bài/ghi đè 90p).
   - `quiz`/`exercise`: câu hỏi trên slide; đáp án/định hướng đặt trong `speakerNotes`.
   - `conclusion_guidance`: recap `3` ý trọng tâm + nhiệm vụ tự học/chuẩn bị tiết sau (`1` slide, `4–5` phút).
 
@@ -69,30 +68,32 @@ Mỗi slide chọn đúng **1 `type`** trong 25 giá trị chuẩn dưới đây
 
 ## 2. Two-Tier Bullet System, Zero AI Meta-Talk & Oral Speaker Notes
 
-### 2.1 Right-Sized Bullet Policy & Cấm Meta-Talk trên mặt slide (v6.1.1)
-- **Visual-heavy slides** (`slide.type`: `diagram`, `table`, `comparison`, `mechanism`, `workflow`, HOẶC core slide mang academic `visual.kind`: `diagram`, `flowchart`, `circuit`, `chart`, `timeline`, `tree`, `table`, `comparison`, `process`, `equation`): **`2–4` bullets** (lint `2–5`), mỗi bullet `10–16` từ (`<= 20` max), tối đa `2` dòng, font `>= 22–24pt`.
+### 2.1 Right-Sized Bullet Policy & Cấm Meta-Talk trên mặt slide (v6.2.0)
+- **Visual-heavy slides** (`slide.type`: `diagram`, `table`, `comparison`, `mechanism`, `workflow`, HOẶC core slide mang academic `visual.kind`: `diagram`, `flowchart`, `circuit`, `timeline`, `tree`, `table`, `comparison`, `process`): **`2–4` bullets** (lint `2–5`), mỗi bullet `10–16` từ (`<= 20` max), tối đa `2` dòng, font `>= 22–24pt`. Visual là trung tâm — KHÔNG nhồi câu độn.
 - **Text-led Core/Closing slides** (`concept`, `example`, `application`, `tool`, `recap`, `conclusion_guidance`, `summary`): **`3–5` bullets** (lint `3–6`), mỗi bullet `10–16` từ (`<= 20` max), tối đa `2` dòng, font `>= 22–24pt`. Không bao giờ giảm font `< 22pt` để nhồi chữ.
 - **13 `LEVEL_1_TYPES`:** cho phép **`0–6` bullets** (ưu tiên **`0–3`** cho `title`, `hook`, `section`, `session_divider`, `references`, `appendix`).
 - **Định dạng `check_previous_mcq` (`<= 20` từ/bullet):** Tách mỗi câu hỏi thành từng bullet gọn `<= 20` từ (hoặc đưa bảng lựa chọn A/B/C/D sang visual `table`).
-- **ZERO AI META-TALK ON STUDENT SLIDES (BẮT BUỘC):** **CẤM TUYỆT ĐỐI** các câu thanh minh/chú thích nội bộ của AI như `"theo giáo án"`, `"dẫn theo giáo án"`, `"nêu trong giáo án"`, `"trình bày trong giáo án"`, `"tái dựng theo hình nguồn"`, `"không phải giới hạn chung"` trong `title`, `subtitle`, `bulletsOnSlide`, hay `visual.caption`. Mọi giới hạn phạm vi hoặc lưu ý về giáo án CHỈ được đặt trong **`speakerNotes`**.
-- **Trường tùy chọn (Clean Optionals — KHÔNG đánh đổi chiều sâu sư phạm):** Root `defaultStyle` đã đảm nhiệm việc tiết kiệm token schema — **KHÔNG BAO GIỜ** cắt bỏ `definitionBox`/`rememberBox` (bắt buộc `>= 25%` Core/Closing, tối thiểu `2` slide trên full deck `>= 6`), `visual.caption` (`>= 50%` visual slides), `keyTerms` hay `commonMistakes` chỉ để tiết kiệm token! Chỉ lược bỏ (omit) những trường thực sự không áp dụng cho slide đó thay vì điền `"N/A"`, `"none"`, `"TBD"` hay `"-"`.
+- **Callouts & captions (Gate #16):** `>= 25%` slide Core/Closing (tối thiểu `2` trên full deck `>= 6` slides) có `definitionBox` hoặc `rememberBox`; `>= 50%` slide có visual mang `visual.caption` thực chất.
+- **ZERO AI META-TALK (BẮT BUỘC):** **CẤM** các câu thanh minh như `"theo/trong/dẫn theo giáo án|giáo trình|tài liệu"`, `"giáo án/tài liệu nêu|ghi|cho biết"`, `"nguồn cho biết"`, `"tái dựng theo hình nguồn"`, `"minh họa khái niệm"`, `"slide này trình bày/giới thiệu"`, `"không phải giới hạn chung"` trong `title`, `subtitle`, `bulletsOnSlide`, `visual.caption` **và cả `speakerNotes`**. Lưu ý phạm vi/giới hạn giáo trình dành cho giảng viên → **`notesElaboration`** (không đọc to cho người học).
+- **Trường tùy chọn (Clean Optionals — KHÔNG đánh đổi chiều sâu sư phạm):** Root `defaultStyle` đã đảm nhiệm việc tiết kiệm token schema — **KHÔNG BAO GIỜ** cắt bỏ `definitionBox`/`rememberBox`, `visual.caption`, `keyTerms` hay `commonMistakes` chỉ để tiết kiệm token! Chỉ lược bỏ (omit) những trường thực sự không áp dụng cho slide đó thay vì điền `"N/A"`, `"none"`, `"TBD"` hay `"-"`.
 
 ### 2.2 Bullet Two-Tier Mode (Mặc định BẬT ở Stage 2B; tùy chọn ở Stage 4A JSON)
 | Vị trí | Độ dài mục tiêu | Giới hạn số lượng |
 |---|---|---|
-| **On-slide (`bulletsOnSlide`)** | `10–16` từ/bullet (`<= 20` max) | `2–4` (lint `2–5`) visual-heavy; `3–5` (lint `3–6`) Core/Closing thiên chữ; `0–6` (`0–3` pref. mở đầu/phân cách/tham khảo/phụ lục) cho 13 Level 1 types; tối đa `2` dòng |
-| **Notes (`notesElaboration`)** | `20–35` từ/bullet *(tùy chọn trong Stage 4A JSON)* | 1 câu diễn giải tương ứng từng bullet trong Stage 2B; chỉ có thể lược bỏ ở Stage 4A JSON khi `speakerNotes` đã diễn giải đầy đủ mọi ý (KHÔNG lược bỏ `definitionBox`/`rememberBox`/`caption`) |
+| **On-slide (`bulletsOnSlide`)** | `10–16` từ/bullet (`<= 20` max) | Theo §2.1; tối đa `2` dòng |
+| **Notes (`notesElaboration`, chỉ giảng viên đọc)** | `20–35` từ/bullet *(tùy chọn trong Stage 4A JSON)* | 1 câu diễn giải tương ứng từng bullet trong Stage 2B + mọi lưu ý phạm vi/giới hạn giáo trình; có thể bỏ ở Stage 4A khi không có lưu ý và `speakerNotes` đã diễn giải đủ |
 
 - Nếu user bật `LongBulletsOnSlide=true`: on-slide cho phép `20–26` từ/bullet, giữ `<= 5` bullets, `<= 3` dòng, font `>= 22pt`.
 - Nếu slide tràn chữ: ưu tiên rút bullet on-slide về `10–16` từ và đẩy chi tiết sang `notesElaboration` / `speakerNotes` trước khi tách slide.
 
-### 2.3 Speaker Notes Script (Bắt buộc 80–120 từ văn nói)
-Speaker Notes là **kịch bản nói hoàn chỉnh** cho giảng viên (không chép nguyên văn bullet, không gạch đầu dòng cụt lủn):
-- **Độ dài:** `80–120` từ/slide (đủ nói 1–2 phút; linter lỗi nếu rỗng, cảnh báo nếu `< 60` từ).
-- **Cấu trúc 3 phần (đoạn văn tự nhiên):**
+### 2.3 Speaker Notes Script (lời nói trực tiếp, theo nhịp thời gian)
+Speaker Notes là **lời giảng viên nói trực tiếp với người học** (không chép nguyên văn bullet, không gạch đầu dòng cụt, không bình luận về tài liệu nguồn):
+- **Độ dài theo nhịp:** ≈ `60–80` từ tiếng Việt cho mỗi phút nói → slide `3` phút ≈ `180–240` từ, slide `1.5` phút ≈ `100–120` từ. Linter lỗi nếu rỗng, cảnh báo nếu `< 60` từ hoặc từ ÷ `pacing.suggestedMinutes` `< 40`.
+- **Cấu trúc (đoạn văn tự nhiên):**
   1. **Transition (Chuyển ý):** 1 câu nối từ slide trước (*"Sau khi hiểu khái niệm X, ta xem xét cấu trúc của nó..."*).
-  2. **Elaboration (Diễn giải + Scope Notes):** Triển khai ý các bullet và đặt mọi lưu ý phạm vi giáo án (ví dụ giải thích khoảng giá trị theo giáo trình) ở ĐÂY — tuyệt đối không đưa lên mặt slide.
-  3. **Engagement:** Câu hỏi tu từ hoặc chỉ dẫn vào visual (*"Các bạn quan sát sơ đồ bên phải..."*).
+  2. **Elaboration:** Giảng giải ý các bullet bằng lời nói; với ví dụ mẫu thì đi từng bước (§4.0).
+  3. **Engagement:** Câu hỏi hoặc chỉ dẫn vào visual (*"Các em quan sát sườn lên của xung bên phải..."*).
+- **CẤM trong `speakerNotes`:** `"Giáo án/tài liệu nêu…"`, `"theo giáo trình…"`, `"không hàm ý…"`, `"slide này trình bày…"`. Lưu ý phạm vi → `notesElaboration`.
 - Nếu `selfReadingHint: true`: gắn thêm khối `📚 TỰ HỌC:` (xem `references/01-stage1-analysis-and-sizing.md` §1.3).
 
 ---
@@ -135,10 +136,11 @@ CONNECTIONS: [chiều mũi tên/luồng tường minh — đường hồi tiếp
 STYLE: [hướng bố cục, khung viền tương phản >=3:1, Education theme + 3 Semantic Accents, 30px safe zone]
 LABELS: [các nhãn tiếng Việt/ký hiệu Unicode bắt buộc hiển thị]
 ```
-- **Technical Visual Blueprint (khi `{nodes, edges}` không đủ sức diễn đạt):** Với ký hiệu IC Flip-Flop (`Pr`, `CL` tích cực thấp có vòng tròn màu Crimson `#DC2626`, `CK` tam giác sườn dương màu Amber `#D97706`, `Q̅`), giản đồ sóng vuông Clock (mũi tên sườn xung thẳng hàng mép chuyển, không đâm xuyên sóng), hay cây phân loại đa cấp, mô tả tường minh tọa độ/cạnh/nhánh ngay trong `renderDescription` (và gói **Design-Ready Deck Brief** ở `04b`).
+- **Technical Visual Blueprint (khi `{nodes, edges}` không đủ sức diễn đạt):** Với ký hiệu IC Flip-Flop (`Pr`, `CL` tích cực thấp có vòng tròn màu Crimson `#DC2626`, `CK` tam giác sườn dương màu Amber `#D97706`, `Q̅`), giản đồ sóng vuông Clock (mũi tên sườn xung thẳng hàng mép chuyển, không đâm xuyên sóng), hay cây phân loại đa cấp, mô tả tường minh tọa độ/cạnh/nhánh ngay trong `renderDescription` (và gói **Design-Ready Deck Brief**).
+- **Builder không đọc `renderDescription`.** Để PPTX/HTML vẽ đúng hình kỹ thuật (sóng xung, giản đồ thời gian, mạch cổng, ký hiệu FF/IC), Stage 4A phải kèm **`visual.svg`** do tác giả vẽ hoặc **`visual.imageFile`** (PNG matplotlib) — mẫu và quy tắc ở `03` §1.10, ràng buộc an toàn ở `04a` §2.2–2.3.
 
 ### 3.5 `visualSpec` (BẮT BUỘC cho `json2slides` Structured Visuals) & `mermaidExport` (Tùy chọn)
-> **Hợp đồng dữ liệu v6.1.1 (`visualSpec` vs `renderDescription`):**
+> **Hợp đồng dữ liệu v6.2.0 (`visualSpec` vs `renderDescription`):**
 > - **Compact `visualSpec` là BẮT BUỘC** cho 9 loại `visual.kind` có cấu trúc (**`table`, `comparison`, `diagram`, `flowchart`, `process`, `timeline`, `tree`, `circuit`, `list`**) khi xuất Stage 4A JSON cho **`json2slides`** và **`build_pptx_mini.py`** (khi script có trên disk) — trình dựng đọc trực tiếp `visualSpec` để vẽ bảng PowerPoint gốc (`add_table`), sơ đồ khối/mạch/quy trình và bảng HTML tất định.
 > - **`renderDescription`** (khác biệt hoàn toàn `description`/`altText`) phục vụ **External Slide Designer Handoff**, **Gemini Canvas**, **`ppt-master`**, **Stage 3.5 `EDU_DS_V1_MINI`**, và các trình sinh ảnh.
 - **Table:** `{ "table": { "columns": ["..."], "rows": [["..."]], "title": "..." } }`
@@ -194,10 +196,30 @@ LABELS: [các nhãn tiếng Việt/ký hiệu Unicode bắt buộc hiển thị]
 | `renderDescription` | **Bắt buộc** (`distinct` từ `description`/`altText`) | External Designer Brief, Gemini Canvas, `ppt-master`, Stage 3.5 `EDU_DS_V1_MINI`, AI image gen |
 | `sourceAnchor` + constraints | Khi `reproduce`/`reconstruct` | Khóa bám sát giáo trình |
 | `mermaidExport` | Tùy chọn | Render tất định qua `mmdc` |
+| `svg` / `imageFile` | Nên có cho hình kỹ thuật | Builder render ưu tiên `svg` → `imageFile` → `visualSpec` (`04a` §2.4) |
 
 ---
 
-## 4. Pedagogy Framework — Hook + EDER + Guiding Questions
+## 4. Pedagogy Framework — Teaching Moves, Hook + EDER + Guiding Questions
+
+### 4.0 Teaching Moves (mỗi buổi 45′)
+Quota không tạo ra bài giảng hay; 5 "nước đi" dưới đây mới tạo ra. Áp dụng từ Stage 2A (skeleton) và kiểm lại ở 2B.
+
+| Bậc Bloom-VN | Động từ gợi ý cho chuẩn đầu ra | Câu checkpoint mẫu |
+|---|---|---|
+| **Nhớ** | nêu, liệt kê, nhận biết, gọi tên | "Kể tên 3 loại trigger…" |
+| **Hiểu** | giải thích, phân biệt, mô tả, tóm tắt | "Vì sao RS-FF cấm S = R = 1?" |
+| **Vận dụng** | tính, vẽ, lập bảng, xác định, áp dụng | "Vẽ dạng sóng Q khi cho chuỗi xung CK sau…" |
+| **Phân tích** | so sánh, chỉ ra nguyên nhân, truy vết | "Truy vết trạng thái mạch qua 4 sườn xung…" |
+| **Đánh giá** | lựa chọn, biện luận, kiểm chứng | "Chọn loại FF phù hợp cho bộ đếm và giải thích" |
+| **Sáng tạo** | thiết kế, đề xuất, xây dựng | "Thiết kế bộ đếm mod-6 từ JK-FF" |
+
+1. **Chuẩn đầu ra đo được:** `3–4` CĐR mở đầu bằng động từ Bloom-VN, `>= 1` CĐR ở bậc **Vận dụng** trở lên. Mỗi CĐR ánh xạ tới `>= 1` slide nội dung và `>= 1` câu hỏi checkpoint/quiz. Không bịa nhãn kiểu "CĐR04 – Nhận dạng" nếu nguồn không có mã CĐR.
+2. **Hook có xung đột nhận thức (5′ đầu):** một tình huống/câu hỏi mà trực giác người học trả lời sai hoặc chưa trả lời được (*"Vì sao chỉ 2 cổng NOR lại 'nhớ' được 1 bit?"*). Đặt ở slide `hook`/`purpose`, trả lời ở giữa buổi.
+3. **Ví dụ mẫu (worked example) mỗi cụm core:** `>= 1` slide `example` (hoặc `exercise` có lời giải) đi từng bước: đề → bước 1…n → kết quả → lỗi hay gặp. Ví dụ từ kiến thức nền được phép nếu gắn `BỔ SUNG – KIẾN THỨC NỀN` trong `sources` (không ghi trên mặt slide).
+4. **Checkpoint phút 18–28 + câu hỏi kết thúc:** 1 slide `quiz` (`quiz-card`) ở 1/3 giữa buổi kiểm tra CĐR bậc Hiểu/Vận dụng; 1 câu exit question trong `conclusion_guidance` (hoặc `miniCheck`) để người học tự đánh giá trước khi rời lớp.
+5. **Notes là lời nói:** `speakerNotes` nói trực tiếp với người học ≈ `60–80` từ/phút (§2.3); lưu ý phạm vi → `notesElaboration`.
+
 
 ### 4.1 Hook → Outcomes & EDER cho concept lớn (3–6 slides/cụm)
 - Mở bài / Buổi 1: `title` + `outcomes`/`agenda` (`2` slides, `4–5`p) + `purpose`/`hook` (`1` slide, `2–3`p); từ Buổi 2 trở đi dùng cụm `2` slides Check-Previous (`1` Essay → `1` MCQ) + `1` `purpose` (`3–4` CĐR ngắn + dàn ý tiết).
@@ -249,8 +271,10 @@ RUN STAGE 2A.
 
 Sinh SKELETON OUTLINE để chốt cấu trúc, xoay vòng bố cục và Coverage Gate trước khi viết chi tiết:
 1. Skeleton Table (chỉ dùng 25 canonical types; mỗi buổi 45p đạt 10–15 slides, hard cap <= 18; từ Buổi 2+ có 2 slides Check-Previous đúng thứ tự 1 check_previous_essay TRƯỚC → 1 check_previous_mcq SAU + 1 purpose + 1 conclusion_guidance; ghi đè 90p dùng 3–4 Check-Previous và lặp type gốc, KHÔNG dùng hậu tố _2; xoay vòng >= 4 layout archetypes [hero-cover|visual-dominant|content-split|comparison-split|cards-grid|quiz-card], tối đa 2 slide liên tiếp cùng bố cục):
-   | Slide # | Title | Type | Layout Archetype | Session | Section | Covered KUs |
-2. Coverage Update: cập nhật Coverage Matrix, báo số Pending KU và tỷ lệ slides học thuật (diagram/table/flowchart/timeline/process/circuit/comparison/tree >= 40%).
+   | Slide # | Title | Type | Layout Archetype | Session | Section | Covered KUs | Minutes |
+   (Layout Archetype được giữ nguyên thành `slides[].layout` ở Stage 4A.)
+2. Teaching Moves (§4.0): liệt kê CĐR Bloom-VN (>= 1 Vận dụng+) → slide + câu checkpoint; slide hook (5′ đầu); slide ví dụ mẫu mỗi cụm core; slide quiz ở phút 18–28; exit question.
+3. Coverage Update: cập nhật Coverage Matrix, báo số Pending KU và tỷ lệ slides học thuật (diagram/table/flowchart/timeline/process/circuit/comparison/tree >= 40%).
 
 ⚠️ COVERAGE GATE & HARD STOP: Nếu Pending > 0 → đề xuất ADD/MERGE slide ngay. CHƯA viết nội dung chi tiết — DỪNG chờ duyệt trước Stage 2B.
 ```
@@ -269,30 +293,30 @@ DANH SÁCH 18 FIELDS CHUẨN MỖI SLIDE:
 5.  Learning objective (1 câu)
 6.  Covered KUs ([KU-..])
 7.  Self-reading hint: true/false (nếu true kèm selfReadingNote; >=10% slides toàn deck)
-8.  Bullets (On-slide — ZERO AI meta-talk): 2–4 bullets (lint 2–5) cho visual-heavy slide.type (diagram/table/comparison/mechanism/workflow) HOẶC core slide mang academic visual.kind (diagram/flowchart/circuit/chart/timeline/tree/table/comparison/process/equation); 3–5 bullets (lint 3–6) cho Core/Closing thiên chữ; 0–6 (ưu tiên 0–3 trên title/hook/section/session_divider/references/appendix) cho 13 LEVEL_1_TYPES; 10–16 từ/bullet (<=20 max); mỗi bullet check_previous_mcq tách gọn <= 20 từ
-9.  Notes elaboration (tùy chọn trong Stage 4A JSON): 20–35 từ/bullet tương ứng từng bullet trên slide (chỉ có thể lược bỏ ở Stage 4A JSON khi `speakerNotes` đã diễn giải đầy đủ mọi ý)
+8.  Bullets (On-slide — ZERO AI meta-talk): số lượng theo §2.1; 10–16 từ/bullet (<=20 max); mỗi bullet check_previous_mcq tách gọn <= 20 từ
+9.  Notes elaboration (chỉ giảng viên đọc): 20–35 từ/bullet + mọi lưu ý phạm vi/giới hạn giáo trình (có thể bỏ ở Stage 4A khi không có lưu ý)
 10. Guiding questions (>=30% slides): 1–2 câu hỏi gợi mở (9 loại chuẩn + timing; tích hợp khối 💬 CÂU HỎI GỢI MỞ: trong notes)
-11. Speaker Notes Script: 80–120 từ văn nói tự nhiên có chuyển ý (nếu self-reading thêm "📚 TỰ HỌC: ..."; mọi lưu ý phạm vi giáo án CHỈ đặt ở đây!)
+11. Speaker Notes Script: lời nói trực tiếp với người học, ≈ 60–80 từ/phút theo Minutes của slide, có chuyển ý (nếu self-reading thêm "📚 TỰ HỌC: ..."; KHÔNG "giáo án nêu…")
 12. Density level: Level 1|2|3
-13. Definition box ("ĐỊNH NGHĨA CHUẨN" — viền Feedback Teal #0F766E): BẮT BUỘC phối hợp với #14 đạt >= 25% slide Core/Closing (tối thiểu 2 slide trên full deck >= 6)
-14. Remember box ("GHI NHỚ" — viền Signal Amber #D97706): BẮT BUỘC phối hợp với #13 đạt >= 25% slide Core/Closing (tối thiểu 2 slide trên full deck >= 6)
+13. Definition box ("ĐỊNH NGHĨA CHUẨN" — viền Feedback Teal #0F766E): cùng #14 đạt ngưỡng §2.1
+14. Remember box ("GHI NHỚ" — viền Signal Amber #D97706): cùng #13 đạt ngưỡng §2.1
 15. Key terms (2–5 thuật ngữ học thuật cho slide Core; lược bỏ nếu không áp dụng cho Level 1)
 16. Mini-check / Common mistakes (viền Alert Crimson #DC2626 khi cảnh báo lỗi sai; lược bỏ nếu không áp dụng)
-17. Visual suggestion: mode, criticality, sourceAnchor, kind (11 canonical), description, renderDescription (5 phần + 3 màu nhấn ngữ nghĩa + hình học IC/sóng/cây — PHẢI KHÁC BIỆT với description và altText!), caption (thực chất, bắt buộc >=50% slide visual; CẤM "tái dựng theo hình nguồn"), altText (BẮT BUỘC), constraints, compact visualSpec (BẮT BUỘC cho 9 structured kinds), mermaidExport (tùy chọn)
+17. Visual suggestion: mode, criticality, sourceAnchor, kind (11 canonical), description, renderDescription (5 phần + 3 màu nhấn ngữ nghĩa + hình học IC/sóng/cây — PHẢI KHÁC BIỆT với description và altText!), caption (thực chất, ngưỡng §2.1; CẤM "tái dựng theo hình nguồn"), altText (BẮT BUỘC), constraints, compact visualSpec (BẮT BUỘC cho 9 structured kinds), hình kỹ thuật → kế hoạch svg/imageFile (03 §1.10), mermaidExport (tùy chọn)
 18. Sources (BẮT BUỘC trừ title/session_divider — file + mục/đoạn/trang, không rỗng)
 
 QUY TẮC:
 - KHÔNG BAO GIỜ cắt bỏ definitionBox/rememberBox/caption/renderDescription để tiết kiệm token! Chỉ lược bỏ (omit) field thực sự không áp dụng thay vì điền "N/A".
-- Cập nhật chính xác firstSlideNumber trong Glossary sau slide cuối. Nếu dừng ở Stage 2B hoặc bàn giao External Slide Designer, xuất kèm Course Metadata + Quality Report (16 checks) và DỪNG chờ duyệt trước Stage 3/4.
+- Cập nhật chính xác firstSlideNumber trong Glossary sau slide cuối. Nếu dừng ở Stage 2B hoặc bàn giao External Slide Designer, xuất kèm Course Metadata + Quality Report (22 cổng nếu đã chạy linter, hoặc bảng "Tự kiểm (chưa chạy linter chính thức)" — `04a` §3.2) và DỪNG chờ duyệt trước Stage 3/4.
 - Thiếu field bắt buộc → tự bổ sung trước khi trả kết quả.
 ```
 
 ---
 
-## 7. Hard `full stage` Stop, Batching Protocol & Fast Track 45m (v6.1.1)
+## 7. Hard `full stage` Stop, Batching Protocol & Fast Track 45m
 
 - **HARD `full stage` STOP RULE:** Khi user yêu cầu `full stage` / `từng stage` / `từng bước` (kể cả khi gọi kèm plugin thiết kế slide ngoài như `$slide-design-pro`), xuất **đủ 100% Stage hiện tại và DỪNG chờ xác nhận** (`Stage 1 → STOP → Stage 2A → STOP → Stage 2B → STOP → Stage 3/4 Handoff`).
-- **Fast Track 45m (Tùy chọn cho 1 buổi `<= 15` slides):** Sau Stage 1 / Stage 2A (`Pending KU = 0`), có thể xuất trọn 1 buổi trong 1 shot bằng root `defaultStyle` — nhưng **VẪN BẮT BUỘC giữ đủ** `>= 25%` Core/Closing có `definitionBox`/`rememberBox` (min `2` trên full deck `>= 6`), `>= 50%` `caption`, `renderDescription` khác biệt `description`/`altText`, và 0 AI meta-talk! Nếu web UI bị cắt → dùng `RESUME FROM SLIDE X`.
+- **Fast Track 45m (Tùy chọn cho 1 buổi `<= 15` slides):** Sau Stage 1 / Stage 2A (`Pending KU = 0`), có thể xuất trọn 1 buổi trong 1 shot bằng root `defaultStyle` — nhưng **VẪN BẮT BUỘC giữ đủ** ngưỡng callouts/captions (§2.1), `layout`, Teaching Moves (§4.0), `renderDescription` khác biệt `description`/`altText`, và 0 AI meta-talk! Nếu web UI bị cắt → dùng `RESUME FROM SLIDE X`.
 - **Multi-Session / 90m (`> 15` slides) — Batch size chuẩn:**
   - Stage 2B: `10–15` slides/lô (1 buổi/lô khi `> 15` slides).
   - Stage 3 / 3.5: `5–8` slides/lô.
@@ -314,21 +338,22 @@ QUY TẮC:
 
 ### `REGENERATE SLIDE {X}` (Tràn chữ / quá nhiều bullet / dính meta-talk)
 - **Giữ nguyên:** `coveredKUs`, `objective`, `sources`.
-- **Sửa:** dùng Right-Sized Bullets (`2–4` [lint `2–5`] cho visual-heavy `slide.type` [`diagram`, `table`, `comparison`, `mechanism`, `workflow`] hoặc core slide mang academic `visual.kind` [`diagram`, `flowchart`, `circuit`, `chart`, `timeline`, `tree`, `table`, `comparison`, `process`, `equation`]; `3–5` [lint `3–6`] cho Core/Closing thiên chữ; `0–6` [ưu tiên `0–3` mở đầu/phân cách/tham khảo/phụ lục] cho 13 Level 1 types), `10–16` từ/bullet (`<= 20` max), xóa sạch AI meta-talk (`"theo giáo án"`, `"tái dựng theo hình nguồn"`) khỏi mặt slide, không giảm font `< 22pt`; đẩy chi tiết & lưu ý phạm vi sang `speakerNotes` (`80–120` từ văn nói); giữ `definitionBox`/`rememberBox`/`caption` có giá trị và không ghi `"N/A"`.
+- **Sửa:** bullets theo §2.1, `10–16` từ/bullet (`<= 20` max), xóa sạch meta-talk khỏi mặt slide và `speakerNotes`, không giảm font `< 22pt`; đẩy chi tiết sang `speakerNotes` (lời nói, §2.3) và lưu ý phạm vi sang `notesElaboration`; giữ `definitionBox`/`rememberBox`/`caption` có giá trị và không ghi `"N/A"`.
 - Xuất lại Slide X theo đủ 18 fields (Stage 2B) hoặc Universal JSON (Stage 4A).
 
 ### `EXPAND VISUAL SPEC for Slide {X}` (Visual sai / lệch giáo trình / copy-paste `renderDescription`)
-- Bổ sung đầy đủ Visual Lock: `mode`, `criticality`, `sourceAnchor`, `kind` (11 canonical), `mustIncludeLabels` (`3–8` nhãn), `mustNotInclude`, `allowedSymbols`, `assumptions`, `layoutIntent`, `caption` thực chất (0 meta-talk), `validationChecklist` (`3–6` items), **compact `visualSpec`** (bắt buộc cho 9 structured kinds), **`renderDescription`** 5 phần + 3 màu nhấn ngữ nghĩa + hình học chân IC/sóng/cây (PHẢI khác biệt `description` & `altText`), `mermaidExport` (tùy chọn), `altText` (BẮT BUỘC).
+- Bổ sung đầy đủ Visual Lock: `mode`, `criticality`, `sourceAnchor`, `kind` (11 canonical), `mustIncludeLabels` (`3–8` nhãn), `mustNotInclude`, `allowedSymbols`, `assumptions`, `layoutIntent`, `caption` thực chất (0 meta-talk), `validationChecklist` (`3–6` items), **compact `visualSpec`** (bắt buộc cho 9 structured kinds), **`svg`/`imageFile`** cho hình kỹ thuật, **`renderDescription`** 5 phần + 3 màu nhấn ngữ nghĩa + hình học chân IC/sóng/cây (PHẢI khác biệt `description` & `altText`), `mermaidExport` (tùy chọn), `altText` (BẮT BUỘC).
 - Xuất lại object `visual` đầy đủ cho Slide X.
 
-### `CONSISTENCY CHECK` (Kiểm toán toàn deck không viết lại — 16 Automated Checks)
+### `CONSISTENCY CHECK` (Kiểm toán toàn deck không viết lại)
+Không có output linter thật → đặt tiêu đề "Tự kiểm (chưa chạy linter chính thức)", không huy hiệu PASS/đếm cổng (`04a` §3.2).
 Kiểm tra và báo lỗi + đề xuất sửa trên 6 trục:
 1. **Coverage & Sizing:** `Pending = 0`; `10–15` slides/buổi 45p (hard cap `<= 18`; 90p: `20–30`, `<= 35`); 100% đúng 25 canonical types & 11 `visual.kind`.
 2. **Session Template (buổi 45p, từ Buổi 2):** `2` Check-Previous (`1` `check_previous_essay` TRƯỚC `4–5`p → `1` `check_previous_mcq` SAU `2–3`p) + `1` `purpose` (`2–3`p) + `6–11` Core (`28–32`p) + `1` `conclusion_guidance` (`4–5`p) — tổng `45` phút, `10–15` slides.
-3. **Visual Lock, Anti-CopyPaste (#14) & Sources:** 100% slide có 1 visual + `altText`; `>= 40%` academic kinds; compact `visualSpec` cho 9 structured kinds; **`renderDescription` khác biệt `description` và `altText`**; `>= 50%` slide visual có `caption` thực chất; `sources` không rỗng (trừ `title`/`session_divider`).
-4. **Right-Sized Bullets, Zero Meta-Talk (#15) & Notes:** `2–4` (lint `2–5`) visual-heavy, `3–5` (lint `3–6`) Core/Closing thiên chữ, `0–6` (`0–3` pref.) 13 Level 1 types, `10–16` từ (`<= 20` max); **0 cụm AI meta-talk** (`"theo giáo án"`, `"nêu trong giáo án"`, `"tái dựng theo hình nguồn"`) trên `title`/`subtitle`/`bullets`/`caption`; `speakerNotes` `80–120` từ văn nói (`>= 60` min); không `"N/A"`.
+3. **Visual Lock, Anti-CopyPaste (#14) & Sources:** 100% slide có 1 visual + `altText`; `>= 40%` academic kinds; compact `visualSpec` cho 9 structured kinds; hình kỹ thuật có `svg`/`imageFile` hợp lệ; **`renderDescription` khác biệt `description` và `altText`**; `>= 50%` slide visual có `caption` thực chất; `sources` không rỗng (trừ `title`/`session_divider`).
+4. **Bullets, Zero Meta-Talk (#15), Notes & Teaching Moves:** bullets theo §2.1; **0 cụm meta-talk** trên mặt slide và trong `speakerNotes`; `speakerNotes` lời nói ≈ `60–80` từ/phút; CĐR Bloom-VN, hook, ví dụ mẫu, checkpoint phút 18–28, exit question (§4.0); không `"N/A"`.
 5. **Glossary Lock:** Nhất quán thuật ngữ xuyên suốt, mở rộng viết tắt ngay lần đầu trên slide, và khớp chính xác `firstSlideNumber`.
-6. **Design, Contrast & Pedagogical Depth (#16):** `16:9`; `marginPx = 30`; `signatureOverlay.enabled = false`; xoay vòng `>= 4` layout archetypes (max 2 liên tiếp, cấm lặp `"KIẾN THỨC TRỌNG TÂM"`); khung/viền `>= 3:1` + 3 màu nhấn ngữ nghĩa (`#D97706`, `#0F766E`, `#DC2626`); Typography H1 `40–46`, H2 `30–34`, Body `>= 26`, Bullets `>= 22–24`, Caption `>= 18–20`; WCAG AA `>= 4.5:1`; **`>= 25%` Core/Closing (min 2 trên full deck `>= 6`) có `definitionBox`/`rememberBox`**; `>= 10%` `selfReadingHint`; `>= 30%` `guidingQuestions`.
+6. **Design, Contrast & Pedagogical Depth (#16):** `16:9`; `marginPx = 30`; `signatureOverlay.enabled = false`; `layout` hợp lệ, xoay vòng `>= 4` archetypes (max 2 liên tiếp, cấm lặp `"KIẾN THỨC TRỌNG TÂM"`); khung/viền `>= 3:1` + 3 màu nhấn ngữ nghĩa (`#D97706`, `#0F766E`, `#DC2626`); Typography H1 `40–46`, H2 `30–34`, Body `>= 26`, Bullets `>= 22–24`, Caption `>= 18–20`; WCAG AA `>= 4.5:1`; callouts theo §2.1; `>= 10%` `selfReadingHint`; `>= 30%` `guidingQuestions`.
 
 ### `FIX COVERAGE GAP` (Khi `Pending > 0`)
 1. Liệt kê Pending KUs: `| KU ID | Title | Type | Suggested Action (ADD sau Slide X / MERGE vào Slide X) |`.

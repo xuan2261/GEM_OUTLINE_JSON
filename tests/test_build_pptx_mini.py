@@ -1468,11 +1468,14 @@ def test_canonical_six_archetypes_parity_with_layouts_ts(tmp_path: Path) -> None
         "arch-comparison-split",
         "arch-quiz-card",
     }
-    assert "body-content-split" in html_text
+    assert "body-content-split is-compact-split" in html_text
+    assert "body-visual-dominant" in html_text
     assert "body-comparison-split" in html_text
+    assert "c-cards c-cols-2" in html_text
+    assert "quiz-reveal-bar" in html_text
     assert "comparison-table" not in html_text
 
-    # PPTX: content-split (~6.12" body) > visual-dominant (~4.55" body)
+    # PPTX v6.2: compact content-split (~36% text >=22pt + ~62% visual), visual-dominant full-width (~93% visual + full-width compact band)
     with zipfile.ZipFile(out_pptx, "r") as zf:
         assert zf.testzip() is None
         s3_root = ET.fromstring(zf.read("ppt/slides/slide3.xml"))
@@ -1482,13 +1485,22 @@ def test_canonical_six_archetypes_parity_with_layouts_ts(tmp_path: Path) -> None
             for sp in s3_root.findall(".//p:sp", NS)
             if "Giải thích cân bằng" in " ".join(t.text for t in sp.findall(".//a:t", NS) if t.text)
         ]
+        s3_bullet_sz = [
+            int(rpr.attrib["sz"])
+            for sp in s3_root.findall(".//p:sp", NS)
+            if "Giải thích cân bằng" in " ".join(t.text for t in sp.findall(".//a:t", NS) if t.text)
+            for rpr in sp.findall(".//a:rPr[@sz]", NS)
+        ]
         s4_body_w = [
             int(sp.find(".//p:spPr/a:xfrm/a:ext", NS).attrib["cx"])
             for sp in s4_root.findall(".//p:sp", NS)
             if "Luồng chính" in " ".join(t.text for t in sp.findall(".//a:t", NS) if t.text)
         ]
         assert s3_body_w and s4_body_w
-        assert s3_body_w[0] > s4_body_w[0]
+        assert s3_bullet_sz and all(sz >= 2200 for sz in s3_bullet_sz), s3_bullet_sz
+        assert s3_body_w[0] < int(4.8 * 914400)
+        assert s4_body_w[0] >= int(11.0 * 914400)
+        assert s4_body_w[0] > s3_body_w[0]
 
 
 def test_dark_mode_wcag_contrast_hero_vis_badges_and_matplotlib(tmp_path: Path, monkeypatch) -> None:
@@ -1900,5 +1912,343 @@ def test_bare_list_json_root_long_title_and_dense_16row_table(tmp_path: Path) ->
     assert "s-hdr is-xlong" in html_text
     assert "v-tbl v-tbl-dense" in html_text
     assert "Mô tả chi tiết trạng thái 16" in html_text
+
+
+def test_v62_layout_override_and_graceful_fallback(tmp_path: Path) -> None:
+    """Verify explicit slides[].layout wins first, quiz-card 2x2 renders A-D + reveal, and unsatisfiable layouts fall back."""
+    mod = _load_builder_module()
+    assert mod._resolve_archetype({"type": "concept", "layout": "cards-grid", "bulletsOnSlide": ["A", "B"]}, False) == "cards-grid"
+    assert mod._resolve_archetype({"type": "concept", "layout": "quiz-card", "bulletsOnSlide": ["Khái niệm trơn"]}, False) == "content-split"
+    assert (
+        mod._resolve_archetype(
+            {
+                "type": "concept",
+                "layout": "comparison-split",
+                "bulletsOnSlide": ["Một ý duy nhất"],
+            },
+            False,
+        )
+        == "content-split"
+    )
+    assert mod._resolve_archetype({"type": "concept", "layout": "visual-dominant"}, False) == "content-split"
+
+    deck = {
+        "deckName": "Layout Override v6.2",
+        "slides": [
+            {
+                "slideNumber": 1,
+                "title": "Khái niệm dạng thẻ 3 cột",
+                "type": "concept",
+                "layout": "cards-grid",
+                "bulletsOnSlide": ["Thẻ 1: Tín hiệu đồng bộ", "Thẻ 2: Cạnh lên", "Thẻ 3: Trạng thái Q"],
+            },
+            {
+                "slideNumber": 2,
+                "title": "Quiz trắc nghiệm 2x2",
+                "type": "concept",
+                "layout": "quiz-card",
+                "bulletsOnSlide": [
+                    "Cổng nào làm chốt cơ bản?",
+                    "A. Hai cổng NOR chéo",
+                    "B. Một cổng Buffer",
+                    "C. Bộ cộng nửa",
+                    "D. Bộ giải mã 3-8",
+                ],
+                "miniCheck": {"question": "Chọn mạch chốt SR tích cực mức cao", "answer": "A. Hai cổng NOR chéo", "hint": "Khi S=R=1 bị cấm"},
+            },
+            {
+                "slideNumber": 3,
+                "title": "Fallback khi thiếu dữ liệu quiz",
+                "type": "concept",
+                "layout": "quiz-card",
+                "bulletsOnSlide": ["Mục 1 giải thích ngắn gọn", "Mục 2 minh họa"],
+                "visual": {
+                    "kind": "chart",
+                    "altText": "Biểu đồ cột",
+                    "visualSpec": {"chart": {"labels": ["X", "Y"], "values": [10, 30]}},
+                },
+            },
+        ],
+    }
+    out_pptx = tmp_path / "layout_override.pptx"
+    out_html = tmp_path / "layout_override.html"
+    mod.build_pptx(deck, out_pptx)
+    mod.build_html(deck, out_html)
+
+    html_text = out_html.read_text(encoding="utf-8")
+    _assert_strict_sha256_csp(html_text)
+    assert "c-cards c-cols-3" in html_text
+    assert "q-cards q-grid-2x2" in html_text
+    assert "q-badge'>A</span>" in html_text
+    assert "quiz-reveal-bar" in html_text
+    assert "is-compact-split" in html_text
+
+    with zipfile.ZipFile(out_pptx, "r") as zf:
+        assert zf.testzip() is None
+        s2_txt = _all_text(zf.read("ppt/slides/slide2.xml"))
+        assert "Hai cổng NOR chéo" in s2_txt
+        assert "Speaker Notes" in s2_txt
+
+
+def test_v62_author_svg_html_and_pptx_svgblip_and_sanitization(tmp_path: Path, capsys) -> None:
+    """Verify safe visual.svg -> HTML data:image/svg+xml & PPTX a:svgBlip + PNG fallback, and unsafe SVG rejection."""
+    from pptx import Presentation
+
+    mod = _load_builder_module()
+    safe_svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">'
+        '<rect x="20" y="20" width="600" height="320" rx="12" fill="#E6F4F1" stroke="#0F766E" stroke-width="4"/>'
+        '<path d="M60 220 H180 V120 H300 V220 H420 V120 H560" fill="none" stroke="#1E3A5F" stroke-width="5"/>'
+        '<text x="320" y="72" text-anchor="middle" font-size="22" font-weight="700" fill="#0F172A">Xung Clock CLK</text>'
+        "</svg>"
+    )
+    unsafe_svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" onload="alert(1)">'
+        "<script>alert(1)</script><foreignObject width='100' height='50'/>"
+        '<rect width="100" height="100" fill="image-set(url(#x) 1x)"/></svg>'
+    )
+    deck = {
+        "deckName": "SVG Author Test",
+        "slides": [
+            {
+                "slideNumber": 1,
+                "title": "Dạng sóng Clock tự vẽ",
+                "type": "diagram",
+                "layout": "visual-dominant",
+                "bulletsOnSlide": ["Cạnh lên kích hoạt FF"],
+                "visual": {
+                    "kind": "circuit",
+                    "caption": "Hình 1: Giản đồ xung Clock",
+                    "altText": "Sóng vuông CLK tần số đều",
+                    "svg": safe_svg,
+                },
+            },
+            {
+                "slideNumber": 2,
+                "title": "SVG nguy hiểm bị từ chối và fallback",
+                "type": "flowchart",
+                "bulletsOnSlide": ["Fallback về visualSpec"],
+                "visual": {
+                    "kind": "flowchart",
+                    "altText": "Lưu đồ fallback",
+                    "svg": unsafe_svg,
+                    "visualSpec": {
+                        "flowchart": {
+                            "nodes": [{"id": "n1", "label": "An toàn 1"}, {"id": "n2", "label": "An toàn 2"}],
+                            "edges": [{"from": "n1", "to": "n2"}],
+                        }
+                    },
+                },
+            },
+        ],
+    }
+    out_html = tmp_path / "svg_test.html"
+    out_pptx = tmp_path / "svg_test.pptx"
+    mod.build_html(deck, out_html)
+    err_html = capsys.readouterr().err
+    assert "visual.svg" in err_html
+    assert "falling back" in err_html
+
+    mod._WARNED.clear()
+    mod.build_pptx(deck, out_pptx)
+    err_pptx = capsys.readouterr().err
+    assert "cairosvg unavailable" in err_pptx
+    assert "falling back" in err_pptx
+
+    html_text = out_html.read_text(encoding="utf-8")
+    _assert_strict_sha256_csp(html_text)
+    m = re.search(r"<img class='visual-svg-img' src='data:image/svg\+xml;base64,([^']+)'", html_text)
+    assert m is not None
+    decoded = base64.b64decode(m.group(1)).decode("utf-8")
+    assert "Xung Clock CLK" in decoded
+    assert "alert(1)" not in html_text
+    assert "<script>alert" not in html_text
+    assert "An toàn 1" in html_text
+
+    prs = Presentation(str(out_pptx))
+    assert prs.core_properties.author == "Lecture Slide Architect v6.2.0"
+    assert len(prs.slides) == 2
+
+    with zipfile.ZipFile(out_pptx, "r") as zf:
+        assert zf.testzip() is None
+        names = zf.namelist()
+        svg_members = [n for n in names if n.startswith("ppt/media/") and n.endswith(".svg")]
+        assert len(svg_members) == 1
+        assert "Xung Clock CLK" in zf.read(svg_members[0]).decode("utf-8")
+        assert "image/svg+xml" in zf.read("[Content_Types].xml").decode("utf-8")
+        s1_xml = zf.read("ppt/slides/slide1.xml").decode("utf-8")
+        assert "http://schemas.microsoft.com/office/drawing/2016/SVG/main" in s1_xml
+        assert "svgBlip" in s1_xml
+        assert "An toàn 2" in _all_text(zf.read("ppt/slides/slide2.xml"))
+        for member in names:
+            if member.endswith(".xml") or member.endswith(".rels"):
+                ET.fromstring(zf.read(member))
+
+
+def test_v62_image_file_priority_traversal_rejection_and_missing_fallback(tmp_path: Path, capsys) -> None:
+    """Verify safe relative visual.imageFile embeds PNG, ../ traversal is rejected, and missing files fall back."""
+    mod = _load_builder_module()
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    img_path = assets / "gate.png"
+    Image.new("RGB", (240, 120), (30, 58, 95)).save(img_path, format="PNG")
+    outside_path = tmp_path.parent / "outside_escape_test.png"
+    Image.new("RGB", (80, 80), (200, 10, 10)).save(outside_path, format="PNG")
+
+    try:
+        deck = {
+            "deckName": "ImageFile Test",
+            "slides": [
+                {
+                    "slideNumber": 1,
+                    "title": "Ảnh PNG hợp lệ",
+                    "type": "diagram",
+                    "bulletsOnSlide": ["Nhúng ảnh thực tế"],
+                    "visual": {"kind": "image", "altText": "Sơ đồ cổng PNG", "imageFile": "assets/gate.png"},
+                },
+                {
+                    "slideNumber": 2,
+                    "title": "Từ chối đường dẫn cha ../",
+                    "type": "concept",
+                    "bulletsOnSlide": ["Chặn traversal"],
+                    "visual": {
+                        "kind": "chart",
+                        "altText": "Biểu đồ dự phòng",
+                        "imageFile": f"../{outside_path.name}",
+                        "visualSpec": {"chart": {"labels": ["An toàn"], "values": [42]}},
+                    },
+                },
+                {
+                    "slideNumber": 3,
+                    "title": "Ảnh không tồn tại -> fallback",
+                    "type": "flowchart",
+                    "bulletsOnSlide": ["Fallback mượt mà"],
+                    "visual": {
+                        "kind": "flowchart",
+                        "altText": "Lưu đồ fallback",
+                        "imageFile": "assets/missing_photo.png",
+                        "visualSpec": {
+                            "flowchart": {
+                                "nodes": [{"id": "a", "label": "Bước X"}, {"id": "b", "label": "Bước Y"}],
+                                "edges": [{"from": "a", "to": "b"}],
+                            }
+                        },
+                    },
+                },
+            ],
+        }
+        out_html = tmp_path / "img.html"
+        out_pptx = tmp_path / "img.pptx"
+        mod.build_html(deck, out_html, base_dir=tmp_path)
+        err_html = capsys.readouterr().err
+        assert ".." in err_html
+        assert "not found" in err_html
+
+        mod.build_pptx(deck, out_pptx, base_dir=tmp_path)
+        _ = capsys.readouterr().err
+
+        html_text = out_html.read_text(encoding="utf-8")
+        _assert_strict_sha256_csp(html_text)
+        m = re.search(r"<img class='visual-img' src='data:image/png;base64,([^']+)'", html_text)
+        assert m is not None
+        assert base64.b64decode(m.group(1)) == img_path.read_bytes()
+        assert "Bước X" in html_text and "Bước Y" in html_text
+
+        with zipfile.ZipFile(out_pptx, "r") as zf:
+            assert zf.testzip() is None
+            media_blobs = [zf.read(n) for n in zf.namelist() if n.startswith("ppt/media/")]
+            assert img_path.read_bytes() in media_blobs
+            assert outside_path.read_bytes() not in media_blobs
+            assert "Bước Y" in _all_text(zf.read("ppt/slides/slide3.xml"))
+    finally:
+        outside_path.unlink(missing_ok=True)
+
+
+def test_v62_diagram_legibility_and_feedback_label_clearance(tmp_path: Path) -> None:
+    """Verify node text >=16 in HTML SVG & PPTX and curved feedback labels stay clear of adjacent node boxes."""
+    mod = _load_builder_module()
+    sr_visual = {
+        "kind": "diagram",
+        "altText": "Chốt SR ghép chéo 2 cổng NOR",
+        "visualSpec": {
+            "diagram": {
+                "direction": "LR",
+                "nodes": [
+                    {"id": "S", "label": "Ngõ vào S"},
+                    {"id": "NOR1", "label": "Cổng NOR 1"},
+                    {"id": "Q", "label": "Ngõ ra Q"},
+                    {"id": "NOR2", "label": "Cổng NOR 2"},
+                ],
+                "edges": [
+                    {"from": "S", "to": "NOR1"},
+                    {"from": "NOR1", "to": "Q", "label": "Trạng thái"},
+                    {"from": "Q", "to": "NOR2"},
+                    {"from": "NOR2", "to": "NOR1", "label": "Hồi tiếp"},
+                ],
+            }
+        },
+    }
+    svg_out = mod._svg_diagram(sr_visual, "diagram", mod.resolve_palette({}, None, None), 1, wide=True)
+    node_groups = re.findall(r"<g class='svg-node'>([\s\S]*?)</g>", svg_out)
+    assert len(node_groups) == 4
+    node_sizes = [float(s) for grp in node_groups for s in re.findall(r"font-size='([\d.]+)'", grp)]
+    assert node_sizes and min(node_sizes) >= 16.0, node_sizes
+
+    nodes, edges, _, direction = mod._extract_graph_meta(sr_visual, "diagram")
+    layout = mod._layout_layered_graph(nodes, edges, direction, 960.0, 400.0)
+    boxes = layout["boxes"]
+    pill_boxes = [
+        (float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)))
+        for m in re.finditer(
+            r"class='svg-pill'[^>]*>\s*<rect x='([\d.-]+)' y='([\d.-]+)' width='([\d.-]+)' height='([\d.-]+)'",
+            svg_out,
+        )
+    ]
+    assert pill_boxes
+    for px, py, pw, ph in pill_boxes:
+        assert not mod._rect_hits_boxes(px + pw / 2.0, py + ph / 2.0, pw, ph, boxes)
+
+    out_pptx = tmp_path / "feedback_clear.pptx"
+    mod.build_pptx(
+        {
+            "deckName": "SR Latch Legibility",
+            "slides": [{"slideNumber": 1, "title": "Chốt SR NOR", "type": "diagram", "bulletsOnSlide": ["Ghép chéo"], "visual": sr_visual}],
+        },
+        out_pptx,
+    )
+    with zipfile.ZipFile(out_pptx, "r") as zf:
+        s1_root = ET.fromstring(zf.read("ppt/slides/slide1.xml"))
+        node_rects = []
+        fb_rects = []
+        node_fonts = []
+        for sp in s1_root.findall(".//p:sp", NS):
+            txt = " ".join(t.text for t in sp.findall(".//a:t", NS) if t.text).strip()
+            off = sp.find(".//p:spPr/a:xfrm/a:off", NS)
+            ext = sp.find(".//p:spPr/a:xfrm/a:ext", NS)
+            if off is None or ext is None:
+                continue
+            rect = (int(off.attrib["x"]), int(off.attrib["y"]), int(ext.attrib["cx"]), int(ext.attrib["cy"]))
+            if txt in ("Ngõ vào S", "Cổng NOR 1", "Ngõ ra Q", "Cổng NOR 2"):
+                node_rects.append(rect)
+                node_fonts.extend(int(r.attrib["sz"]) for r in sp.findall(".//a:rPr[@sz]", NS))
+            elif txt == "Hồi tiếp":
+                fb_rects.append(rect)
+        assert node_fonts and min(node_fonts) >= 1600, node_fonts
+        assert fb_rects and len(node_rects) == 4
+        fx, fy, fw, fh = fb_rects[0]
+        for nx, ny, nw, nh in node_rects:
+            overlap = (fx < nx + nw and fx + fw > nx and fy < ny + nh and fy + fh > ny)
+            assert not overlap, f"Feedback pill {(fx, fy, fw, fh)} overlaps node {(nx, ny, nw, nh)}"
+
+
+def test_v62_clamp_pt_redos_resilience() -> None:
+    """Verify _clamp_pt rejects adversarial long whitespace strings in <100ms (ReDoS check)."""
+    mod = _load_builder_module()
+    t0 = time.perf_counter()
+    res = mod._clamp_pt("1" + " " * 50000 + "x", 8.0, 48.0, 14.0)
+    elapsed = time.perf_counter() - t0
+    assert res == 14.0
+    assert elapsed < 0.1, f"_clamp_pt took {elapsed:.3f}s on adversarial input"
+
 
 

@@ -438,5 +438,113 @@ describe('visual security & generator fixes', () => {
     expect(heroLayout.visual.w).toBeGreaterThan(0);
     expect(resolveEffectiveLayout(' COMPARISON ', true).archetype).toBe('comparison-split');
   });
+
+  it('skips router generation when valid visual.svg or valid visual.imageFile is present, while blocking symlink/traversal escapes', async () => {
+    const { writeFile, mkdir, symlink } = await import('fs/promises');
+    const {
+      MAX_INLINE_SVG_BYTES,
+      validateInlineSvgStructure,
+      loadValidatedImageFile,
+    } = await import('../../src/slides/media-utils.js');
+    const { batchRouteVisuals } = await import('../../src/visual/router.js');
+
+    const baseDir = await makeTempDir('j2s-media-base-');
+    const outDir = await makeTempDir('j2s-router-out-');
+    const outsideDir = await makeTempDir('j2s-media-out-');
+    await mkdir(join(baseDir, 'assets'), { recursive: true });
+
+    // Valid 1x1 PNG
+    const validPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    await writeFile(join(baseDir, 'assets', 'wave.png'), validPng);
+    await writeFile(join(outsideDir, 'secret.png'), validPng);
+
+    let symlinkCreated = false;
+    try {
+      await symlink(join(outsideDir, 'secret.png'), join(baseDir, 'assets', 'link.png'));
+      symlinkCreated = true;
+    } catch {
+      symlinkCreated = false;
+    }
+
+    expect(
+      validateInlineSvgStructure('<svg viewBox="0 0 200 100"><rect width="10" height="10"/></svg>').ok
+    ).toBe(true);
+    expect(validateInlineSvgStructure('<svg><rect width="10" height="10"/></svg>').ok).toBe(false);
+    expect(
+      validateInlineSvgStructure(
+        `<svg viewBox="0 0 10 10">${'a'.repeat(MAX_INLINE_SVG_BYTES + 10)}</svg>`
+      ).ok
+    ).toBe(false);
+
+    expect((await loadValidatedImageFile('assets/wave.png', baseDir)).ok).toBe(true);
+    expect((await loadValidatedImageFile('../secret.png', baseDir)).ok).toBe(false);
+    expect((await loadValidatedImageFile('/etc/passwd.png', baseDir)).ok).toBe(false);
+    expect((await loadValidatedImageFile('file:///tmp/a.png', baseDir)).ok).toBe(false);
+    if (symlinkCreated) {
+      expect((await loadValidatedImageFile('assets/link.png', baseDir)).ok).toBe(false);
+    }
+
+    // Router skips slides with valid svg or valid imageFile, but generates fallback for unsafe imageFile
+    const routed = await batchRouteVisuals(
+      {
+        slides: [
+          {
+            slideNumber: 1,
+            title: 'Inline SVG',
+            type: 'mechanism',
+            visual: {
+              kind: 'circuit',
+              description: 'RC circuit',
+              svg: '<svg viewBox="0 0 400 200"><path d="M0 100 L400 100"/></svg>',
+            } as never,
+          },
+          {
+            slideNumber: 2,
+            title: 'Relative PNG',
+            type: 'concept',
+            visual: {
+              kind: 'diagram',
+              description: 'Waveform PNG',
+              imageFile: 'assets/wave.png',
+            } as never,
+          },
+          {
+            slideNumber: 3,
+            title: 'Unsafe Traversal Falls Back to Generator',
+            type: 'concept',
+            visual: {
+              kind: 'diagram',
+              description: 'Fallback diagram',
+              imageFile: '../secret.png',
+              visualSpec: { diagram: { nodes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], edges: [{ from: 'a', to: 'b' }] } },
+            } as never,
+          },
+        ],
+      },
+      outDir,
+      { baseDir }
+    );
+
+    expect(routed.has(1)).toBe(false);
+    expect(routed.has(2)).toBe(false);
+    expect(routed.has(3)).toBe(true);
+
+    // Also routeVisual directly obeys skip priority
+    const directSkip = await routeVisual(
+      {
+        kind: 'circuit',
+        description: 'Inline',
+        svg: '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="20"/></svg>',
+      } as never,
+      outDir,
+      9,
+      undefined,
+      { baseDir }
+    );
+    expect(directSkip).toBeNull();
+  });
 });
 

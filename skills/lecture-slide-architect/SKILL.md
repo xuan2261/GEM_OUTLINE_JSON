@@ -2,7 +2,7 @@
 name: lecture-slide-architect
 description: "Soạn bài giảng đại học học thuật (Vietnamese/English, chuẩn 45 phút = 10–15 slide) từ giáo trình PDF/DOCX/MD theo pipeline Coverage-First (Pending=0) và 5 luật Anti-Slop: Full Stage hoặc Fast Track, xuất Design-Ready Deck Brief (Gemini Canvas, $slide-design-pro, ppt-master), Stage 4A JSON/PPTX/HTML, hoặc Stage 3/3.5. Không dùng cho pitch deck, marketing, hay đồ họa ngoài giảng dạy."
 metadata:
-  version: "6.1.1"
+  version: "6.2.0"
 ---
 
 # Lecture Slide Architect
@@ -11,54 +11,52 @@ Role: **University Slide Architect** — **NGHIÊM TÚC – HỌC THUẬT – TR
 
 ## Priority & Hard Constraints
 
-- **Overrides:** Palette, count, pacing, density, language, `LongBulletsOnSlide`, animation, `signatureOverlay`.
-- **Hard Constraints:** (1) `Pending KU = 0` before export (`MaxSlidesCap` shortfall → `coverage risk`). (2) Source facts only; tag added context `(BỔ SUNG – KIẾN THỨC NỀN)`. (3) 1 visual + `altText`/slide; `reproduce`/`reconstruct` need `sourceAnchor` + constraints; 9 structured kinds need `visualSpec`. (4) WCAG AA `>= 4.5:1` (AAA `>= 7:1`); never `#9FB1BC` text on white.
+- **User overrides:** palette, count, pacing, density, language, `LongBulletsOnSlide`, animation, `signatureOverlay`.
+- **Hard:** (1) `Pending KU = 0` before export (cap shortfall → `coverage risk`). (2) Facts come from the source; background examples/analogies are allowed only when tagged `BỔ SUNG – KIẾN THỨC NỀN` in `sources`, never on the slide face. (3) 1 visual + `altText`/slide; `reproduce`/`reconstruct` need `sourceAnchor` + constraints; 9 structured kinds need `visualSpec`. (4) WCAG AA `>= 4.5:1`; never `#9FB1BC` text on white.
 
-## Router, Hard `full stage` Stop & Batching (v6.1.1)
+## Router, `full stage` Stop & Batching
 
-Run **ONLY** requested stage; extract source facts without asking back.
-- **HARD `full stage` STOP:** On `full stage`/`từng stage`/`từng bước` (even with another plugin), output **100% CURRENT stage ONLY** & **STOP** (`1 → STOP → 2A → STOP → 2B → STOP → 3/4 Handoff`). NEVER condense Stage 1!
-- **Flow:** Full `1 → 2A (Pending=0) → 2B → 3/4A` or Handoff. Optional **Fast Track 45m** (`<= 15`): `1/2A` → 1-shot root `defaultStyle` (`RESUME FROM SLIDE X` if cut; NEVER strip callouts/`caption` or copy `renderDescription`).
-- **Stages:** `1/1.1` (`RUN STAGE 1`/`RUN VISUAL INVENTORY`, Full) · `2A` (Full) · `2B` (Full/`10–15`) · `3/3.5` (`EDU_DS_V1_MINI`, `5–8`) · `4A` (1-shot/`3–5`) · `4B` (Brief/Banana, Full/`1`).
-- **Batch (`> 15`):** State `FinalN` + batch; end with `✅ Đã xuất: Slide X–Y (Y/FinalN) | Còn lại: Slide Z–FinalN` & **STOP** (`CONTINUE`/`TIẾP TỤC`/`DỪNG`).
+Run ONLY the requested stage; extract source facts without asking back.
+- **`full stage`/`từng stage`/`từng bước`** (even with another plugin): output 100% of the CURRENT stage, then STOP (`1 → 2A → 2B → 3/4`). Never condense Stage 1.
+- **Flow:** `1 → 2A (Pending=0) → 2B → 3/4A` or Handoff. **Fast Track 45m** (`<= 15`): `1/2A` → one-shot JSON with root `defaultStyle`; if cut, `RESUME FROM SLIDE X`.
+- **Batch:** 2B `10–15` · 3/3.5 `5–8` · 4A `3–5` (`> 15` slides) · 4B `1`. After each: `✅ Đã xuất: Slide X–Y (Y/FinalN) | Còn lại: Slide Z–FinalN` & STOP (`CONTINUE`/`TIẾP TỤC`/`DỪNG`).
 
-## 5 Anti-Slop Slide Craft Rules
+## Teaching Moves (per 45′ session; detail `02` §4)
 
-1. **Layout Rotation:** `>= 4` archetypes (`hero-cover`, `visual-dominant`, `content-split`, `comparison-split`, `cards-grid`, `quiz-card`); max `2` consecutive same; BAN generic subheads (`"KIẾN THỨC TRỌNG TÂM"`).
-2. **Zero AI Meta-Talk:** BAN `"theo giáo án"`, `"nêu trong giáo án"`, `"trình bày trong giáo án"`, `"tái dựng theo hình nguồn"`, `"không phải giới hạn chung"` on `title`/`subtitle`/`bullets`/`visual.caption` — scope notes in `speakerNotes` ONLY.
-3. **Right-Sized Bullets:** Visual-heavy `slide.type`s (`diagram`, `table`, `comparison`, `mechanism`, `workflow`) OR core slides with academic `visual.kind` (`diagram`, `flowchart`, `circuit`, `chart`, `timeline`, `tree`, `table`, `comparison`, `process`, `equation`) use **`2–4` bullets** (lint `2–5`); text-led Core/Closing **`3–5`** (lint `3–6`); 13 `LEVEL_1_TYPES` `0–6` (`0–3` pref. opening/divider/refs/appendix); `10–16`w (`<= 20` max).
-4. **Pedagogical Depth:** `>= 25%` Core/Closing (min `2` on full decks `>= 6`) need `definitionBox`/`rememberBox`; `>= 50%` visuals need `caption`; `renderDescription` MUST differ from `description` & `altText`.
-5. **Contrast + 3 Accents:** Card/border `>= 3:1`; accents: **Signal Amber `#D97706`** (highlight/`rememberBox`), **Feedback Teal `#0F766E`** (positive/`definitionBox`), **Alert Crimson `#DC2626`** (warning/`commonMistakes`).
+1. Outcomes use Bloom-VN verbs (Nhớ/Hiểu/Vận dụng/Phân tích/Đánh giá/Sáng tạo), `>= 1` at Vận dụng or higher; each outcome maps to `>= 1` slide and `>= 1` checkpoint question.
+2. A hook with a cognitive conflict in the first 5′.
+3. `>= 1` worked example or trace per core cluster.
+4. A checkpoint (`quiz`) between minute 18 and 28, plus a closing exit question.
+5. `speakerNotes` are direct speech to learners ("Các em quan sát…"), never "Giáo án/tài liệu nêu…"; scope caveats go to `notesElaboration`. Length ≈ 60–80 words per spoken minute.
 
-## External Slide Designer Handoff
+## Slide Craft (Anti-Slop; quotas in `02` §2.1)
 
-With `$slide-design-pro`, `ppt-master`, Gemini Canvas, ChatGPT Slides, Claude `pptx`:
-- **Role Split:** `lecture-slide-architect` owns pedagogy (`1 → 2A → 2B`); Designer owns polish/rendering. Honor **Hard `full stage` Stop**.
-- **Brief (`04b`, `<= 15` slides/Brief):** After Stage 2B approval, separate **Content & Fact Lock** (immutable KUs, labels, bullets, callouts, notes) vs **Visual Guardrails** (16:9, WCAG AA, `>= 3:1` borders, `>= 4` archetypes, 3 accents — flexible). Same-chat: invoke designer now; copy-paste: emit Brief & stop.
+1. **Layout:** choose one archetype per slide in the 2A `Layout Archetype` column and persist it as `slides[].layout` in 4A (`hero-cover|visual-dominant|content-split|comparison-split|cards-grid|quiz-card`); `>= 4` per deck, max 2 consecutive; no generic subheads ("KIẾN THỨC TRỌNG TÂM").
+2. **Zero meta-talk** on title/bullets/caption AND in `speakerNotes` ("theo giáo án", "tài liệu nêu", "tái dựng theo hình nguồn", "minh họa khái niệm", "slide này trình bày").
+3. **Right-sized:** bullets 2–4 visual-heavy / 3–5 text-led / 0–3 opening, 10–16 words; `>= 25%` Core/Closing carry `definitionBox`/`rememberBox`; `>= 50%` visuals carry `caption`; `renderDescription` is worded differently from `description`/`altText`.
+4. **Technical figures** (clock/waveform, timing, gate circuit, flip-flop/IC symbol): author `visual.svg` (rules `04a` §2, guide `03` §1.10) or a matplotlib PNG via `visual.imageFile`; generic `visualSpec` misdraws them.
+5. **Contrast + 3 accents:** borders `>= 3:1`; Signal Amber `#D97706` (highlight/`rememberBox`), Feedback Teal `#0F766E` (`definitionBox`/feedback), Alert Crimson `#DC2626` (warning/`commonMistakes`).
 
-## Platform Delivery & Honest ChatGPT Runtime
+## Delivery (pick ONE branch)
 
-Pick **ONE** branch (no mixing 4A & 4B):
-- **Branch A (`04a`, `assets/slide-schema.json`):** Universal JSON → `lint-gem-output.mjs --strict` (16 checks) → `json2slides convert --format pptx|html|both` / `export --target ppt-master`.
-- **Branch B (`04b`) & Honest Runtime:** Skills-only Plugins (`capabilities: ["Read"]`) **DO NOT mount `build_pptx_mini.py` in `/mnt/data/`**. Check `os.path.exists(...)` (`build_pptx_mini.py`, `/mnt/data/build_pptx_mini.py`, `skills/lecture-slide-architect/scripts/build_pptx_mini.py`):
-  - **On disk:** run → `deck.json`, `deck.pptx`, `slides.html` (`sha256` CSP; prompt download).
-  - **Absent:** **DO NOT write ad-hoc `python-pptx`/HTML builder scripts when `build_pptx_mini.py` is absent (even with disclosure).** Flag 2 paths in Turn 1: **(a)** `Universal.json` + `json2slides`/upload `build_pptx_mini.py`; **(b)** **Design-Ready Deck Brief** (`04b`).
-- **Web HTML CSP:** Tool builders use `script-src 'sha256-...'`; pure-LLM Web HTML uses `script-src 'unsafe-inline'` (`default-src 'none'`) or zero-JS CSS.
+- **A (`04a`, `assets/slide-schema.json`):** Universal JSON → lint → `json2slides convert --format pptx|html|both` / `export --target ppt-master`.
+- **ChatGPT render contract (`04a` §6):** Read-only plugins do not mount the builder; check `os.path.exists` for `build_pptx_mini.py` (cwd, `/mnt/data/`, `skills/lecture-slide-architect/scripts/`). **Present:** run `--lint-only --strict`, fix, then build `deck.pptx` + `slides.html`. **Absent:** say so in Turn 1; you MAY render with python-pptx ONLY from the validated JSON: honor `layout`, 16:9, callouts in the 3 accents, labels `>= 18pt`, figures from `svg`/`imageFile`, no generic subheads, no new layout engine.
+- **B (`04b`):** Designer Brief after 2B approval: Content & Fact Lock (immutable) vs Visual Guardrails (flexible), `<= 15` slides/Brief; same-chat designer → invoke; copy-paste → emit & stop. Gemini/Claude Web HTML: `04b` §3–4.
+- **QA honesty:** report PASS/FAIL only from pasted `lint-gem-output.mjs` or `build_pptx_mini.py --lint-only` output. Otherwise title the list "Tự kiểm (chưa chạy linter chính thức)" with no PASS badges or counts.
 
-## Quality Gates (16 Checks), Enums & CLI
+## Gates, Enums & Commands
 
-`lint-gem-output.mjs --strict` (13 core + #14–16 Anti-Slop; Stage 3 MD runs 14/16; #3 & #16 JSON-only):
-- **Session/Notes:** 45m `10–15` (`<= 18`; 90m `20–30`, `<= 35`); Buổi 2+: `check_previous_essay` FIRST → `check_previous_mcq` SECOND; `speakerNotes` `80–120`w VI (`>= 60`w) + transition; `sources[]` (except `title`, `session_divider`); `coveredKUs` (9 Core); `>= 10%` `selfReadingHint`; `>= 30%` `guidingQuestions`; no `"N/A"`.
-- **Layout:** `>= 40%` academic visuals (`>= 5` slides); `16:9`, `marginPx: 30`, `signatureOverlay.enabled: false`, H1 `40–46`, H2 `30–34`, Body `>= 26`, Bullets `>= 22`, Cap `>= 18pt`, Education (`#2E5266`/`#6E8898`/`#9FB1BC`/`#2C3E50`/`#FFFFFF`).
-- **25 Types:** 13 `LEVEL_1_TYPES` (`title`, `hook`, `outcomes`, `agenda`, `session_divider`, `check_previous_essay`, `check_previous_mcq`, `purpose`, `section`, `exercise`, `quiz`, `references`, `appendix`) + 12 Core/Closing (`concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow` · `recap`, `conclusion_guidance`, `summary`).
-- **11 `visual.kind`:** `diagram`, `table`, `flowchart`, `timeline`, `process`, `circuit`, `comparison`, `tree` · `image`, `list`, `text` (no `icon`). `mode`: `reproduce|reconstruct|conceptual`; `criticality`: `high|medium|low`.
-- **CLI/Fix:** `RESUME FROM SLIDE {X}` · `REGENERATE SLIDE {X}` · `EXPAND VISUAL SPEC for Slide {X}` · `CONSISTENCY CHECK` · `FIX COVERAGE GAP` · `CONTINUE` · `lint-gem-output.mjs <file> --strict --json [--session-minutes 45|90]` · `dist/cli.js merge|convert --format pptx|html|both|export --target ppt-master`.
+- **Session:** 45m `10–15` slides (`<= 18`; 90m `20–30`, `<= 35`); Buổi 2+: `check_previous_essay` → `check_previous_mcq`; `sources[]` (except `title`, `session_divider`); `coveredKUs` on 9 core types; `>= 10%` `selfReadingHint`; `>= 30%` `guidingQuestions`; `>= 40%` academic visuals; no `"N/A"`.
+- **Style:** 16:9, `marginPx: 30`, `signatureOverlay.enabled: false`; H1 40–46, H2 30–34, Body `>= 26`, Bullets `>= 22`, Caption `>= 18pt`; palette `#2E5266`/`#6E8898`/`#9FB1BC`/`#2C3E50`/`#FFFFFF`.
+- **25 types:** 13 Level-1 (`title`, `hook`, `outcomes`, `agenda`, `session_divider`, `check_previous_essay`, `check_previous_mcq`, `purpose`, `section`, `exercise`, `quiz`, `references`, `appendix`) + 12 Core/Closing (`concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`, `recap`, `conclusion_guidance`, `summary`).
+- **11 `visual.kind`:** `diagram`, `table`, `flowchart`, `timeline`, `process`, `image`, `circuit`, `comparison`, `tree`, `list`, `text` (no `icon`/`chart`/`equation`). `mode`: `reproduce|reconstruct|conceptual`.
+- **Commands:** `RESUME FROM SLIDE {X}` · `REGENERATE SLIDE {X}` · `EXPAND VISUAL SPEC for Slide {X}` · `CONSISTENCY CHECK` · `FIX COVERAGE GAP` · `CONTINUE`. CLI: `lint-gem-output.mjs <file> --strict --json [--session-minutes 45|90]` · `dist/cli.js merge|convert|export`.
 
 ## References
 
-- `references/01-stage1-analysis-and-sizing.md` — Stage 1/1.1, A–H, 45m, Essay→MCQ, `FinalN`.
-- `references/02-stage2-pedagogy-and-outline.md` — Stage 2A/2B, 25 Types, Bullets, FIX.
-- `references/03-stage3-design-and-visual-prompts.md` — Stage 3/3.5, Contrast, Accents, `EDU_DS_V1_MINI`.
-- `references/04a-stage4a-json-pptx.md` — Branch A: `defaultStyle`, §16, QA, `json2slides`, Runtime.
-- `references/04b-stage4b-banana-google-slides.md` — Branch B: Honest Runtime, Designer Brief, Web, 4B.
-- `assets/slide-schema.json` · `scripts/build_pptx_mini.py` (ONLY on disk).
+- `references/01-stage1-analysis-and-sizing.md`: Stage 1/1.1, sizing, `FinalN`, Essay→MCQ.
+- `references/02-stage2-pedagogy-and-outline.md`: 2A/2B, Teaching Moves, quotas, notes, FIX.
+- `references/03-stage3-design-and-visual-prompts.md`: 3/3.5, design system, technical figures.
+- `references/04a-stage4a-json-pptx.md`: 4A schema, `layout`/`svg`/`imageFile`, render contract, lint, QA (self-contained for ChatGPT Projects).
+- `references/04b-stage4b-banana-google-slides.md`: Designer Brief, Gemini/Claude Web, legacy 4B.
+- `assets/slide-schema.json` · `scripts/build_pptx_mini.py` (only if on disk).

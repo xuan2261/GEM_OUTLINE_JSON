@@ -208,4 +208,77 @@ describe('schema-validator', () => {
       true
     );
   });
+
+  it('rejects JSON payloads exceeding MAX_JSON_DEPTH (64) without stack overflow and validates v6.2.0 layout/media fields', async () => {
+    const { MAX_JSON_DEPTH, measureJsonDepth, validateJsonDepth } = await import(
+      '../../src/schema-validator.js'
+    );
+    expect(MAX_JSON_DEPTH).toBe(64);
+
+    // Build depth 65 nested object safely iteratively
+    let deepNode: Record<string, unknown> = { leaf: 'x' };
+    for (let i = 0; i < 64; i++) {
+      deepNode = { child: deepNode };
+    }
+    expect(measureJsonDepth(deepNode, MAX_JSON_DEPTH + 5)).toBeGreaterThan(MAX_JSON_DEPTH);
+
+    const deepPayload = {
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'Too Deep',
+          type: 'concept',
+          visual: { kind: 'diagram', description: 'Nested', visualSpec: deepNode },
+        },
+      ],
+    };
+    const depthErrors = validateJsonDepth(deepPayload);
+    expect(depthErrors.length).toBeGreaterThan(0);
+    const fullCheck = validateAll(deepPayload);
+    expect(fullCheck.valid).toBe(false);
+    expect(fullCheck.errors.some((e) => e.toLowerCase().includes('depth'))).toBe(true);
+
+    // Build exact depth 64 structure -> should pass validateJsonDepth
+    let okNode: Record<string, unknown> = { leaf: 'ok' };
+    for (let i = 0; i < 58; i++) {
+      okNode = { child: okNode };
+    }
+    const okDepthPayload = {
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'Depth OK',
+          type: 'concept',
+          layout: 'visual-dominant',
+          visual: {
+            kind: 'diagram',
+            description: 'Waveform figure',
+            altText: 'Clock waveform',
+            svg: '<svg viewBox="0 0 600 200"><path d="M10 100 L100 100"/></svg>',
+            visualSpec: okNode,
+          },
+        },
+        {
+          slideNumber: 2,
+          title: 'Image File Layout',
+          type: 'concept',
+          layout: 'content-split',
+          visual: {
+            kind: 'image',
+            description: 'Measured plot',
+            altText: 'Plot',
+            imageFile: 'assets/waveform.png',
+          },
+        },
+      ],
+    };
+    expect(validateJsonDepth(okDepthPayload)).toEqual([]);
+    expect(validateAll(okDepthPayload).valid).toBe(true);
+
+    // Invalid layout enum rejected cleanly
+    const badLayout = validateAll({
+      slides: [{ slideNumber: 1, title: 'Bad Layout', type: 'concept', layout: 'diagonal-chaos' }],
+    });
+    expect(badLayout.valid).toBe(false);
+  });
 });

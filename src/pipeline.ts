@@ -3,7 +3,7 @@
  */
 
 import { readFile, mkdir } from 'fs/promises';
-import { join, dirname, basename } from 'path';
+import { join, dirname, basename, resolve } from 'path';
 import { cleanAndParse } from './json-cleaner.js';
 import { validateAll, type SlideData, type NormalizedSlideData } from './schema-validator.js';
 import { normalizeDeck } from './normalizer.js';
@@ -143,6 +143,7 @@ export class Pipeline {
       const { data, warnings } = await this.loadAndValidate(inputPath);
 
       // Compute final output path(s) early so visuals/ lives beside output, never mutating input dir
+      const inputBaseDir = dirname(resolve(inputPath));
       const { pptxOutputPath, htmlOutputPath, baseDir } = resolveOutputPaths(
         inputPath,
         outputPath,
@@ -155,7 +156,7 @@ export class Pipeline {
       if (!this.config.skipVisuals) {
         this.logger('Phase 2: Visual Generation');
         const visualDir = runOptions?.visualDir || join(baseDir, 'visuals');
-        visualMap = await this.generateVisuals(data, visualDir, format);
+        visualMap = await this.generateVisuals(data, visualDir, format, inputBaseDir);
         this.logger(`Generated ${visualMap.size} visuals`);
       } else {
         this.logger('Phase 2: Skipped (--skip-visuals)');
@@ -167,12 +168,12 @@ export class Pipeline {
       let htmlResult: HtmlBuildResult | undefined;
 
       if ((format === 'pptx' || format === 'both') && pptxOutputPath) {
-        pptxResult = await this.renderSlides(data, visualMap, pptxOutputPath);
+        pptxResult = await this.renderSlides(data, visualMap, pptxOutputPath, inputBaseDir);
         this.logger(`Output PPTX: ${pptxResult.path}`);
       }
 
       if ((format === 'html' || format === 'both') && htmlOutputPath) {
-        htmlResult = await this.renderHtmlSlides(data, visualMap, htmlOutputPath);
+        htmlResult = await this.renderHtmlSlides(data, visualMap, htmlOutputPath, inputBaseDir);
         this.logger(`Output HTML: ${htmlResult.path}`);
       }
 
@@ -297,7 +298,8 @@ export class Pipeline {
   private async generateVisuals(
     data: SlideData,
     outputDir: string,
-    format: OutputFormat = 'pptx'
+    format: OutputFormat = 'pptx',
+    baseDir?: string
   ): Promise<Map<number, GeneratorResult>> {
     const targetData: SlideData = {
       ...data,
@@ -325,6 +327,7 @@ export class Pipeline {
 
     const visualMap = await batchRouteVisuals(targetData, outputDir, {
       cache: this.cache,
+      baseDir,
       onProgress: (current, total, msg) => {
         if (current % 5 === 0 || current === total) {
           this.logger(`  Visual ${current}/${total}: ${msg}`);
@@ -348,16 +351,18 @@ export class Pipeline {
   private async renderSlides(
     data: SlideData,
     visualMap: Map<number, GeneratorResult>,
-    outputPath: string
+    outputPath: string,
+    baseDir?: string
   ): Promise<BuildResult> {
     const builderConfig: BuilderConfig = {
       theme: this.config.theme || 'education',
       themeExplicit: this.resolveThemeExplicit(),
       palette: this.config.palette,
+      baseDir,
     };
 
     const builder = new SlideBuilder(builderConfig);
-    await builder.build(data, visualMap);
+    await builder.build(data, visualMap, baseDir);
 
     return builder.save(outputPath);
   }
@@ -368,16 +373,18 @@ export class Pipeline {
   private async renderHtmlSlides(
     data: SlideData,
     visualMap: Map<number, GeneratorResult>,
-    outputPath: string
+    outputPath: string,
+    baseDir?: string
   ): Promise<HtmlBuildResult> {
     const htmlConfig: HtmlBuilderConfig & { themeExplicit?: boolean } = {
       theme: this.config.theme,
       themeExplicit: this.resolveThemeExplicit(),
       palette: this.config.palette,
+      baseDir,
     };
 
     const builder = new HtmlBuilder(htmlConfig);
-    await builder.build(data, visualMap);
+    await builder.build(data, visualMap, baseDir);
 
     return builder.save(outputPath);
   }

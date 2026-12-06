@@ -93,6 +93,18 @@
             "conclusion"
           ]
         },
+        "layout": {
+          "type": "string",
+          "enum": [
+            "hero-cover",
+            "visual-dominant",
+            "content-split",
+            "comparison-split",
+            "cards-grid",
+            "quiz-card"
+          ],
+          "description": "Optional explicit layout archetype (Stage 2A 'Layout Archetype' column). Builders honor it before type/kind heuristics and fall back gracefully when the slide lacks the required content."
+        },
         "session": {
           "type": "string"
         },
@@ -298,6 +310,20 @@
         },
         "visualSpec": {
           "type": "object"
+        },
+        "svg": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 16384,
+          "pattern": "^\\s*<svg[\\s>]",
+          "description": "Author-drawn inline SVG for technical figures (waveforms, gate circuits, IC symbols). Must start with <svg, declare viewBox, be <= 16384 UTF-8 bytes, and contain no script/foreignObject/image/external href/on* handlers/DOCTYPE/ENTITY/external CSS url()/@import/image-set(). Rendered before imageFile and visualSpec; builders sanitize it."
+        },
+        "imageFile": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 512,
+          "pattern": "^(?![A-Za-z][A-Za-z0-9+.-]*:)(?![/\\\\])(?!.*(?:^|[/\\\\])\\.\\.(?:[/\\\\]|$))[^\\u0000]+\\.(?:[Pp][Nn][Gg]|[Jj][Pp][Ee]?[Gg])$",
+          "description": "Relative path (to the JSON file's directory) of a PNG/JPEG the author rendered (e.g. matplotlib waveform). No absolute paths, URLs, schemes or '..'; <= 5 MiB; magic bytes are checked. Rendered after svg and before visualSpec; a missing file falls back with a warning."
         },
         "mermaidExport": {
           "type": ["object", "null"],

@@ -3,6 +3,7 @@
  */
 
 import type { SlideData, NormalizedSlideData, SlideItem, SlideVisual } from './schema-validator.js';
+import { validateJsonDepth } from './schema-validator.js';
 import { sanitizeKind } from './visual/base-generator.js';
 
 // Default visualSpec structures per kind
@@ -171,6 +172,11 @@ export function normalizeSlide(slide: SlideItem): SlideItem {
  * Normalize entire slide deck (handles both full deck and Stage 4A batch wrapper).
  */
 export function normalizeDeck(data: SlideData): NormalizedSlideData {
+  // Reject pathologically deep input before recursive JSON.stringify/deepClone (RangeError otherwise)
+  const depthErrors = validateJsonDepth(data);
+  if (depthErrors.length > 0) {
+    throw new Error(depthErrors[0]);
+  }
   const result = deepClone(data);
   const isBatchWrapper = result.deckName === undefined && result.totalSlides === undefined;
 

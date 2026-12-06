@@ -5,13 +5,23 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 // @ts-expect-error ESM script module without companion .d.ts
 import {
+  checkVisualImageFile,
+  checkVisualSvg,
   countWords,
+  findNotesMetaTalk,
   findSlideMetaTalk,
   hasNonEmptyCalloutBox,
   hasPopulatedVisualSpec,
+  isCheckpointSlide,
+  isTechnicalFigureCandidate,
+  isUndrawnTechnicalFigure,
+  isWorkedExampleSlide,
   lintDeck,
   parseJsonDeck,
   parseMarkdownPrompts,
+  slideMinutes,
+  tokenJaccard,
+  tokenSet,
   LEVEL1_SLIDE_TYPES,
   LEVEL_1_TYPES,
   VISUAL_HEAVY_SLIDE_TYPES,
@@ -64,7 +74,7 @@ function makeValidSlide(slideNumber: number, session: string) {
     bulletsOnSlide: [
       'Định nghĩa chuẩn hóa các thành phần cơ bản trong hệ thống bài giảng học thuật.',
       'Phân tích mối liên hệ trực tiếp giữa tín hiệu đầu vào và đáp ứng đầu ra.',
-      'So sánh ưu nhược điểm của từng cấu trúc mạch trong điều kiện hoạt động chuẩn.',
+      'So sánh ưu nhược điểm của từng cấu trúc phần cứng trong điều kiện hoạt động chuẩn.',
       'Tổng hợp các bước kiểm chứng thông số kỹ thuật trước khi triển khai thực tế.',
     ],
     ...calloutField,
@@ -105,9 +115,23 @@ function makeValidSlide(slideNumber: number, session: string) {
 }
 
 function buildParsedDeck(slideCount: number, session = 'Buổi 1') {
-  const slides = Array.from({ length: slideCount }, (_, idx) =>
-    makeValidSlide(idx + 1, session)
-  );
+  const midIdx = Math.floor(slideCount / 2);
+  const slides = Array.from({ length: slideCount }, (_, idx) => {
+    const s = makeValidSlide(idx + 1, session) as Record<string, unknown>;
+    if (slideCount >= 3 && idx === 1) {
+      s.type = 'example';
+      s.title = 'Ví dụ minh họa tính toán số 2';
+    }
+    if (slideCount >= 3 && idx === midIdx) {
+      s.type = 'quiz';
+      s.title = `Kiểm tra nhanh số ${idx + 1}`;
+      s.miniCheck = {
+        question: 'Kiểm chứng trạng thái đầu ra ở giữa buổi học?',
+        answer: 'Đầu ra thay đổi đúng theo bảng chân lý.',
+      };
+    }
+    return s;
+  });
   return {
     formatLabel: 'JSON (Full deck)',
     isFullDeck: true,
@@ -135,7 +159,7 @@ afterEach(async () => {
 describe('lint-gem-output Metric #13 (session-slide-cap)', () => {
   it('passes a 45-min session with 12 slides (Buổi 1)', () => {
     const report = lintDeck(buildParsedDeck(12, 'Buổi 1'));
-    expect(report.version).toBe('v6.1.1 (45-min default)');
+    expect(report.version).toBe('v6.2.0 (45-min default)');
     expect(report.sessionMinutes).toBe(45);
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
@@ -449,7 +473,10 @@ describe('lint-gem-output v5.1.1 security & parity regressions', () => {
 
 describe('lint-gem-output v6.0.0 defaultStyle & visualSpec hardening', () => {
   it('preserves root defaultStyle and theme in parseJsonDeck and validates defaultStyle.layout.marginPx = 30 (PASS)', async () => {
-    const slideNoStyle = { ...makeValidSlide(1, 'Buổi 1') } as Record<string, unknown>;
+    const slideNoStyle = {
+      ...makeValidSlide(1, 'Buổi 1'),
+      pacing: { suggestedMinutes: 2 },
+    } as Record<string, unknown>;
     delete slideNoStyle.style;
 
     const raw = JSON.stringify({
@@ -468,7 +495,7 @@ describe('lint-gem-output v6.0.0 defaultStyle & visualSpec hardening', () => {
     expect(parsed.defaultStyle?.layout?.marginPx).toBe(30);
 
     const report = lintDeck(parsed);
-    expect(report.version).toBe('v6.1.1 (45-min default)');
+    expect(report.version).toBe('v6.2.0 (45-min default)');
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
     expect(report.metrics.safeMargin).toEqual({
@@ -553,21 +580,38 @@ describe('lint-gem-output v6.0.0 defaultStyle & visualSpec hardening', () => {
 });
 
 describe('lint-gem-output v6.1.0 golden fixtures & hardening', () => {
-  it('passes evals/golden/he_thong_so_dem_45m_v6.stage4a.json with ALL 16 metrics PASS under --strict', () => {
+  it('passes evals/golden/he_thong_so_dem_45m_v6.stage4a.json across all 22 gates under --strict', () => {
     const goldenV6Path = join(REPO_ROOT, 'evals', 'golden', 'he_thong_so_dem_45m_v6.stage4a.json');
     const report = runLinterCliJson([goldenV6Path, '--strict']);
 
-    expect(report.version).toBe('v6.1.1 (45-min default)');
+    expect(report.version).toBe('v6.2.0 (45-min default)');
     expect(report.passed).toBe(true);
     expect(report.slideCount).toBe(10);
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
 
     const metricEntries = Object.entries(report.metrics) as Array<[string, { status: string }]>;
-    expect(metricEntries).toHaveLength(16);
+    expect(metricEntries).toHaveLength(22);
+    const expectedNaKeys = new Set(['svgSafety', 'imageFile', 'technicalFigure']);
     for (const [key, m] of metricEntries) {
-      expect(m.status, `Expected metric "${key}" to be PASS`).toBe('PASS');
+      if (expectedNaKeys.has(key)) {
+        expect(m.status, `Expected metric "${key}" to be N/A`).toBe('N/A');
+      } else {
+        expect(m.status, `Expected metric "${key}" to be PASS`).toBe('PASS');
+      }
     }
+    expect(report.metrics.layoutArchetype.passed).toBe(10);
+    expect(report.metrics.notesPace.passed).toBe(10);
+    expect(report.metrics.teachingMoves.passed).toBe(2);
+
+    const miniPath = join(REPO_ROOT, 'evals', 'golden', 'ky_thuat_xung_mini.stage4a.json');
+    const miniReport = runLinterCliJson([miniPath, '--strict', '--session-minutes', '45']);
+    expect(miniReport.passed).toBe(true);
+    expect(Object.keys(miniReport.metrics)).toHaveLength(22);
+    expect(miniReport.metrics.layoutArchetype).toMatchObject({ passed: 6, total: 6, status: 'PASS' });
+    expect(miniReport.metrics.svgSafety).toMatchObject({ passed: 3, total: 3, status: 'PASS' });
+    expect(miniReport.metrics.technicalFigure).toMatchObject({ passed: 3, total: 3, status: 'PASS' });
+    expect(miniReport.metrics.notesPace).toMatchObject({ passed: 6, total: 6, status: 'PASS' });
   });
 
   it('fails evals/golden/invalid_sample.stage4a.json with non-zero exit code and canonical §9 legacy warning', () => {
@@ -850,8 +894,8 @@ describe('lint-gem-output v6.1.0 16-gate semantic quality & visual-heavy bullets
 
   it('Gate 14 (distinctRenderDescription): warns on isolated 1-slide copy-paste in default mode, errors in --strict and on >=2 copy-pasted slides', () => {
     const copiedSlide = makeValidSlide(1, 'Buổi 1');
-    copiedSlide.visual.description = 'Sơ đồ khối luồng tín hiệu vào ra của mạch logic.';
-    copiedSlide.visual.renderDescription = '  SƠ ĐỒ KHỐI   luồng tín hiệu vào ra của mạch logic. ';
+    copiedSlide.visual.description = 'Sơ đồ khối luồng tín hiệu vào ra của hệ thống logic.';
+    copiedSlide.visual.renderDescription = '  SƠ ĐỒ KHỐI   luồng tín hiệu vào ra của hệ thống logic. ';
 
     const singleBatch = {
       formatLabel: 'JSON (Stage 4A batch)',
@@ -893,7 +937,7 @@ describe('lint-gem-output v6.1.0 16-gate semantic quality & visual-heavy bullets
     expect(multiReport.metrics.distinctRenderDescription.total).toBe(2);
   });
 
-  it('Gate 15 (noSlideMetaTalk): rejects AI/pipeline meta-talk on student-facing fields (including Vietnamese diacritics) while allowing disclaimers in speakerNotes', () => {
+  it('Gate 15 (noSlideMetaTalk): rejects AI/pipeline meta-talk on student-facing fields and in speakerNotes (notes-meta-talk), while passing caveats in notesElaboration', () => {
     const metaSlides = [
       {
         ...makeValidSlide(1, 'Buổi 1'),
@@ -946,12 +990,37 @@ describe('lint-gem-output v6.1.0 16-gate semantic quality & visual-heavy bullets
     expect(findSlideMetaTalk(metaSlides[1]).map((h: { field: string }) => h.field)).toContain('subtitle');
     expect(findSlideMetaTalk(metaSlides[1]).map((h: { field: string }) => h.field)).toContain('visual.caption');
 
-    // Disclaimers inside speakerNotes MUST NOT trigger Gate 15
-    const speakerOnlySlide = makeValidSlide(1, 'Buổi 1');
-    speakerOnlySlide.speakerNotes =
+    // v6.2.0: Meta-talk inside speakerNotes MUST FAIL with notes-meta-talk (must speak directly to learners)
+    const speakerMetaSlide = makeValidSlide(1, 'Buổi 1');
+    speakerMetaSlide.speakerNotes =
       'Giáo án nêu khoảng tần số 1–25 MHz cho thiết bị CMOS và TTL; khoảng tần số trên được dẫn theo giáo án, không phải giới hạn chung. ' +
-      'Hình vẽ được tái dựng theo hình nguồn (as stated in the lesson plan, reconstructed from source figure). ' +
       VALID_SPEAKER_NOTES;
+
+    const notesFailReport = lintDeck(
+      {
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: [speakerMetaSlide],
+      },
+      { strict: true }
+    );
+    expect(notesFailReport.errorCount).toBe(1);
+    expect(notesFailReport.errors[0].rule).toBe('notes-meta-talk');
+    expect(notesFailReport.metrics.noSlideMetaTalk.status).toBe('FAIL');
+
+    // Moving source caveats to notesElaboration while keeping speakerNotes direct speech PASSES
+    const elaborationSlide = {
+      ...makeValidSlide(1, 'Buổi 1'),
+      notesElaboration: [
+        'Giáo án nêu khoảng tần số 1–25 MHz cho thiết bị CMOS và TTL; khoảng tần số trên được dẫn theo giáo án, không phải giới hạn chung.',
+        'Hình vẽ được tái dựng theo hình nguồn (reconstructed from source figure).',
+      ],
+      speakerNotes: VALID_SPEAKER_NOTES,
+    };
 
     const okReport = lintDeck(
       {
@@ -961,7 +1030,7 @@ describe('lint-gem-output v6.1.0 16-gate semantic quality & visual-heavy bullets
         deckName: null,
         defaultStyle: null,
         theme: null,
-        slides: [speakerOnlySlide],
+        slides: [elaborationSlide],
       },
       { strict: true }
     );
@@ -985,6 +1054,8 @@ describe('lint-gem-output v6.1.0 16-gate semantic quality & visual-heavy bullets
       delete v.caption;
       v.layoutIntent = { twoColumn: true, visualPercent: 50, captionPosition: 'below_visual' };
       s.visual = v;
+      if (idx === 1) s.title = 'Ví dụ minh họa số 2';
+      if (idx === 4) s.miniCheck = { question: 'Câu kiểm tra nhanh?', answer: 'Đáp án mẫu.' };
       return s;
     });
 
@@ -1277,6 +1348,8 @@ describe('lint-gem-output v6.1.1 gate accuracy & recursion hardening', () => {
     // Deck of 6 slides: 3 academic diagram slides with captions + 3 non-visual "text" slides with identical prose and no captions
     const mixedSlides = Array.from({ length: 6 }, (_, idx) => {
       const s = makeValidSlide(idx + 1, 'Buổi 1') as Record<string, unknown>;
+      if (idx === 1) s.title = 'Ví dụ minh họa số 2';
+      if (idx === 2) s.miniCheck = { question: 'Kiểm tra nhanh nội dung mục 1?', answer: 'Đáp án mẫu.' };
       if (idx >= 3) {
         s.bulletsOnSlide = [
           'Khái niệm cơ bản về hệ thống số và phép biểu diễn nhị phân.',
@@ -1389,9 +1462,9 @@ describe('lint-gem-output v6.1.1 gate accuracy & recursion hardening', () => {
         visual: {
           kind: 'image',
           mode: 'conceptual',
-          altText: 'Ảnh minh họa cơ chế hoạt động mạch số.',
+          altText: 'Ảnh minh họa cơ chế chuyển trạng thái đồng bộ.',
           description: 'Ảnh cơ chế hoạt động.',
-          renderDescription: 'IMAGE: photograph of logic gate timing bench with callouts.',
+          renderDescription: 'IMAGE: photograph of digital test bench hardware setup with callouts.',
           caption: 'Hình 1: Cơ chế chuyển trạng thái.',
         },
       },
@@ -1568,6 +1641,8 @@ describe('lint-gem-output v6.1.1 gate accuracy & recursion hardening', () => {
       if (idx === 0) s.type = 'title';
       else if (idx === 1) s.type = 'agenda';
       else if (idx === 2) s.type = 'purpose';
+      else if (idx === 4) s.title = 'Ví dụ minh họa số 5';
+      else if (idx === 6) s.miniCheck = { question: 'Câu kiểm tra nhanh giữa buổi?', answer: 'Đáp án mẫu.' };
       else if (idx === 12) s.type = 'quiz';
       else if (idx === 13) s.type = 'conclusion_guidance';
       // Only 2 callouts (slides 4 and 5) -> 2 < 3 MUST FAIL
@@ -1622,6 +1697,8 @@ describe('lint-gem-output v6.1.1 gate accuracy & recursion hardening', () => {
       const v = { ...(s.visual as Record<string, unknown>) };
       delete v.layoutIntent;
       s.visual = v;
+      if (idx === 1) s.title = 'Ví dụ minh họa số 2';
+      if (idx === 3) s.miniCheck = { question: 'Câu kiểm tra nhanh giữa buổi?', answer: 'Đáp án mẫu.' };
       return s;
     });
 
@@ -1799,6 +1876,419 @@ describe('lint-gem-output v6.1.1 gate accuracy & recursion hardening', () => {
     expect(report.warnings.some((w: { rule: string }) => w.rule === 'visual-spec')).toBe(true);
   });
 });
+
+describe('lint-gem-output v6.2.0 22-gate suite', () => {
+  const SAFE_SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">' +
+    '<defs><linearGradient id="g"><stop offset="0" stop-color="#2E5266"/></linearGradient><rect id="box" width="40" height="40"/></defs>' +
+    '<rect width="960" height="540" fill="url(#g)"/>' +
+    '<use href="#box" x="10" y="10"/>' +
+    '<text x="100" y="100" font-size="18">Clock</text>' +
+    '</svg>';
+
+  it('G_layout: validates layout-invalid, layout-variety (>=4 distinct when >=50% content declare), and layout-consecutive (<=2 in a row)', () => {
+    // 1. Invalid layout archetype -> error
+    const invalidSlide = { ...makeValidSlide(1, 'Buổi 1'), layout: 'split-3col' };
+    const invalidRes = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      defaultStyle: null,
+      theme: null,
+      slides: [invalidSlide],
+    });
+    expect(invalidRes.errorCount).toBe(1);
+    expect(invalidRes.errors[0].rule).toBe('layout-invalid');
+    expect(invalidRes.metrics.layoutArchetype.status).toBe('FAIL');
+
+    // 2. <4 distinct archetypes AND >2 consecutive -> warn default, error --strict (1 finding per run)
+    const monoLayoutSlides = [
+      { ...makeValidSlide(1, 'Buổi 1'), layout: 'content-split' },
+      { ...makeValidSlide(2, 'Buổi 1'), layout: 'content-split' },
+      { ...makeValidSlide(3, 'Buổi 1'), layout: 'content-split' },
+      { ...makeValidSlide(4, 'Buổi 1'), layout: 'visual-dominant' },
+      { ...makeValidSlide(5, 'Buổi 1'), layout: 'visual-dominant' },
+      { ...makeValidSlide(6, 'Buổi 1'), layout: 'cards-grid' },
+    ];
+    monoLayoutSlides[1].title = 'Ví dụ minh họa số 2';
+    (monoLayoutSlides[3] as Record<string, unknown>).miniCheck = { question: 'Q?', answer: 'A' };
+
+    const layoutWarn = lintDeck(
+      {
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: monoLayoutSlides,
+      },
+      { strict: false }
+    );
+    expect(layoutWarn.errorCount).toBe(0);
+    expect(new Set(layoutWarn.warnings.map((w: { rule: string }) => w.rule))).toEqual(
+      new Set(['layout-variety', 'layout-consecutive'])
+    );
+    const runWarn = layoutWarn.warnings.find((w: { rule: string }) => w.rule === 'layout-consecutive');
+    expect(runWarn.slideNumber).toBe(1);
+    expect(runWarn.message).toContain('01–03');
+    expect(layoutWarn.metrics.layoutArchetype.status).toBe('WARN');
+
+    const layoutStrict = lintDeck(
+      {
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: monoLayoutSlides,
+      },
+      { strict: true }
+    );
+    expect(layoutStrict.errorCount).toBe(2);
+    expect(layoutStrict.metrics.layoutArchetype.status).toBe('FAIL');
+
+    // 3. <50% content slides declaring layout exempts deck-level variety & consecutive checks
+    const partialSlides = Array.from({ length: 6 }, (_, i) => {
+      const s = makeValidSlide(i + 1, 'Buổi 1') as Record<string, unknown>;
+      if (i < 2) s.layout = 'content-split';
+      return s;
+    });
+    const partialRes = lintDeck(
+      {
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: partialSlides,
+      },
+      { strict: true }
+    );
+    expect(partialRes.errorCount).toBe(0);
+    expect(partialRes.warningCount).toBe(0);
+    expect(partialRes.metrics.layoutArchetype).toMatchObject({ passed: 2, total: 2, status: 'PASS' });
+  });
+
+  it('G_svg: enforces svg-unsafe sanitizer rules and svg-text-size (<14) warning', () => {
+    expect(checkVisualSvg(SAFE_SVG)).toEqual({ errors: [], warnings: [] });
+    expect(checkVisualSvg(123 as unknown as string).errors[0]).toContain('must be a string');
+    expect(checkVisualSvg('<div>nope</div>').errors).toContain('must start with "<svg"');
+    expect(checkVisualSvg('<svg><rect width="10" height="10"/></svg>').errors).toContain(
+      'is missing a viewBox attribute'
+    );
+
+    const oversized = `<svg viewBox="0 0 960 540">${'x'.repeat(16500)}</svg>`;
+    expect(checkVisualSvg(oversized).errors.some((e: string) => e.includes('16384'))).toBe(true);
+
+    const badPayloads = [
+      '<svg viewBox="0 0 100 100"><script>alert(1)</script></svg>',
+      '<svg viewBox="0 0 100 100"><foreignObject><div>x</div></foreignObject></svg>',
+      '<svg viewBox="0 0 100 100"><image href="x.png"/></svg>',
+      '<!DOCTYPE svg><svg viewBox="0 0 100 100"></svg>',
+      '<svg viewBox="0 0 100 100"><!ENTITY x "y"></svg>',
+      '<svg viewBox="0 0 100 100" onload="alert(1)"></svg>',
+      '<svg viewBox="0 0 100 100"><use href="https://evil.test/s.svg#a"/></svg>',
+      '<svg viewBox="0 0 100 100"><use xlink:href="https://evil.test/s.svg#a"/></svg>',
+      '<svg viewBox="0 0 100 100"><rect fill="url(https://evil.test/a.png)"/></svg>',
+      '<svg viewBox="0 0 100 100"><style>@import "x.css";</style></svg>',
+      '<svg viewBox="0 0 100 100"><rect style="background:image-set(url(#a) 1x)"/></svg>',
+      '<svg viewBox="0 0 100 100"><a href="#ok" xlink:href="javascript:alert(1)"></a></svg>',
+    ];
+    for (const payload of badPayloads) {
+      const slide = makeValidSlide(1, 'Buổi 1');
+      (slide.visual as Record<string, unknown>).svg = payload;
+      const r = lintDeck({
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: [slide],
+      });
+      expect(r.errors.some((e: { rule: string }) => e.rule === 'svg-unsafe'), `Expected svg-unsafe for: ${payload}`).toBe(true);
+      expect(r.metrics.svgSafety.status).toBe('FAIL');
+    }
+
+    // Small font-size warning (< 14)
+    const smallTextSlide = makeValidSlide(1, 'Buổi 1');
+    (smallTextSlide.visual as Record<string, unknown>).svg =
+      '<svg viewBox="0 0 960 540"><text x="10" y="30" style="font-size: 11px">Tiny</text></svg>';
+    const smallRes = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      defaultStyle: null,
+      theme: null,
+      slides: [smallTextSlide],
+    });
+    expect(smallRes.errorCount).toBe(0);
+    expect(smallRes.warnings[0].rule).toBe('svg-text-size');
+    expect(smallRes.metrics.svgSafety.status).toBe('WARN');
+  });
+
+  it('G_imageFile: rejects unsafe paths, >5 MiB files, and magic-byte mismatches; warns on missing files; passes valid PNG/JPEG', async () => {
+    const dir = await makeTempDir('lint-image-file-');
+    const validPng = join(dir, 'wave.png');
+    const validJpg = join(dir, 'circuit.jpg');
+    const fakePng = join(dir, 'fake.png');
+    const hugePng = join(dir, 'huge.png');
+
+    await writeFile(validPng, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]));
+    await writeFile(validJpg, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]));
+    await writeFile(fakePng, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])); // JPEG disguised as .png
+    await writeFile(hugePng, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(5 * 1024 * 1024 + 10)]));
+
+    for (const badPath of ['', '/abs.png', '\\win.png', 'C:\\pic.jpg', 'https://x.test/a.png', 'data:image/png;base64,AA', '../escape.png', 'a\0b.png', 'vector.svg']) {
+      expect(checkVisualImageFile(badPath, dir).errors.length, `Expected unsafe error for ${JSON.stringify(badPath)}`).toBeGreaterThan(0);
+    }
+    expect(checkVisualImageFile('fake.png', dir).errors[0]).toContain('magic bytes');
+    expect(checkVisualImageFile('huge.png', dir).errors[0]).toContain('5 MiB');
+    expect(checkVisualImageFile('missing.png', dir).warnings[0]).toContain('not found');
+    expect(checkVisualImageFile('wave.png', null).warnings[0]).toContain('not found');
+
+    const pngSlide = makeValidSlide(1, 'Buổi 1');
+    (pngSlide.visual as Record<string, unknown>).imageFile = 'wave.png';
+    const jpgSlide = makeValidSlide(2, 'Buổi 1');
+    (jpgSlide.visual as Record<string, unknown>).imageFile = 'circuit.jpg';
+    const missingSlide = makeValidSlide(3, 'Buổi 1');
+    (missingSlide.visual as Record<string, unknown>).imageFile = 'missing.png';
+    const unsafeSlide = makeValidSlide(4, 'Buổi 1');
+    (unsafeSlide.visual as Record<string, unknown>).imageFile = '../outside.png';
+
+    const okRes = lintDeck(
+      {
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: [pngSlide, jpgSlide],
+      },
+      { baseDir: dir, strict: true }
+    );
+    expect(okRes.errorCount).toBe(0);
+    expect(okRes.warningCount).toBe(0);
+    expect(okRes.metrics.imageFile).toMatchObject({ passed: 2, total: 2, status: 'PASS' });
+
+    const mixRes = lintDeck(
+      {
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: [missingSlide, unsafeSlide],
+      },
+      { baseDir: dir }
+    );
+    expect(mixRes.errors[0].rule).toBe('image-file-unsafe');
+    expect(mixRes.warnings[0].rule).toBe('image-file-missing');
+    expect(mixRes.metrics.imageFile.status).toBe('FAIL');
+  });
+
+  it('G_techfig: counts only non-exempt technical-figure candidates, respects case-sensitive FF/IC, and passes when svg/imageFile is present', () => {
+    // Non-exempt diagram WITHOUT techfig terms must NOT increment technicalFigure.total
+    const nonTechDiagram = makeValidSlide(1, 'Buổi 1');
+    expect(isTechnicalFigureCandidate(nonTechDiagram.visual)).toBe(false);
+
+    // Exempt process/flowchart/table with 'mạch' must NOT increment technicalFigure.total
+    const exemptProcess = makeValidSlide(2, 'Buổi 1');
+    exemptProcess.visual.kind = 'process';
+    exemptProcess.visual.description = 'Quy trình mạch cộng bù 2.';
+
+    // Lowercase 'ff' / 'ic' inside prose must NOT trigger CS FF / IC rule
+    const lowercaseFalseCheck = makeValidSlide(3, 'Buổi 1');
+    lowercaseFalseCheck.visual.description = 'Mô hình offset ff và ic thường không phải linh kiện.';
+    expect(isTechnicalFigureCandidate(lowercaseFalseCheck.visual)).toBe(false);
+
+    // Real technical-figure candidates: CI ('xung') and CS ('FF', 'IC')
+    const undrawnPulse = makeValidSlide(4, 'Buổi 1');
+    undrawnPulse.visual.kind = 'image';
+    undrawnPulse.visual.description = 'Giản đồ dạng sóng xung đồng hồ Clock.';
+    expect(isUndrawnTechnicalFigure(undrawnPulse.visual)).toBe(true);
+
+    const undrawnFf = makeValidSlide(5, 'Buổi 1');
+    undrawnFf.visual.kind = 'diagram';
+    undrawnFf.visual.description = 'Ký hiệu phần tử nhớ FF đồng bộ.';
+    expect(isUndrawnTechnicalFigure(undrawnFf.visual)).toBe(true);
+
+    const drawnIc = makeValidSlide(6, 'Buổi 1');
+    drawnIc.visual.kind = 'circuit';
+    drawnIc.visual.description = 'Sơ đồ chân IC đếm 74LS90.';
+    (drawnIc.visual as Record<string, unknown>).svg = SAFE_SVG;
+    expect(isTechnicalFigureCandidate(drawnIc.visual)).toBe(true);
+    expect(isUndrawnTechnicalFigure(drawnIc.visual)).toBe(false);
+
+    const report = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      defaultStyle: null,
+      theme: null,
+      slides: [nonTechDiagram, exemptProcess, lowercaseFalseCheck, undrawnPulse, undrawnFf, drawnIc],
+    });
+    expect(report.metrics.technicalFigure).toMatchObject({
+      passed: 1,
+      total: 3,
+      status: 'WARN',
+    });
+    const tfWarnings = report.warnings.filter((w: { rule: string }) => w.rule === 'technical-figure');
+    expect(tfWarnings.map((w: { slideNumber: number }) => w.slideNumber)).toEqual([4, 5]);
+  });
+
+  it('G_notes_pace & G_teaching: validates spoken words/min, mid-deck checkpoint (by time and by index), and worked-example detection', () => {
+    // 1. notes-pace: 110 words / 3 min = 36.7 w/min < 40 -> WARN; 110 words / 2 min = 55 >= 40 -> PASS; no minutes -> skipped
+    const slowSlide = { ...makeValidSlide(1, 'Buổi 1'), pacing: { suggestedMinutes: 3 } };
+    const fastSlide = { ...makeValidSlide(2, 'Buổi 1'), suggestedMinutes: 2 };
+    const noMinSlide = makeValidSlide(3, 'Buổi 1');
+    expect(slideMinutes(slowSlide)).toBe(3);
+    expect(slideMinutes(fastSlide)).toBe(2);
+    expect(slideMinutes(noMinSlide)).toBeNull();
+
+    const paceRes = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      defaultStyle: null,
+      theme: null,
+      slides: [slowSlide, fastSlide, noMinSlide],
+    });
+    expect(paceRes.metrics.notesPace).toMatchObject({ passed: 1, total: 2, status: 'WARN' });
+    expect(paceRes.warnings).toHaveLength(1);
+    expect(paceRes.warnings[0]).toMatchObject({ slideNumber: 1, rule: 'notes-pace' });
+
+    // 2. teaching-checkpoint + teaching-worked-example on full deck >= 30 min
+    const noMovesSlides = Array.from({ length: 6 }, (_, idx) => ({
+      ...makeValidSlide(idx + 1, 'Buổi 1'),
+      ...(idx === 0 ? { type: 'quiz', title: 'Kiểm tra đầu giờ' } : {}), // outside middle third!
+    }));
+    const missingMoves = lintDeck({
+      formatLabel: 'JSON (Full deck)',
+      isFullDeck: true,
+      totalSlidesDeclared: 6,
+      deckName: 'No Teaching Moves 45m',
+      defaultStyle: { layout: { marginPx: 30 } },
+      theme: 'education',
+      slides: noMovesSlides,
+    });
+    expect(missingMoves.metrics.teachingMoves).toMatchObject({ passed: 0, total: 2, status: 'WARN' });
+    expect(new Set(missingMoves.warnings.map((w: { rule: string }) => w.rule))).toEqual(
+      new Set(['teaching-checkpoint', 'teaching-worked-example'])
+    );
+
+    // Time-interval middle third (all slides have minutes, total = 32m -> middle third (10.67, 21.33))
+    const timedSlides = Array.from({ length: 6 }, (_, idx) => ({
+      ...makeValidSlide(idx + 1, 'Buổi 1'),
+      pacing: { suggestedMinutes: idx === 2 ? 12 : 4 }, // total 32 min; slide 3 covers [8, 20) -> overlaps (10.67, 21.33)
+      speakerNotes: Array(idx === 2 ? 5 : 2).fill(VALID_SPEAKER_NOTES).join(' '),
+      ...(idx === 1 ? { title: 'Bài tập mẫu tính toán số 2' } : {}),
+      ...(idx === 2 ? { title: 'Mini-check giữa tiết' } : {}),
+    }));
+    expect(isWorkedExampleSlide(timedSlides[1])).toBe(true);
+    expect(isCheckpointSlide(timedSlides[2])).toBe(true);
+    const timedPass = lintDeck(
+      {
+        formatLabel: 'JSON (Full deck)',
+        isFullDeck: true,
+        totalSlidesDeclared: 6,
+        deckName: 'Timed Teaching Moves Deck',
+        defaultStyle: { layout: { marginPx: 30 } },
+        theme: 'education',
+        slides: timedSlides,
+      },
+      { strict: true }
+    );
+    expect(timedPass.errorCount).toBe(0);
+    expect(timedPass.warningCount).toBe(0);
+    expect(timedPass.metrics.teachingMoves).toMatchObject({ passed: 2, total: 2, status: 'PASS' });
+  });
+
+  it('G14 Jaccard>=0.6, G15 widened meta-talk family, and case-insensitive set checks', () => {
+    // 1. G14 Jaccard >= 0.6 paraphrase vs < 0.6 distinct
+    expect(tokenSet('Sơ đồ khối!').size).toBe(3);
+    const sCopy = makeValidSlide(1, 'Buổi 1');
+    sCopy.visual.description = 'Sơ đồ khối mô tả bộ đếm đồng bộ 4 bit dùng flip flop JK.';
+    sCopy.visual.renderDescription = 'Mô tả sơ đồ khối bộ đếm đồng bộ 4 bit dùng flip flop D.';
+    const jac = tokenJaccard(sCopy.visual.description, sCopy.visual.renderDescription);
+    expect(jac).toBeGreaterThanOrEqual(0.6);
+    expect(jac).toBeLessThan(1.0);
+
+    const g14Res = lintDeck(
+      {
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: [sCopy],
+      },
+      { strict: true }
+    );
+    expect(g14Res.errors.some((e: { rule: string }) => e.rule === 'distinct-render-description')).toBe(true);
+    expect(g14Res.errors.find((e: { rule: string }) => e.rule === 'distinct-render-description').message).toContain(
+      '≥ 0.6'
+    );
+
+    // 2. G15 widened patterns in slide face & speakerNotes (NFC/NFD)
+    const widenedPhrases = [
+      'Nội dung trình bày theo giáo trình chuẩn.',
+      'Trong tài liệu phần này được chia làm hai mục.',
+      'Dẫn theo tài liệu chuyên ngành điện tử.',
+      'Giáo án cho biết chu kỳ làm việc của mạch.',
+      'Tài liệu ghi rõ ngưỡng điện áp vào.',
+      'Nguồn cho biết giá trị tần số danh định.',
+      'Hình vẽ minh họa khái niệm cơ bản về xung.',
+      'Slide này trình bày nguyên lý đếm nhị phân.',
+    ];
+    for (const phrase of widenedPhrases) {
+      const nfdSlide = { ...makeValidSlide(1, 'Buổi 1'), speakerNotes: `${phrase.normalize('NFD')} ${VALID_SPEAKER_NOTES}` };
+      expect(findNotesMetaTalk(nfdSlide), `Expected notes meta-talk match for: ${phrase}`).not.toBeNull();
+      const faceSlide = { ...makeValidSlide(1, 'Buổi 1'), subtitle: phrase };
+      expect(findSlideMetaTalk(faceSlide).length, `Expected slide meta-talk match for: ${phrase}`).toBeGreaterThan(0);
+    }
+
+    // 3. Case-insensitive set membership vs exact schema-enum validity
+    const upperSlide = {
+      ...makeValidSlide(1, 'Buổi 1'),
+      type: 'TITLE', // invalid exact enum -> slide-type error, but SOURCES_EXEMPT_TYPES matches 'title' case-insensitively (no sources error)
+      sources: [],
+      visual: {
+        kind: 'DIAGRAM', // invalid exact enum -> visual-kind error, but ACADEMIC_VISUAL_KINDS & STRUCTURED_VISUAL_KINDS still match
+        mode: 'conceptual',
+        altText: 'Sơ đồ kiểm thử chữ hoa.',
+        description: 'Sơ đồ kiểm thử.',
+        renderDescription: 'FLOWCHART: uppercase kind check.',
+        visualSpec: { diagram: { nodes: [{ id: 'A', label: 'A' }] } },
+      },
+    };
+    const caseRes = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      defaultStyle: null,
+      theme: null,
+      slides: [upperSlide],
+    });
+    const caseErrRules = new Set(caseRes.errors.map((e: { rule: string }) => e.rule));
+    expect(caseErrRules.has('slide-type')).toBe(true);
+    expect(caseErrRules.has('visual-kind')).toBe(true);
+    expect(caseErrRules.has('sources')).toBe(false); // title exempt case-insensitively
+    expect(caseRes.metrics.visualSpec).toMatchObject({ passed: 1, total: 1, status: 'PASS' });
+  });
+});
+
 
 
 

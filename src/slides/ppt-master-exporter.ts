@@ -37,7 +37,7 @@ const SKIP_SPEC_KEYS = new Set([
  * LaTeX `$...$`, bitwise/modulo/multi-term equations) while avoiding false positives
  * on prose arrows (`→`) or bare status flags (`C=1`, `V=0`).
  */
-const MATH_SYMBOL_RE = new RegExp(
+const MATH_CORE_RE = new RegExp(
   [
     '[∑∫√±≤≥≠≈×÷²³ⁿ≪≫∞∂∈∉⊂⊃∪∩⊕τπΩμΣΔλφωθαβγ]',
     '(?:[A-Za-z0-9)\\]]\\s*\\^\\s*(?:[A-Za-z0-9(\\-−]|\\{)|\\b2\\^)',
@@ -45,11 +45,39 @@ const MATH_SYMBOL_RE = new RegExp(
     '\\b(?:sin|cos|tan|log|ln)(?:_?\\d+)?\\s*\\(',
     '\\b(?:log_?\\d+)\\b',
     '\\bfrac\\s*[({]',
-    '[A-Za-z0-9_)\\]]+\\s*=\\s*[^=\\n]*\\b(?:XOR|mod)\\b',
-    '\\b[A-Za-z0-9_)\\]]+\\s+(?:XOR|mod)\\s+[A-Za-z0-9_(~\\[]+',
-    '(?:[A-Za-z0-9_)\\]]\\s*[+−*/]\\s*[A-Za-z0-9_(~]+\\s*=|=\\s*[^=\\n]*[+−*/]\\s*[A-Za-z0-9_(])',
+    '[A-Za-z0-9_)\\]][ \\t]+(?:XOR|mod)[ \\t]+[A-Za-z0-9_(~\\[]',
   ].join('|')
 );
+
+const EQUATION_WINDOW_CHARS = 80;
+const EQ_LEFT_ARITH_RE = /[A-Za-z0-9_)\]]\s*[+−*/]\s*[A-Za-z0-9_(~]+$/;
+const EQ_LEFT_IDENT_RE = /[A-Za-z0-9_)\]]$/;
+const EQ_RIGHT_XOR_MOD_RE = /\b(?:XOR|mod)\b/;
+const EQ_RIGHT_ARITH_RE = /[+−*/]\s*[A-Za-z0-9_(]/;
+
+function hasEquationWithMathOps(text: string): boolean {
+  let pos = 0;
+  while (pos < text.length) {
+    const eqIdx = text.indexOf('=', pos);
+    if (eqIdx === -1) return false;
+
+    const left = text.slice(Math.max(0, eqIdx - EQUATION_WINDOW_CHARS), eqIdx).trimEnd();
+    const rightRaw = text.slice(eqIdx + 1, Math.min(text.length, eqIdx + 1 + EQUATION_WINDOW_CHARS));
+    const stopIdx = rightRaw.search(/[=\n]/);
+    const right = stopIdx >= 0 ? rightRaw.slice(0, stopIdx) : rightRaw;
+
+    if (
+      (EQ_LEFT_IDENT_RE.test(left) && EQ_RIGHT_XOR_MOD_RE.test(right)) ||
+      EQ_LEFT_ARITH_RE.test(left) ||
+      EQ_RIGHT_ARITH_RE.test(right)
+    ) {
+      return true;
+    }
+
+    pos = eqIdx + 1;
+  }
+  return false;
+}
 
 function isUnescapedDollar(text: string, idx: number): boolean {
   let backslashes = 0;
@@ -227,21 +255,24 @@ function escapeMdTableCell(text: unknown): string {
     .trim();
 }
 
-function collectSpecTextValues(node: unknown, out: string[]): void {
-  if (typeof node === 'string') {
-    out.push(node);
-    return;
-  }
-  if (Array.isArray(node)) {
-    for (const item of node) {
-      collectSpecTextValues(item, out);
-    }
-    return;
-  }
-  if (node && typeof node === 'object') {
-    for (const [key, val] of Object.entries(node as Record<string, unknown>)) {
-      if (SKIP_SPEC_KEYS.has(key)) continue;
-      collectSpecTextValues(val, out);
+function collectSpecTextValues(root: unknown, out: string[]): void {
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (typeof node === 'string') {
+      out.push(node);
+    } else if (Array.isArray(node)) {
+      for (let i = node.length - 1; i >= 0; i--) {
+        stack.push(node[i]);
+      }
+    } else if (node && typeof node === 'object') {
+      const entries = Object.entries(node as Record<string, unknown>);
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const [key, val] = entries[i];
+        if (!SKIP_SPEC_KEYS.has(key)) {
+          stack.push(val);
+        }
+      }
     }
   }
 }
@@ -267,7 +298,7 @@ export function hasMathContent(slide: SlideItem): boolean {
     collectSpecTextValues(slide.visual.visualSpec, chunks);
   }
   const joined = chunks.join('\n');
-  return MATH_SYMBOL_RE.test(joined) || hasLatexInlineMath(joined);
+  return MATH_CORE_RE.test(joined) || hasEquationWithMathOps(joined) || hasLatexInlineMath(joined);
 }
 
 function slugifyDeckName(name: string): string {

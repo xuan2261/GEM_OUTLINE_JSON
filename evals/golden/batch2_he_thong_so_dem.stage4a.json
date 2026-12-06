@@ -60,7 +60,7 @@
           }
         }
       },
-      "speakerNotes": "Bây giờ chúng ta xét cơ chế chuyển đổi từ hệ thập phân sang bất kỳ cơ số đích r nào theo lưu đồ bên phải. Ta lấy số nguyên N chia nguyên cho r, giữ lại phần dư, rồi tiếp tục chia thương cho đến khi thương bằng 0. Điểm mấu chốt là phần dư đầu tiên chính là chữ số LSB, nên kết quả cuối cùng phải đọc ngược từ dưới lên. Áp dụng vào Ví dụ 1.8, chia 156 liên tiếp cho 2 ta nhận đúng 10011100 hệ nhị phân. Vậy đổi giữa nhị phân, bát phân và hex có cách nào nhanh hơn không? Ta cùng xem bảng kế tiếp.",
+      "speakerNotes": "Bây giờ chúng ta xét thuật toán chuyển đổi ngược từ số nguyên hệ thập phân sang bất kỳ cơ số đích r nào theo lưu đồ năm bước bên phải. Bước một, ta lấy số nguyên N hệ thập phân chia nguyên cho cơ số đích r để tìm thương Q bằng phần nguyên của N chia r. Bước hai, ta ghi lại phần dư R nằm trong khoảng từ 0 đến r trừ 1; lưu ý nếu đổi sang hệ thập lục phân r bằng 16 mà phần dư từ 10 đến 15 thì phải đổi ngay sang các chữ cái từ A đến F. Bước ba, ta lấy thương Q vừa tìm được thay thế cho N và lặp lại phép chia cho r, dừng vòng lặp ngay khi thương số bằng 0. Điểm mấu chốt dễ mất điểm nhất khi làm bài là chiều đọc kết quả: phần dư đầu tiên chính là chữ số có trọng số nhỏ nhất LSB, cho nên kết quả cuối cùng bắt buộc phải đọc các phần dư theo chiều ngược từ dưới lên trên. Áp dụng ngay vào Ví dụ 1.8 với 156 hệ 10: chia liên tiếp cho 2 tám lần ta thu các phần dư từ trên xuống là 0, 0, 1, 1, 1, 0, 0, 1; đọc ngược từ dưới lên ra đúng 10011100 hệ 2. Vậy giữa các hệ cơ số lũy thừa của 2 có đường tắt nào nhanh hơn không? Ta xem bảng kế tiếp.",
       "sources": [
         "Bài giảng Điện tử số – Mục 1.1.6A & Ví dụ 1.8 – Trang 10"
       ],
@@ -168,7 +168,7 @@
           }
         }
       },
-      "speakerNotes": "Nhờ quan hệ 8 bằng 2 mũ 3 và 16 bằng 2 mũ 4, chúng ta có đường tắt chuyển đổi rất nhanh mà không cần qua hệ thập phân. Từ nhị phân sang bát phân, các em gom cụm 3 bit từ phải sang trái; sang thập lục phân thì gom cụm 4 bit đúng bằng một Nibble. Nếu cụm ngoài cùng bên trái thiếu bit, hãy thêm chữ số 0 phía trước. Muốn đổi bát phân sang hex như 752 hệ 8, ta tách qua nhị phân rồi gom 4 bit ra ngay 1EA hệ 16. Giờ hãy áp dụng bảng này vào bài tập thực hành.",
+      "speakerNotes": "Nhờ mối quan hệ toán học đặc biệt là 8 bằng 2 mũ 3 và 16 bằng 2 mũ 4, chúng ta có đường tắt chuyển đổi cực nhanh giữa nhị phân, bát phân và thập lục phân mà không phải mất công tính qua hệ thập phân trung gian. Nguyên tắc chung luôn bắt đầu gom từ phía phải sang phía trái đối với phần nguyên. Để đổi từ nhị phân sang bát phân, các em tách chuỗi bit thành từng nhóm 3 bit rồi tra trực tiếp giá trị từ 0 đến 7; ví dụ chuỗi 11010110101 hệ 2 tách thành 011, 010, 110, 101, đọc ngay thành 3265 hệ 8. Để đổi sang thập lục phân, các em gom từng nhóm 4 bit ứng với một Nibble rồi tra từ 0 đến F trên bảng đối chiếu bên phải; cùng chuỗi bit trên khi gom 4 bit thành 0110, 1011, 0101 cho ngay 6B5 hệ 16. Nếu nhóm ngoài cùng bên trái bị thiếu bit, ta luôn đệm thêm các chữ số 0 vào bên trái trước bit MSB để không làm sai giá trị; ngược lại với phần lẻ sau dấu phẩy thì đệm 0 bên phải. Muốn đổi thẳng từ bát phân sang hex như 752 hệ 8, chỉ cần tách qua nhị phân trung gian 111 101 010 rồi gom lại 4 bit ra ngay 1EA hệ 16. Giờ cả lớp cùng thực hành ngay bài tập tại lớp.",
       "sources": [
         "Bài giảng Điện tử số – Mục 1.1.6C Chuyển đổi nhanh – Trang 13–14"
       ],
@@ -265,7 +265,7 @@
           }
         }
       },
-      "speakerNotes": "Để biến lý thuyết thành phản xạ thực sự, cả lớp hãy dành năm phút giải ba bài tập trên bảng vào vở cá nhân. Bài 1 áp dụng thuật toán chia liên tiếp cho 456 hệ 10. Bài 2 và Bài 3 luyện kỹ thuật gom 3 bit và 4 bit gọn gàng. Các em nhớ quy trình bốn bước bên phải, đặc biệt là bước cuối: tự kiểm tra ngược lại kết quả để tránh lỗi đọc sai chiều dư hay thiếu bit 0 đệm. Hết giờ, thầy sẽ mời ba bạn trình bày trước khi ta tổng kết buổi học.",
+      "speakerNotes": "Để biến kiến thức lý thuyết thành kỹ năng tính toán phản xạ, bây giờ cả lớp dành năm phút làm ba bài tập thực hành trên bảng vào vở cá nhân, sau đó đổi vở kiểm tra chéo theo cặp hai bạn. Ở Bài 1, các em áp dụng thuật toán chia liên tiếp để đổi số thập phân 456 lần lượt sang hệ bát phân cơ số 8 và hệ thập lục phân cơ số 16; nhớ cẩn thận khi phần dư chia 16 lớn hơn 9 thì chuyển sang ký tự chữ cái A đến F và đọc ngược các phần dư từ dưới lên. Ở Bài 2, với chuỗi nhị phân 11 bit là 11010110101, các em thực hành kỹ thuật gom cụm 3 bit sang bát phân và gom cụm 4 bit sang thập lục phân, chú ý đệm đúng số 0 ở phía bên trái nhóm ngoài cùng. Ở Bài 3, hãy đổi số bát phân 752 sang hệ thập lục phân theo đường tắt dùng nhị phân làm trung gian thay vì đổi qua hệ thập phân dễ nhầm. Khi làm bài, các em tuân thủ quy trình bốn bước ở sơ đồ bên phải, đặc biệt là bước bốn: tự đổi ngược kết quả tìm được về hệ gốc ban đầu để kiểm chứng nhằm phát hiện ngay lỗi đọc ngược chiều dư hoặc đệm sai vị trí bit 0. Sau năm phút, thầy sẽ mời ba bạn lên bảng trình bày chi tiết từng bước trước khi ta tổng kết buổi học.",
       "sources": [
         "Bài giảng Điện tử số – Ví dụ 1.9, 1.13, 1.14, 1.17 – Trang 11–14"
       ],
@@ -370,7 +370,7 @@
           }
         }
       },
-      "speakerNotes": "Trong Buổi 1 hôm nay, chúng ta đã hoàn thành nền tảng bốn hệ thống số đếm, công thức trọng số và hai kỹ thuật chuyển đổi nhanh. Về nhà, các em tự học mục 1.1.7 trang 15 đến 17 về đổi phần lẻ bằng phép nhân liên tiếp, đồng thời lưu ý vì sao 0,3 thành số nhị phân tuần hoàn gây sai số làm tròn. Hãy hoàn thành bài tập 1 đến 5 vào vở và đọc trước mục 1.2 để sẵn sàng cho phần kiểm tra đầu giờ Buổi 2. Hẹn gặp lại các em buổi tới.",
+      "speakerNotes": "Trong Buổi 1 hôm nay, chúng ta đã hoàn thành toàn bộ nền tảng của mục 1.1 gồm định nghĩa bốn hệ thống số đếm thông dụng, công thức đa thức trọng số vị trí và hai phương pháp chuyển đổi cốt lõi là chia liên tiếp cùng gom nhóm 3 bit và 4 bit. Khi rời lớp, các em nhớ ghi nhớ hai quy tắc đối xứng trên bảng ghi nhớ: với phần nguyên ta chia liên tiếp cho cơ số r và đọc phần dư ngược từ dưới lên trên; còn với phần lẻ sau dấu chấm, các em tự học kỹ Mục 1.1.7 từ trang 15 đến trang 17 theo phương pháp nhân liên tiếp với cơ số r và đọc phần nguyên thuận từ trên xuống dưới. Đặc biệt lưu ý hiện tượng sai số làm tròn trong máy tính: những số thập phân rất gọn như 0,1 hay 0,3 khi đổi sang nhị phân lại trở thành chuỗi vô hạn tuần hoàn. Cuối cùng, hãy hoàn thành đầy đủ Bài tập 1 đến Bài tập 5 trang 53 vào vở và đọc trước Mục 1.2 về phép toán số học nhị phân để sẵn sàng cho câu kiểm tra tự luận và trắc nghiệm đầu giờ Buổi 2. Hẹn gặp lại các em vào buổi học tới!",
       "sources": [
         "Bài giảng Điện tử số – Mục 1.1.7 & Mục 1.2 – Trang 15–20, 53"
       ],

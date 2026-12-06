@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 // @ts-expect-error ESM script module without companion .d.ts
@@ -10,8 +10,10 @@ import {
   validateManifests,
   packSkillZip,
   packChatGptPluginZip,
+  packChatGptProjectFiles,
   runPack,
   parseFrontmatter,
+  CHATGPT_PROJECT_FILES,
 } from '../../scripts/pack-skill.mjs';
 
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -132,14 +134,14 @@ afterEach(async () => {
 });
 
 describe('validateManifests', () => {
-  it('passes against the real repository v6.1.1 manifests', () => {
+  it('passes against the real repository v6.2.0 manifests', () => {
     const result = validateManifests(REPO_ROOT);
     expect(result.errors).toEqual([]);
     expect(result.valid).toBe(true);
-    expect(result.version).toBe('6.1.1');
+    expect(result.version).toBe('6.2.0');
     expect(result.manifests.plugin?.name).toBe('lecture-slide-architect');
-    expect(result.manifests.plugin?.version).toBe('6.1.1');
-    expect(result.manifests.packageJson?.version).toBe('6.1.1');
+    expect(result.manifests.plugin?.version).toBe('6.2.0');
+    expect(result.manifests.packageJson?.version).toBe('6.2.0');
     const iface = result.manifests.plugin?.extensions?.['com.openai']?.interface;
     expect(iface?.category).toBe('Education & Research');
     expect(iface?.shortDescription).toBe('Soạn slide 45p: PPTX & HTML');
@@ -151,7 +153,7 @@ describe('validateManifests', () => {
     for (const p of iface?.defaultPrompt ?? []) {
       expect(p.length).toBeLessThanOrEqual(128);
     }
-    expect(result.manifests.claudePlugin?.version).toBe('6.1.1');
+    expect(result.manifests.claudePlugin?.version).toBe('6.2.0');
     expect(result.manifests.claudePlugin?.skills).toContain('./skills/');
     expect(result.manifests.marketplace?.plugins?.[0]?.source?.path).toBe('./');
     expect(result.manifests.marketplace?.plugins?.[0]?.category).toBe('Education & Research');
@@ -503,12 +505,13 @@ describe('packSkillZip and runPack', () => {
     expect(inspected.entries).toEqual(packed1.entries);
   });
 
-  it('runPack syncs schema in pack mode and strictly checks SHA-256 in checkOnly mode', async () => {
+  it('runPack syncs schema in pack mode, generates ChatGPT-Project-Files, and skips writes in checkOnly mode', async () => {
     const tempRepo = await createRepoManifestMirror();
     const skillDir = join(tempRepo, 'skills', 'lecture-slide-architect');
     const schemaSrcDir = join(tempRepo, 'src', 'schemas');
     await mkdir(join(skillDir, 'references'), { recursive: true });
     await mkdir(join(skillDir, 'assets'), { recursive: true });
+    await mkdir(join(skillDir, 'scripts'), { recursive: true });
     await mkdir(schemaSrcDir, { recursive: true });
 
     await writeFile(join(schemaSrcDir, 'slide-schema.json'), SAMPLE_SCHEMA, 'utf-8');
@@ -517,21 +520,30 @@ describe('packSkillZip and runPack', () => {
       '---\nname: lecture-slide-architect\ndescription: "Valid test skill"\n---\n\n# Body\n',
       'utf-8'
     );
-    for (let i = 1; i <= 5; i++) {
-      await writeFile(join(skillDir, 'references', `0${i}-ref.md`), `# Ref ${i}\n`, 'utf-8');
+    for (const refName of [
+      '01-stage1-analysis-and-sizing.md',
+      '02-stage2-pedagogy-and-outline.md',
+      '03-stage3-design-and-visual-prompts.md',
+      '04a-stage4a-json-pptx.md',
+      '04b-stage4b-banana-google-slides.md',
+    ]) {
+      await writeFile(join(skillDir, 'references', refName), `# ${refName}\n`, 'utf-8');
     }
+    await writeFile(join(skillDir, 'scripts', 'build_pptx_mini.py'), 'print("ok")\n', 'utf-8');
     // Intentionally stale schema first
     await writeFile(join(skillDir, 'assets', 'slide-schema.json'), '{"stale":true}', 'utf-8');
 
-    // --check-only must fail without mutating assets/slide-schema.json
+    // --check-only must fail without mutating assets/slide-schema.json or writing ChatGPT-Project-Files
     const checkFail = runPack(tempRepo, { checkOnly: true });
     expect(checkFail.ok).toBe(false);
     expect(checkFail.zip).toBeNull();
+    expect(checkFail.projectFiles).toBeNull();
+    expect(existsSync(join(tempRepo, 'dist', 'releases', 'ChatGPT-Project-Files'))).toBe(false);
     expect(await readFile(join(skillDir, 'assets', 'slide-schema.json'), 'utf-8')).toBe(
       '{"stale":true}'
     );
 
-    // Normal pack mode syncs schema and produces ZIP
+    // Normal pack mode syncs schema and produces ZIPs + ChatGPT-Project-Files
     const outZip = join(tempRepo, 'dist', 'releases', 'test-pack.zip');
     const packRes = runPack(tempRepo, { outZipPath: outZip });
     expect(packRes.errors).toEqual([]);
@@ -539,27 +551,44 @@ describe('packSkillZip and runPack', () => {
     expect(packRes.schemaSynced).toBe(true);
     expect(packRes.zip?.outZipPath).toBe(outZip);
     expect(existsSync(outZip)).toBe(true);
+    const projectDir = join(tempRepo, 'dist', 'releases', 'ChatGPT-Project-Files');
+    expect(packRes.projectFiles?.outDir).toBe(projectDir);
+    expect(packRes.projectFiles?.fileCount).toBe(6);
+    expect((await readdir(projectDir)).sort()).toEqual(
+      CHATGPT_PROJECT_FILES.map((f: { destName: string }) => f.destName).sort()
+    );
 
-    // Subsequent --check-only passes cleanly
+    // Subsequent --check-only passes cleanly and does NOT write ChatGPT-Project-Files
+    await rm(projectDir, { recursive: true, force: true });
     const checkPass = runPack(tempRepo, { checkOnly: true });
     expect(checkPass.errors).toEqual([]);
     expect(checkPass.ok).toBe(true);
     expect(checkPass.zip).toBeNull();
+    expect(checkPass.projectFiles).toBeNull();
+    expect(existsSync(projectDir)).toBe(false);
   });
 
-  it('runPack reads version dynamically from plugin.json, enforces SKILL.md metadata.version parity, and names ZIP dynamically', async () => {
+  it('runPack reads version dynamically from plugin.json, enforces SKILL.md metadata.version parity and 7500 total-char cap, and names ZIP dynamically', async () => {
     const tempRepo = await createRepoManifestMirror();
     const skillDir = join(tempRepo, 'skills', 'lecture-slide-architect');
     const schemaSrcDir = join(tempRepo, 'src', 'schemas');
     await mkdir(join(skillDir, 'references'), { recursive: true });
     await mkdir(join(skillDir, 'assets'), { recursive: true });
+    await mkdir(join(skillDir, 'scripts'), { recursive: true });
     await mkdir(schemaSrcDir, { recursive: true });
 
     await writeFile(join(schemaSrcDir, 'slide-schema.json'), SAMPLE_SCHEMA, 'utf-8');
     await writeFile(join(skillDir, 'assets', 'slide-schema.json'), SAMPLE_SCHEMA, 'utf-8');
-    for (let i = 1; i <= 5; i++) {
-      await writeFile(join(skillDir, 'references', `0${i}-ref.md`), `# Ref ${i}\n`, 'utf-8');
+    for (const refName of [
+      '01-stage1-analysis-and-sizing.md',
+      '02-stage2-pedagogy-and-outline.md',
+      '03-stage3-design-and-visual-prompts.md',
+      '04a-stage4a-json-pptx.md',
+      '04b-stage4b-banana-google-slides.md',
+    ]) {
+      await writeFile(join(skillDir, 'references', refName), `# ${refName}\n`, 'utf-8');
     }
+    await writeFile(join(skillDir, 'scripts', 'build_pptx_mini.py'), 'print("ok")\n', 'utf-8');
 
     // Bump tempRepo manifests (including package.json) to dynamic version 5.2.0
     for (const rel of ['plugin.json', 'package.json', join('.claude-plugin', 'plugin.json')]) {
@@ -580,6 +609,16 @@ describe('packSkillZip and runPack', () => {
     expect(mismatchRes.errors.some((e: string) => e.includes('SKILL.md metadata.version'))).toBe(
       true
     );
+
+    // SKILL.md > 7500 total chars (including frontmatter) must fail runPack
+    await writeFile(
+      join(skillDir, 'SKILL.md'),
+      `---\nname: lecture-slide-architect\ndescription: "Dynamic version test"\nmetadata:\n  version: "5.2.0"\n---\n\n${'a'.repeat(7450)}\n`,
+      'utf-8'
+    );
+    const overCapRes = runPack(tempRepo, { checkOnly: true });
+    expect(overCapRes.ok).toBe(false);
+    expect(overCapRes.errors.some((e: string) => e.includes('7500'))).toBe(true);
 
     // Matching SKILL.md metadata.version passes and writes dist/releases/lecture-slide-architect-v5.2.0.zip
     await writeFile(
@@ -716,12 +755,13 @@ describe('packSkillZip and runPack', () => {
     expect(existsSync(outZip)).toBe(false);
   });
 
-  it('v6.1.1 real repo dual-ZIP: Gemini ZIP excludes scripts/build_pptx_mini.py while ChatGPT Plugin ZIP includes syntax-valid build_pptx_mini.py and stays < 1 MB', async () => {
+  it('real repo dual-ZIP and ChatGPT-Project-Files: exact 6 byte-identical files, Gemini excludes scripts/, ChatGPT Plugin includes build_pptx_mini.py', async () => {
     const outDir = await makeTempDir('pack-v6-real-repo-');
-    const geminiZipPath = join(outDir, 'lecture-slide-architect-v6.1.1.zip');
-    const pluginZipPath = join(outDir, 'chatgpt-plugin-lecture-slide-architect-v6.1.1.zip');
+    const geminiZipPath = join(outDir, 'lecture-slide-architect-v6.2.0.zip');
+    const pluginZipPath = join(outDir, 'chatgpt-plugin-lecture-slide-architect-v6.2.0.zip');
+    const projectFilesDir = join(outDir, 'ChatGPT-Project-Files');
 
-    // Verify skill directory passes strict v6.1.1 budget (<= 7500 total chars, <= 7000 body chars, <= 2750 est. tokens / <= 8800 chars)
+    // Verify skill directory passes strict budget (<= 7500 total chars, <= 7000 body chars, <= 2750 est. tokens / <= 8800 chars)
     const skillDir = join(REPO_ROOT, 'skills', 'lecture-slide-architect');
     const schemaSrc = join(REPO_ROOT, 'src', 'schemas', 'slide-schema.json');
     const skillCheck = validateSkillDir(skillDir, schemaSrc);
@@ -758,6 +798,41 @@ describe('packSkillZip and runPack', () => {
       'skills/lecture-slide-architect/scripts/build_pptx_mini.py'
     );
     expect(pluginPacked.uncompressedBytes).toBeLessThan(1024 * 1024);
+
+    // Seed stale file first to confirm deterministic cleanup of ChatGPT-Project-Files/
+    await mkdir(projectFilesDir, { recursive: true });
+    await writeFile(join(projectFilesDir, '04b-stage4b-banana-google-slides.md'), 'stale', 'utf-8');
+
+    const checkOnlyRes = runPack(REPO_ROOT, {
+      checkOnly: true,
+      outZipPath: geminiZipPath,
+      outPluginZipPath: pluginZipPath,
+      outProjectFilesDir: projectFilesDir,
+    });
+    expect(checkOnlyRes.ok).toBe(true);
+    expect(checkOnlyRes.projectFiles).toBeNull();
+    expect(existsSync(join(projectFilesDir, '04b-stage4b-banana-google-slides.md'))).toBe(true);
+
+    const projectPacked = packChatGptProjectFiles(skillDir, projectFilesDir);
+    expect(projectPacked.fileCount).toBe(6);
+    const actualFiles = (await readdir(projectFilesDir)).sort();
+    const expectedFiles = [
+      '01-stage1-analysis-and-sizing.md',
+      '02-stage2-pedagogy-and-outline.md',
+      '03-stage3-design-and-visual-prompts.md',
+      '04a-stage4a-json-pptx.md',
+      'SKILL.md',
+      'build_pptx_mini.py',
+    ].sort();
+    expect(actualFiles).toEqual(expectedFiles);
+    expect(actualFiles).not.toContain('04b-stage4b-banana-google-slides.md');
+    expect(actualFiles).not.toContain('slide-schema.json');
+
+    for (const item of CHATGPT_PROJECT_FILES as Array<{ srcRel: string; destName: string }>) {
+      const srcBytes = await readFile(join(skillDir, item.srcRel));
+      const dstBytes = await readFile(join(projectFilesDir, item.destName));
+      expect(dstBytes.equals(srcBytes)).toBe(true);
+    }
 
     // Extract packaged build_pptx_mini.py from the ZIP and verify syntax via Python py_compile
     const extractedPy = join(outDir, 'extracted_build_pptx_mini.py');

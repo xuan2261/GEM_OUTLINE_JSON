@@ -19,10 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -42,26 +42,31 @@ jobs:
       - name: Validate skill, manifests & dual-ZIP contract
         run: node scripts/pack-skill.mjs --check-only
 
-      - name: Lint golden v6 45-min fixture (16 checks, strict)
-        run: node scripts/lint-gem-output.mjs evals/golden/he_thong_so_dem_45m_v6.stage4a.json --strict --session-minutes 45
+      - name: Lint golden v6 & mini fixtures (22 gates, strict)
+        run: |
+          node scripts/lint-gem-output.mjs evals/golden/he_thong_so_dem_45m_v6.stage4a.json --strict --session-minutes 45
+          node scripts/lint-gem-output.mjs evals/golden/ky_thuat_xung_mini.stage4a.json --strict --session-minutes 45
 
   python-and-mini-builder:
     name: Python & Mini Builder
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Install Python test & lint dependencies
-        run: pip install pytest ruff python-pptx pillow pyyaml jsonschema
+        run: pip install pytest==9.2.0 ruff==0.17.6 python-pptx==1.0.2 pillow==13.0.0 PyYAML==6.0.4 jsonschema==4.26.0
 
       - name: Run pytest suite
         run: pytest
 
       - name: Run ruff lint
         run: ruff check src tests skills/lecture-slide-architect/scripts
+
+      - name: Lint golden v6 fixture via mini-builder (--lint-only --strict)
+        run: python skills/lecture-slide-architect/scripts/build_pptx_mini.py evals/golden/he_thong_so_dem_45m_v6.stage4a.json --lint-only --strict
