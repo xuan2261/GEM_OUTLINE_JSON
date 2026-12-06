@@ -6,14 +6,18 @@ import hashlib
 import html
 import importlib.util
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
+import time
 import types
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+import pytest
 from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -1047,14 +1051,15 @@ def test_v61_inline_svg_ooxml_arrows_archetypes_and_unordered_lists(tmp_path: Pa
     assert "1. Phụ thuộc trạng thái trước." in html_text
     assert "4. Sườn âm." in html_text
 
-    # All 5 distinct layout archetypes present
+    # All 6 canonical layout archetypes present
     archs = set(re.findall(r"class='slide (arch-[a-z-]+)", html_text))
     assert archs == {
         "arch-hero-cover",
         "arch-cards-grid",
         "arch-visual-dominant",
-        "arch-comparison-table",
+        "arch-comparison-split",
         "arch-quiz-card",
+        "arch-content-split",
     }
 
     # --- PPTX Assertions ---
@@ -1107,7 +1112,7 @@ def test_v61_inline_svg_ooxml_arrows_archetypes_and_unordered_lists(tmp_path: Pa
 
 
 def test_v61_matplotlib_lr_feedback_arc_and_depth3_tree(monkeypatch) -> None:
-    """Verify _render_matplotlib_png honors LR layoutHint, curved FancyArrowPatch feedback arcs, depth-3 trees,
+    """Verify _render_matplotlib_png honors LR/TD layoutHint, curved FancyArrowPatch feedback arcs, depth-3 trees,
     parse_math=False, and plt.close(fig)."""
     mod = _load_builder_module()
     text_kwargs_log: list[dict[str, object]] = []
@@ -1164,7 +1169,7 @@ def test_v61_matplotlib_lr_feedback_arc_and_depth3_tree(monkeypatch) -> None:
         direction="LR",
     )
     assert png_lr is not None and png_lr[:4] == b"\x89PNG"
-    assert any(kw.get("connectionstyle") == "arc3,rad=0.35" for kw in arrow_calls)
+    assert any(kw.get("connectionstyle") == "arc3,rad=-0.35" for kw in arrow_calls)
     assert all(kw.get("parse_math") is False for kw in text_kwargs_log)
 
     tree_root = mod._extract_tree_structure(
@@ -1183,10 +1188,13 @@ def test_v61_matplotlib_lr_feedback_arc_and_depth3_tree(monkeypatch) -> None:
 
 
 def test_v61_real_bai4_buoi1_universal_deck_smoke(tmp_path: Path) -> None:
-    """Smoke-test real /home/antigravity/Bai4_Buoi1_Universal.json when present on disk."""
-    real_json = Path("/home/antigravity/Bai4_Buoi1_Universal.json")
+    """Smoke-test real deck JSON provided via REAL_DECK_JSON env var."""
+    real_path_str = os.environ.get("REAL_DECK_JSON", "").strip()
+    if not real_path_str:
+        pytest.skip("REAL_DECK_JSON not set")
+    real_json = Path(real_path_str)
     if not real_json.is_file():
-        return
+        pytest.skip(f"REAL_DECK_JSON file not found: {real_json}")
 
     out_pptx = tmp_path / "bai4.pptx"
     out_html = tmp_path / "bai4.html"
@@ -1204,7 +1212,7 @@ def test_v61_real_bai4_buoi1_universal_deck_smoke(tmp_path: Path) -> None:
     assert "1. I.1." not in html_text
     assert len(re.findall(r"<svg\b[\s\S]*?</svg>", html_text)) >= 5
     assert html_text.count("<div class='rev-item'>") == 4
-    assert len(set(re.findall(r"class='slide (arch-[a-z-]+)", html_text))) == 5
+    assert len(set(re.findall(r"class='slide (arch-[a-z-]+)", html_text))) == 6
 
     dc_ns = {"dc": "http://purl.org/dc/elements/1.1/"}
     with zipfile.ZipFile(out_pptx, "r") as zf:
@@ -1234,4 +1242,663 @@ def test_v61_real_bai4_buoi1_universal_deck_smoke(tmp_path: Path) -> None:
                 alt_slides += 1
         assert alt_slides == 14
         assert total_tails >= 20
+
+
+def test_security_redos_multi_ans_split_and_xml_noncharacters(tmp_path: Path) -> None:
+    """Ensure _MULTI_ANS_SPLIT_RE runs in O(N) (<50ms on 10k spaces) and \\uFFFE/\\uFFFF/\\x7F build cleanly."""
+    mod = _load_builder_module()
+
+    adversarial = "1. Phương án A" + (" " * 10_000) + "không phải số thứ tự"
+    t0 = time.perf_counter()
+    parts = mod._MULTI_ANS_SPLIT_RE.split(adversarial)
+    dt_regex_ms = (time.perf_counter() - t0) * 1000.0
+    assert dt_regex_ms < 50.0, f"_MULTI_ANS_SPLIT_RE too slow: {dt_regex_ms:.2f}ms"
+    assert len([p for p in parts if p.strip()]) == 1
+
+    t1 = time.perf_counter()
+    parsed = mod._parse_minicheck_answers({"question": "Q", "answer": adversarial})
+    dt_parse_ms = (time.perf_counter() - t1) * 1000.0
+    assert dt_parse_ms < 50.0, f"_parse_minicheck_answers too slow: {dt_parse_ms:.2f}ms"
+    assert len(parsed["items"]) == 1
+
+    parsed_multi = mod._parse_minicheck_answers({"answer": "1. Alpha   2. Beta   3) Gamma"})
+    assert parsed_multi["items"] == ["1. Alpha", "2. Beta", "3) Gamma"]
+
+    deck = {
+        "deckName": "An toàn\ufffe\uffff\x7f XML",
+        "slides": [
+            {
+                "slideNumber": 1,
+                "title": "Tiêu đề\ufffe sạch\uffff\x7f",
+                "type": "table",
+                "bulletsOnSlide": ["Mục\ufffe 1\uffff\x7f"],
+                "visual": {
+                    "kind": "table",
+                    "altText": "Bảng\ufffe kiểm thử\uffff",
+                    "visualSpec": {
+                        "table": {
+                            "columns": ["Cột\ufffe 1", "Cột\uffff 2"],
+                            "rows": [["Giá\x7f trị", "Dữ\ufffe liệu\uffff"]],
+                        }
+                    },
+                },
+                "speakerNotes": "Ghi\ufffe chú\uffff\x7f",
+                "sources": ["Nguồn\ufffe chuẩn\uffff"],
+            }
+        ],
+    }
+    out_pptx = tmp_path / "xml_nonchar.pptx"
+    out_html = tmp_path / "xml_nonchar.html"
+    mod.build_pptx(deck, out_pptx)
+    mod.build_html(deck, out_html)
+
+    with zipfile.ZipFile(out_pptx, "r") as zf:
+        assert zf.testzip() is None
+        s1_xml = zf.read("ppt/slides/slide1.xml").decode("utf-8")
+        for bad in ("\ufffe", "\uffff", "\x7f", "\x00"):
+            assert bad not in s1_xml
+        assert "Tiêu đề sạch" in _all_text(zf.read("ppt/slides/slide1.xml"))
+
+    html_text = out_html.read_text(encoding="utf-8")
+    _assert_strict_sha256_csp(html_text)
+    for bad in ("\ufffe", "\uffff", "\x7f", "\x00"):
+        assert bad not in html_text
+
+
+def test_html_keyboard_navigation_handlers_and_guards(tmp_path: Path) -> None:
+    """Verify Home/End/PageUp/PageDown navigation, preventDefault, modifier guards, input focus guards, and Space-on-button guard."""
+    mod = _load_builder_module()
+    deck = {
+        "deckName": "Keyboard Nav Test",
+        "slides": [
+            {"slideNumber": i, "title": f"Slide {i}", "type": "title" if i == 1 else "concept", "bulletsOnSlide": [f"Mục {i}"]}
+            for i in range(1, 5)
+        ],
+    }
+    out_html = tmp_path / "nav.html"
+    mod.build_html(deck, out_html)
+    html_text = out_html.read_text(encoding="utf-8")
+    _assert_strict_sha256_csp(html_text)
+    _, script_body = _extract_csp_and_script(html_text)
+
+    for token in ("ctrlKey", "metaKey", "altKey", "INPUT", "TEXTAREA", "SELECT", "Home", "End", "PageUp", "PageDown", "preventDefault", "closest('button, a')"):
+        assert token in script_body
+
+    node_bin = shutil.which("node")
+    if node_bin is not None:
+        harness = """
+const vm = require('vm');
+const script = process.argv[1];
+const makeEl = (id, tag='DIV') => ({
+  id, tagName: tag, hidden: id === 'blk', textContent: '', style: {},
+  classList: {
+    _s: new Set(),
+    add(c) { this._s.add(c); },
+    remove(c) { this._s.delete(c); },
+    contains(c) { return this._s.has(c); }
+  },
+  querySelector() { return null; }
+});
+const slides = [makeEl('s1'), makeEl('s2'), makeEl('s3'), makeEl('s4')];
+const ct = makeEl('ct', 'SPAN');
+const blk = makeEl('blk');
+const pb = makeEl('pb');
+const pv = makeEl('pv', 'BUTTON');
+const nx = makeEl('nx', 'BUTTON');
+let keydownHandler = null;
+const ctx = {
+  document: {
+    querySelectorAll: (sel) => sel === '.slide' ? slides : [],
+    getElementById: (id) => ({ ct, blk, pb, pv, nx }[id] || null),
+    documentElement: {},
+    fullscreenElement: null
+  },
+  addEventListener: (ev, fn) => { if (ev === 'keydown') keydownHandler = fn; }
+};
+vm.runInNewContext(script, ctx);
+const activeIdx = () => slides.findIndex(s => s.classList.contains('active'));
+const fire = (opts) => {
+  let prevented = false;
+  keydownHandler({
+    key: 'ArrowRight', ctrlKey: false, metaKey: false, altKey: false,
+    target: { tagName: 'BODY', closest: () => null },
+    preventDefault: () => { prevented = true; },
+    ...opts
+  });
+  return { idx: activeIdx(), prevented };
+};
+if (activeIdx() !== 0) throw new Error('expected initial 0');
+let r = fire({ key: 'End' });
+if (r.idx !== 3 || !r.prevented) throw new Error('End failed: ' + JSON.stringify(r));
+r = fire({ key: 'Home' });
+if (r.idx !== 0 || !r.prevented) throw new Error('Home failed: ' + JSON.stringify(r));
+r = fire({ key: 'PageDown' });
+if (r.idx !== 1 || !r.prevented) throw new Error('PageDown failed: ' + JSON.stringify(r));
+r = fire({ key: 'PageUp' });
+if (r.idx !== 0 || !r.prevented) throw new Error('PageUp failed: ' + JSON.stringify(r));
+r = fire({ key: 'ArrowRight', ctrlKey: true });
+if (r.idx !== 0 || r.prevented) throw new Error('ctrlKey guard failed');
+r = fire({ key: 'End', metaKey: true });
+if (r.idx !== 0 || r.prevented) throw new Error('metaKey guard failed');
+r = fire({ key: 'PageDown', altKey: true });
+if (r.idx !== 0 || r.prevented) throw new Error('altKey guard failed');
+for (const tag of ['INPUT', 'TEXTAREA', 'SELECT']) {
+  r = fire({ key: 'ArrowRight', target: { tagName: tag } });
+  if (r.idx !== 0 || r.prevented) throw new Error(tag + ' guard failed');
+}
+r = fire({ key: ' ', target: { tagName: 'BUTTON', closest: (s) => s.includes('button') ? {} : null } });
+if (r.idx !== 0 || r.prevented) throw new Error('button spacebar guard failed');
+r = fire({ key: ' ' });
+if (r.idx !== 1 || !r.prevented) throw new Error('body spacebar nav failed');
+"""
+        proc = subprocess.run([node_bin, "-e", harness, script_body], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, f"JS runtime check failed: {proc.stderr}"
+
+
+def test_canonical_six_archetypes_parity_with_layouts_ts(tmp_path: Path) -> None:
+    """Verify _resolve_archetype matches src/slides/layouts.ts 1-to-1 and emits all 6 archetypes in PPTX & HTML."""
+    mod = _load_builder_module()
+
+    assert mod._resolve_archetype({"type": "title"}, True) == "hero-cover"
+    assert mod._resolve_archetype({"type": "quiz"}, True) == "quiz-card"
+    assert mod._resolve_archetype({"type": "practice"}, False) == "quiz-card"
+    assert mod._resolve_archetype({"type": "exercise"}, True) == "quiz-card"
+    for cg in ("agenda", "purpose", "objectives", "summary", "conclusion", "conclusion_guidance", "takeaways"):
+        assert mod._resolve_archetype({"type": cg}, True) == "cards-grid"
+    assert mod._resolve_archetype({"type": "comparison"}, True) == "comparison-split"
+    assert mod._resolve_archetype({"type": "table"}, True) == "comparison-split"
+    assert mod._resolve_archetype({"type": "comparison", "visual": {"kind": "tree"}}, True) == "visual-dominant"
+    for vd in ("diagram", "flowchart", "circuit", "architecture", "chart", "timeline", "process", "mechanism", "workflow"):
+        assert mod._resolve_archetype({"type": vd}, True) == "visual-dominant"
+    for cs in ("concept", "example", "application", "tool"):
+        assert mod._resolve_archetype({"type": cs, "visual": {"kind": "diagram", "layoutIntent": {"visualPercent": 50}}}, True) == "content-split"
+        assert mod._resolve_archetype({"type": cs, "visual": {"kind": "diagram", "layoutIntent": {"visualPercent": 60}}}, True) == "visual-dominant"
+
+    deck = {
+        "deckName": "Canonical 6 Archetypes",
+        "slides": [
+            {"slideNumber": 1, "title": "Bìa", "type": "title", "bulletsOnSlide": ["Mở đầu"]},
+            {"slideNumber": 2, "title": "Mục tiêu", "type": "objectives", "bulletsOnSlide": ["M1", "M2"]},
+            {
+                "slideNumber": 3,
+                "title": "Khái niệm 50/50",
+                "type": "concept",
+                "bulletsOnSlide": ["Giải thích cân bằng hai cột"],
+                "visual": {
+                    "kind": "chart",
+                    "layoutIntent": {"visualPercent": 50},
+                    "visualSpec": {"chart": {"labels": ["A", "B"], "values": [10, 20]}},
+                },
+            },
+            {
+                "slideNumber": 4,
+                "title": "Lưu đồ 65%",
+                "type": "flowchart",
+                "bulletsOnSlide": ["Luồng chính"],
+                "visual": {"kind": "flowchart", "visualSpec": {"flowchart": {"nodes": [{"id": "1", "label": "B1"}, {"id": "2", "label": "B2"}], "edges": [{"from": "1", "to": "2"}]}}},
+            },
+            {
+                "slideNumber": 5,
+                "title": "So sánh",
+                "type": "comparison",
+                "bulletsOnSlide": ["Đối chiếu A và B"],
+                "visual": {"kind": "table", "visualSpec": {"table": {"columns": ["A", "B"], "rows": [["1", "2"]]}}},
+            },
+            {
+                "slideNumber": 6,
+                "title": "Luyện tập",
+                "type": "exercise",
+                "bulletsOnSlide": ["Câu hỏi 1"],
+                "miniCheck": {"question": "Đáp án?", "answer": "1. Đúng"},
+            },
+        ],
+    }
+    out_html = tmp_path / "arch6.html"
+    out_pptx = tmp_path / "arch6.pptx"
+    mod.build_html(deck, out_html)
+    mod.build_pptx(deck, out_pptx)
+
+    html_text = out_html.read_text(encoding="utf-8")
+    archs = set(re.findall(r"class='slide (arch-[a-z-]+)", html_text))
+    assert archs == {
+        "arch-hero-cover",
+        "arch-cards-grid",
+        "arch-content-split",
+        "arch-visual-dominant",
+        "arch-comparison-split",
+        "arch-quiz-card",
+    }
+    assert "body-content-split" in html_text
+    assert "body-comparison-split" in html_text
+    assert "comparison-table" not in html_text
+
+    # PPTX: content-split (~6.12" body) > visual-dominant (~4.55" body)
+    with zipfile.ZipFile(out_pptx, "r") as zf:
+        assert zf.testzip() is None
+        s3_root = ET.fromstring(zf.read("ppt/slides/slide3.xml"))
+        s4_root = ET.fromstring(zf.read("ppt/slides/slide4.xml"))
+        s3_body_w = [
+            int(sp.find(".//p:spPr/a:xfrm/a:ext", NS).attrib["cx"])
+            for sp in s3_root.findall(".//p:sp", NS)
+            if "Giải thích cân bằng" in " ".join(t.text for t in sp.findall(".//a:t", NS) if t.text)
+        ]
+        s4_body_w = [
+            int(sp.find(".//p:spPr/a:xfrm/a:ext", NS).attrib["cx"])
+            for sp in s4_root.findall(".//p:sp", NS)
+            if "Luồng chính" in " ".join(t.text for t in sp.findall(".//a:t", NS) if t.text)
+        ]
+        assert s3_body_w and s4_body_w
+        assert s3_body_w[0] > s4_body_w[0]
+
+
+def test_dark_mode_wcag_contrast_hero_vis_badges_and_matplotlib(tmp_path: Path, monkeypatch) -> None:
+    """Verify dark-mode WCAG AA (>=4.5:1) across .hero-vis, amber/teal badges, callouts, headers, and Matplotlib pills."""
+    mod = _load_builder_module()
+
+    deck = {
+        "deckName": "Dark WCAG Contrast Test",
+        "theme": "dark",
+        "slides": [
+            {
+                "slideNumber": 1,
+                "title": "Bìa chế độ tối",
+                "type": "title",
+                "bulletsOnSlide": ["Kiểm tra tương phản hero-vis"],
+                "visual": {
+                    "kind": "chart",
+                    "caption": "Hình Dark-1: Biểu đồ trên hero dark mode",
+                    "visualSpec": {"chart": {"chartType": "line", "title": "Hiệu năng", "labels": ["T1", "T2"], "values": [15, 35]}},
+                },
+            },
+            {
+                "slideNumber": 2,
+                "title": "Tiến trình dark mode",
+                "type": "timeline",
+                "bulletsOnSlide": ["Kiểm tra badge hổ phách"],
+                "visual": {
+                    "kind": "timeline",
+                    "visualSpec": {"timeline": {"events": [{"period": "P1", "items": ["Bước 1"]}, {"period": "P2", "items": ["Bước 2"]}]}},
+                },
+            },
+            {
+                "slideNumber": 3,
+                "title": "Quy trình & Hồi tiếp",
+                "type": "process",
+                "bulletsOnSlide": ["Kiểm tra badge quy trình và callout"],
+                "definitionBox": {"label": "ĐỊNH NGHĨA", "text": "Kiểm chứng tương phản callout dark mode."},
+                "rememberBox": {"label": "GHI NHỚ", "text": "Chữ sáng trên nền tối phải đạt >= 4.5:1."},
+                "visual": {
+                    "kind": "process",
+                    "visualSpec": {"process": {"steps": ["1. Nạp", "2. Xử lý", "3. Xuất"], "direction": "LR"}},
+                },
+            },
+        ],
+    }
+
+    out_html = tmp_path / "dark_wcag.html"
+    out_pptx = tmp_path / "dark_wcag.pptx"
+    mod.build_html(deck, out_html)
+    mod.build_pptx(deck, out_pptx)
+
+    html_text = out_html.read_text(encoding="utf-8")
+    _assert_strict_sha256_csp(html_text)
+    assert ".hero-vis{background:var(--hvis);" in html_text
+    assert ".hero-vis{background:#fff;" not in html_text
+    assert "--hvis:#1B2430;" in html_text
+    assert "--onp:#0F172A;" in html_text
+    assert "--onam:#0F172A;" in html_text
+    assert "--ontl:#0F172A;" in html_text
+
+    # Every SVG badge circle (r >= 12) filled with #F59E0B/#3B82F6/#2DD4BF must have dark #0F172A text (>=4.5:1), never #FFFFFF
+    pal_dark = mod.resolve_palette({"theme": "dark"})
+    svgs = re.findall(r"<svg\b[\s\S]*?</svg>", html_text)
+    assert len(svgs) == 3
+    badge_count = 0
+    for svg_str in svgs:
+        root = ET.fromstring(svg_str)
+        svg_ns = {"s": "http://www.w3.org/2000/svg"}
+        svg_cls = root.attrib.get("class", "")
+        circles = root.findall(".//s:circle", svg_ns)
+        texts = root.findall(".//s:text", svg_ns)
+        if "v-svg-chart" in svg_cls:
+            for t in texts:
+                tfill = t.attrib.get("fill", "").upper()
+                assert tfill and mod._contrast_ratio(tfill, pal_dark["heroVisBg"]) >= 4.5, (
+                    f"Low hero chart text contrast {tfill} on {pal_dark['heroVisBg']}"
+                )
+        for c in circles:
+            if float(c.attrib.get("r", "0")) < 12.0:
+                continue
+            cfill = c.attrib.get("fill", "").upper()
+            if cfill in ("#F59E0B", "#3B82F6", "#2DD4BF"):
+                cx, cy = c.attrib.get("cx"), c.attrib.get("cy")
+                matched = [t for t in texts if t.attrib.get("x") == cx and t.attrib.get("y") == cy]
+                assert matched, f"Missing badge text for circle at ({cx}, {cy})"
+                tfill = matched[0].attrib.get("fill", "").upper()
+                assert tfill == "#0F172A"
+                assert mod._contrast_ratio(tfill, cfill) >= 4.5, f"Low badge contrast {tfill} on {cfill}"
+                badge_count += 1
+    assert badge_count >= 4
+
+    # Verify dark-mode hero caption & text contrast ratios
+    assert mod._contrast_ratio(pal_dark["text"], pal_dark["heroVisBg"]) >= 4.5
+    assert mod._contrast_ratio(pal_dark["muted"], pal_dark["heroVisBg"]) >= 4.5
+    assert mod._contrast_ratio(pal_dark["teal"], pal_dark["surface"]) >= 4.5
+    assert mod._contrast_ratio(pal_dark["surfacePrimary"], pal_dark["surface"]) >= 4.5
+    assert mod._contrast_ratio(pal_dark["onPrimary"], pal_dark["primary"]) >= 4.5
+    assert mod._contrast_ratio(pal_dark["readablePrimary"], pal_dark["background"]) >= 4.5
+
+    # PPTX dark-mode badge ink & header ink must be 0F172A on F59E0B / 3B82F6
+    with zipfile.ZipFile(out_pptx, "r") as zf:
+        assert zf.testzip() is None
+        s2_root = ET.fromstring(zf.read("ppt/slides/slide2.xml"))
+        for sp in s2_root.findall(".//p:sp", NS):
+            fills = [el.attrib.get("val", "").upper() for el in sp.findall(".//p:spPr/a:solidFill/a:srgbClr", NS)]
+            if "F59E0B" in fills:
+                txt_colors = [el.attrib.get("val", "").upper() for el in sp.findall(".//a:rPr/a:solidFill/a:srgbClr", NS)]
+                assert txt_colors and all(mod._contrast_ratio(tc, "F59E0B") >= 4.5 for tc in txt_colors), txt_colors
+
+    # Matplotlib dark-mode feedback pill must use dark surface facecolor, not #FFFFFF
+    bbox_logs: list[dict[str, object]] = []
+
+    class FakeAx:
+        def set(self, **_kw: object) -> None:
+            pass
+
+        def axis(self, *_args: object) -> None:
+            pass
+
+        def add_patch(self, _p: object) -> None:
+            pass
+
+        def text(self, *_args: object, **kwargs: object) -> None:
+            if "bbox" in kwargs:
+                bbox_logs.append(dict(kwargs))
+
+        def annotate(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+    class FakeFig:
+        def __init__(self) -> None:
+            self.patch = types.SimpleNamespace(set_facecolor=lambda _c: None)
+
+        def savefig(self, buf: object, **_kwargs: object) -> None:
+            Image.new("RGB", (64, 44), (27, 36, 48)).save(buf, format="PNG")
+
+    fake_mpl = types.ModuleType("matplotlib")
+    fake_mpl.use = lambda _b: None  # type: ignore[attr-defined]
+    fake_plt = types.ModuleType("matplotlib.pyplot")
+    fake_plt.rcParams = {}  # type: ignore[attr-defined]
+    fake_plt.subplots = lambda **_kw: (FakeFig(), FakeAx())  # type: ignore[attr-defined]
+    fake_plt.close = lambda _fig: None  # type: ignore[attr-defined]
+    fake_patches = types.ModuleType("matplotlib.patches")
+    fake_patches.FancyBboxPatch = lambda *a, **kw: ("box", a, kw)  # type: ignore[attr-defined]
+    fake_patches.FancyArrowPatch = lambda *a, **kw: ("arrow", a, kw)  # type: ignore[attr-defined]
+
+    monkeypatch.setitem(sys.modules, "matplotlib", fake_mpl)
+    monkeypatch.setitem(sys.modules, "matplotlib.pyplot", fake_plt)
+    monkeypatch.setitem(sys.modules, "matplotlib.patches", fake_patches)
+
+    png = mod._render_matplotlib_png(
+        "diagram",
+        [("0", "In"), ("1", "Core"), ("2", "Out")],
+        [("0", "1", ""), ("1", "2", ""), ("2", "1", "Hồi tiếp")],
+        pal_dark,
+        direction="LR",
+    )
+    assert png is not None
+    fb_texts = [kw for kw in bbox_logs if kw.get("color") == pal_dark["teal"]]
+    assert len(fb_texts) == 1
+    pill_bg = fb_texts[0]["bbox"]["facecolor"]  # type: ignore[index]
+    assert pill_bg == pal_dark["surface"] and pill_bg != "#FFFFFF"
+    assert mod._contrast_ratio(pal_dark["teal"], str(pill_bg)) >= 4.5
+
+
+def test_reverse_declared_dag_dfs_back_edge_and_cycle_handling() -> None:
+    """Verify iterative DFS back-edge detection lays out reverse-declared DAGs left-to-right and isolates real cycles."""
+    mod = _load_builder_module()
+
+    # Reverse-declared valid DAG: OUT, MID, IN with IN -> MID -> OUT
+    rev_layout = mod._layout_layered_graph(
+        [("OUT", "Output"), ("MID", "Middle"), ("IN", "Input")],
+        [("IN", "MID", ""), ("MID", "OUT", "")],
+        "LR",
+        720.0,
+        420.0,
+    )
+    assert rev_layout["fb_edges"] == []
+    assert len(rev_layout["fwd_edges"]) == 2
+    boxes = rev_layout["boxes"]
+    assert boxes["IN"][0] < boxes["MID"][0] < boxes["OUT"][0]
+
+    # Reverse-declared graph with an actual feedback cycle OUT -> MID
+    cyc_layout = mod._layout_layered_graph(
+        [("OUT", "Output"), ("MID", "Middle"), ("IN", "Input")],
+        [("IN", "MID", ""), ("MID", "OUT", ""), ("OUT", "MID", "fb")],
+        "LR",
+        720.0,
+        420.0,
+    )
+    assert cyc_layout["fb_edges"] == [("OUT", "MID", "fb")]
+    assert len(cyc_layout["fwd_edges"]) == 2
+    assert cyc_layout["boxes"]["IN"][0] < cyc_layout["boxes"]["MID"][0] < cyc_layout["boxes"]["OUT"][0]
+
+    # Pure cycle with no indeg==0 root (fallback to min-order node)
+    pure_cyc = mod._layout_layered_graph(
+        [("A", "Node A"), ("B", "Node B"), ("C", "Node C")],
+        [("A", "B", ""), ("B", "C", ""), ("C", "A", "loop")],
+        "TD",
+        720.0,
+        420.0,
+    )
+    assert pure_cyc["fb_edges"] == [("C", "A", "loop")]
+    assert len(pure_cyc["fwd_edges"]) == 2
+    assert pure_cyc["boxes"]["A"][1] < pure_cyc["boxes"]["B"][1] < pure_cyc["boxes"]["C"][1]
+
+
+def test_matplotlib_arc3_signs_and_aspect_preserving_add_picture(tmp_path: Path, monkeypatch) -> None:
+    """Verify Matplotlib arc3 rad=-0.35 (LR) / +0.35 (TD) and aspect-preserving centered add_picture."""
+    mod = _load_builder_module()
+    arrow_calls: list[dict[str, object]] = []
+
+    class FakeAx:
+        def set(self, **_kw: object) -> None:
+            pass
+
+        def axis(self, *_args: object) -> None:
+            pass
+
+        def add_patch(self, _p: object) -> None:
+            pass
+
+        def text(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+        def annotate(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+    class FakeFig:
+        def __init__(self) -> None:
+            self.patch = types.SimpleNamespace(set_facecolor=lambda _c: None)
+
+        def savefig(self, buf: object, **_kwargs: object) -> None:
+            # Wide 4:1 image to clearly detect stretching if aspect ratio isn't preserved
+            Image.new("RGB", (800, 200), (244, 247, 249)).save(buf, format="PNG")
+
+    def fake_arrow(*args: object, **kwargs: object) -> tuple[str, object, dict[str, object]]:
+        arrow_calls.append(dict(kwargs))
+        return ("arrow", args, kwargs)
+
+    fake_mpl = types.ModuleType("matplotlib")
+    fake_mpl.use = lambda _b: None  # type: ignore[attr-defined]
+    fake_plt = types.ModuleType("matplotlib.pyplot")
+    fake_plt.rcParams = {}  # type: ignore[attr-defined]
+    fake_plt.subplots = lambda **_kw: (FakeFig(), FakeAx())  # type: ignore[attr-defined]
+    fake_plt.close = lambda _fig: None  # type: ignore[attr-defined]
+    fake_patches = types.ModuleType("matplotlib.patches")
+    fake_patches.FancyBboxPatch = lambda *a, **kw: ("box", a, kw)  # type: ignore[attr-defined]
+    fake_patches.FancyArrowPatch = fake_arrow  # type: ignore[attr-defined]
+
+    monkeypatch.setitem(sys.modules, "matplotlib", fake_mpl)
+    monkeypatch.setitem(sys.modules, "matplotlib.pyplot", fake_plt)
+    monkeypatch.setitem(sys.modules, "matplotlib.patches", fake_patches)
+
+    pal = mod.resolve_palette({"theme": "education"})
+    mod._render_matplotlib_png(
+        "diagram",
+        [("0", "A"), ("1", "B"), ("2", "C")],
+        [("0", "1", ""), ("1", "2", ""), ("2", "1", "LR-fb")],
+        pal,
+        direction="LR",
+    )
+    assert any(kw.get("connectionstyle") == "arc3,rad=-0.35" for kw in arrow_calls)
+
+    arrow_calls.clear()
+    mod._render_matplotlib_png(
+        "diagram",
+        [("0", "A"), ("1", "B"), ("2", "C")],
+        [("0", "1", ""), ("1", "2", ""), ("2", "1", "TD-fb")],
+        pal,
+        direction="TD",
+    )
+    assert any(kw.get("connectionstyle") == "arc3,rad=0.35" for kw in arrow_calls)
+
+    deck = {
+        "deckName": "Aspect Ratio Test",
+        "slides": [
+            {
+                "slideNumber": 1,
+                "title": "Sơ đồ bảo toàn tỉ lệ",
+                "type": "diagram",
+                "bulletsOnSlide": ["Kiểm tra tỉ lệ ảnh 4:1"],
+                "visual": {
+                    "kind": "diagram",
+                    "altText": "Sơ đồ 4:1",
+                    "visualSpec": {
+                        "diagram": {
+                            "nodes": [{"id": "0", "label": "In"}, {"id": "1", "label": "Out"}],
+                            "edges": [{"from": "0", "to": "1"}],
+                        }
+                    },
+                },
+            }
+        ],
+    }
+    out_pptx = tmp_path / "aspect.pptx"
+    mod.build_pptx(deck, out_pptx)
+
+    with zipfile.ZipFile(out_pptx, "r") as zf:
+        s1_root = ET.fromstring(zf.read("ppt/slides/slide1.xml"))
+        pic_xfrm = s1_root.find(".//p:pic/p:spPr/a:xfrm", NS)
+        assert pic_xfrm is not None
+        off = pic_xfrm.find("a:off", NS)
+        ext = pic_xfrm.find("a:ext", NS)
+        assert off is not None and ext is not None
+        cx, cy = int(ext.attrib["cx"]), int(ext.attrib["cy"])
+        px, py = int(off.attrib["x"]), int(off.attrib["y"])
+        # Preserve natural 800:200 = 4.0 aspect ratio
+        assert abs((cx / cy) - 4.0) < 0.02, f"Distorted aspect ratio: {cx}/{cy} = {cx / cy:.3f}"
+        # Centered vertically inside (5.22, 1.34, 7.70, 5.40) -> top y > 1.34" (1225296 EMU)
+        assert py > int(1.34 * 914400)
+        assert px + cx <= int((5.22 + 7.70) * 914400) + 1000
+        assert py + cy <= int((1.34 + 5.40) * 914400) + 1000
+
+
+def test_bare_list_json_root_long_title_and_dense_16row_table(tmp_path: Path) -> None:
+    """Verify bare list JSON root normalization, long title h2_pt step-down (24pt/22pt), and 16-row table bounds."""
+    mod = _load_builder_module()
+
+    long_68 = "Phân tích chi tiết đặc điểm hệ tuần tự đồng bộ và không đồng bộ trong số"
+    long_95 = "Phân tích toàn diện cấu trúc phần tử nhớ flip-flop RS JK D T cùng ký hiệu kích theo mức và theo sườn xung"
+    assert 65 < len(long_68) <= 90
+    assert len(long_95) > 90
+
+    rows_16 = [[str(r), f"Ký hiệu {r}", f"Mô tả chi tiết trạng thái {r}"] for r in range(1, 17)]
+    bare_list_deck = [
+        {
+            "slideNumber": 1,
+            "title": long_68,
+            "type": "concept",
+            "bulletsOnSlide": ["Nội dung ngắn gọn"],
+        },
+        {
+            "slideNumber": 2,
+            "title": long_95,
+            "type": "table",
+            "bulletsOnSlide": ["Bảng 16 hàng kiểm tra tràn khung"],
+            "visual": {
+                "kind": "table",
+                "altText": "Bảng 16 hàng",
+                "visualSpec": {"table": {"columns": ["STT", "Ký hiệu", "Mô tả"], "rows": rows_16}},
+            },
+        },
+    ]
+
+    bare_json = tmp_path / "bare_list.json"
+    out_pptx = tmp_path / "bare_list.pptx"
+    out_html = tmp_path / "bare_list.html"
+    bare_json.write_text(json.dumps(bare_list_deck, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # Test CLI loader + direct Python calls on bare list root
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), str(bare_json), "-o", str(out_pptx), "--html", str(out_html)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stderr: {proc.stderr}"
+
+    mod.build_pptx(bare_list_deck, tmp_path / "direct.pptx")
+    mod.build_html(bare_list_deck, tmp_path / "direct.html")
+
+    with zipfile.ZipFile(out_pptx, "r") as zf:
+        assert zf.testzip() is None
+        s1_root = ET.fromstring(zf.read("ppt/slides/slide1.xml"))
+        s2_root = ET.fromstring(zf.read("ppt/slides/slide2.xml"))
+
+        # Title font stepped down to 24pt (2400) for >65 chars and 22pt (2200) for >90 chars
+        s1_hdr_sz = [
+            int(rpr.attrib["sz"])
+            for sp in s1_root.findall(".//p:sp", NS)
+            if long_68 in " ".join(t.text for t in sp.findall(".//a:t", NS) if t.text)
+            for rpr in sp.findall(".//a:rPr[@sz]", NS)
+        ]
+        assert s1_hdr_sz and all(sz == 2400 for sz in s1_hdr_sz), s1_hdr_sz
+
+        s2_hdr_sz = [
+            int(rpr.attrib["sz"])
+            for sp in s2_root.findall(".//p:sp", NS)
+            if long_95 in " ".join(t.text for t in sp.findall(".//a:t", NS) if t.text)
+            for rpr in sp.findall(".//a:rPr[@sz]", NS)
+        ]
+        assert s2_hdr_sz and all(sz == 2200 for sz in s2_hdr_sz), s2_hdr_sz
+
+        # 16-row table fits cleanly inside 16:9 visual box with compact 10-11pt font and compact cell margins
+        gf = s2_root.find(".//p:graphicFrame", NS)
+        assert gf is not None
+        off = gf.find(".//p:xfrm/a:off", NS)
+        ext = gf.find(".//p:xfrm/a:ext", NS)
+        assert off is not None and ext is not None
+        tbl_bottom_in = (int(off.attrib["y"]) + int(ext.attrib["cy"])) / 914400.0
+        assert tbl_bottom_in <= 6.85, f"16-row table overflows slide bottom: {tbl_bottom_in:.2f} in"
+
+        tbl = gf.find(".//a:tbl", NS)
+        assert tbl is not None
+        tr_list = tbl.findall("./a:tr", NS)
+        assert len(tr_list) == 17  # 1 header + 16 rows
+        hdr_sizes = [int(r.attrib["sz"]) for r in tr_list[0].findall(".//a:rPr[@sz]", NS)]
+        body_sizes = [int(r.attrib["sz"]) for tr in tr_list[1:] for r in tr.findall(".//a:rPr[@sz]", NS)]
+        assert hdr_sizes and all(1000 <= sz <= 1100 for sz in hdr_sizes), hdr_sizes
+        assert body_sizes and all(1000 <= sz <= 1100 for sz in body_sizes), body_sizes
+        for tc_pr in tbl.findall(".//a:tcPr", NS):
+            assert int(tc_pr.attrib.get("marT", "0")) <= 27432
+            assert int(tc_pr.attrib.get("marB", "0")) <= 27432
+
+    html_text = out_html.read_text(encoding="utf-8")
+    _assert_strict_sha256_csp(html_text)
+    assert "s-hdr is-long" in html_text
+    assert "s-hdr is-xlong" in html_text
+    assert "v-tbl v-tbl-dense" in html_text
+    assert "Mô tả chi tiết trạng thái 16" in html_text
+
 

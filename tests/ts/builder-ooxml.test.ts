@@ -11,7 +11,7 @@ import { resolveEffectiveLayout, resolveLayoutArchetype } from '../../src/slides
 import { mergeStyle, normalizeDeck } from '../../src/normalizer.js';
 import { mergeDecks } from '../../src/merger.js';
 import { validateAll, type SlideData } from '../../src/schema-validator.js';
-import { HTMLGenerator } from '../../src/visual/html-generator.js';
+import { HTMLGenerator, resolveChromiumPath } from '../../src/visual/html-generator.js';
 import { MermaidGenerator } from '../../src/visual/mermaid-generator.js';
 import { PlaceholderGenerator } from '../../src/visual/base-generator.js';
 import { CircuitGenerator } from '../../src/visual/circuit-generator.js';
@@ -46,7 +46,15 @@ interface SlideOoxmlReport {
   mediaSvgs: Record<string, string>;
   mediaPngs: Record<
     string,
-    { validMagic: boolean; pilOk: boolean; width: number; height: number; headAscii: string }
+    {
+      validMagic: boolean;
+      crcOk: boolean;
+      deflateOk: boolean;
+      pilOk: boolean;
+      width: number;
+      height: number;
+      headAscii: string;
+    }
   >;
   slides: Record<
     string,
@@ -78,9 +86,8 @@ interface SlideOoxmlReport {
 
 async function inspectPptxOoxml(pptxPath: string): Promise<SlideOoxmlReport> {
   const pyScript = `
-import io, json, re, sys, zipfile
+import io, json, re, struct, sys, zipfile, zlib
 import xml.etree.ElementTree as ET
-from PIL import Image
 
 NS = {
     'p': 'http://schemas.openxmlformats.org/presentationml/2006/main',
@@ -88,6 +95,59 @@ NS = {
 }
 EMU_PER_INCH = 914400.0
 PNG_MAGIC = b'\\x89PNG\\r\\n\\x1a\\n'
+
+def verify_png_stdlib(raw):
+    valid_magic = raw[:8] == PNG_MAGIC
+    if not valid_magic or len(raw) < 33:
+        return valid_magic, False, False, 0, 0
+    pos = 8
+    w = 0
+    h = 0
+    saw_ihdr = False
+    saw_iend = False
+    crc_ok = True
+    idat_parts = []
+    n = len(raw)
+    while pos + 12 <= n:
+        length, ctype = struct.unpack('>I4s', raw[pos:pos+8])
+        end_pos = pos + 12 + length
+        if end_pos > n:
+            crc_ok = False
+            break
+        cdata = raw[pos+8:pos+8+length]
+        expected_crc = struct.unpack('>I', raw[pos+8+length:end_pos])[0]
+        actual_crc = zlib.crc32(ctype + cdata) & 0xffffffff
+        if actual_crc != expected_crc:
+            crc_ok = False
+            break
+        if pos == 8:
+            if ctype != b'IHDR' or length != 13:
+                crc_ok = False
+                break
+            w, h = struct.unpack('>II', cdata[:8])
+            if w <= 0 or h <= 0:
+                crc_ok = False
+                break
+            saw_ihdr = True
+        elif ctype == b'IDAT':
+            idat_parts.append(cdata)
+        elif ctype == b'IEND':
+            if length != 0:
+                crc_ok = False
+                break
+            saw_iend = True
+            pos = end_pos
+            break
+        pos = end_pos
+    if not (saw_ihdr and saw_iend and crc_ok and pos == n and len(idat_parts) > 0):
+        return valid_magic, False, False, w, h
+    deflate_ok = False
+    try:
+        raw_scan = zlib.decompress(b''.join(idat_parts))
+        deflate_ok = len(raw_scan) > 0
+    except Exception:
+        deflate_ok = False
+    return valid_magic, True, deflate_ok, w, h
 
 pptx_path = sys.argv[1]
 with zipfile.ZipFile(pptx_path, 'r') as zf:
@@ -107,19 +167,22 @@ with zipfile.ZipFile(pptx_path, 'r') as zf:
             media_svgs[n] = zf.read(n).decode('utf-8', errors='replace')
         elif n.startswith('ppt/media/') and n.lower().endswith('.png'):
             raw = zf.read(n)
-            valid_magic = raw[:8] == PNG_MAGIC
-            pil_ok = False
-            w = 0
-            h = 0
+            valid_magic, crc_ok, deflate_ok, w, h = verify_png_stdlib(raw)
+            pil_optional_ok = True
             try:
+                from PIL import Image
                 im = Image.open(io.BytesIO(raw))
                 im.load()
-                w, h = im.size
-                pil_ok = True
+                pil_optional_ok = (im.size == (w, h))
+            except ImportError:
+                pil_optional_ok = True
             except Exception:
-                pil_ok = False
+                pil_optional_ok = False
+            pil_ok = bool(valid_magic and crc_ok and deflate_ok and pil_optional_ok and w > 0 and h > 0)
             media_pngs[n] = {
                 'validMagic': valid_magic,
+                'crcOk': crc_ok,
+                'deflateOk': deflate_ok,
                 'pilOk': pil_ok,
                 'width': w,
                 'height': h,
@@ -1355,11 +1418,15 @@ print("OK")
     expect(Object.keys(ooxml.mediaSvgs)).toHaveLength(0);
     const pngEntries = Object.entries(ooxml.mediaPngs);
     expect(pngEntries.length).toBe(4);
+    const hasChromiumRaster =
+      process.env.SKIP_SVG_CHROMIUM !== '1' && Boolean(await resolveChromiumPath());
     for (const [, png] of pngEntries) {
       expect(png.validMagic).toBe(true);
+      expect(png.crcOk).toBe(true);
+      expect(png.deflateOk).toBe(true);
       expect(png.pilOk).toBe(true);
-      expect(png.width).toBeGreaterThanOrEqual(800);
-      expect(png.height).toBeGreaterThanOrEqual(450);
+      expect(png.width).toBeGreaterThanOrEqual(hasChromiumRaster ? 1600 : 800);
+      expect(png.height).toBeGreaterThanOrEqual(hasChromiumRaster ? 900 : 450);
     }
 
     // Generated source SVGs in visuals/ contain real Vietnamese labels and zero fallback errors
@@ -1380,8 +1447,8 @@ print("OK")
 
   it('v6.1.0 genuine PNG rasterization (Chromium + skipBrowser fallback), native lists, altText, >= 11pt footers & 5+ distinct archetypes', async () => {
     const workDir = await makeTempDir('j2s-v61-overhaul-');
-    const svgPath = join(workDir, 'feedback_lr.svg');
-    const fallbackSvgPath = join(workDir, 'fallback_uncached.svg');
+    const svgOutDir = join(workDir, 'svg-chromium');
+    const fallbackOutDir = join(workDir, 'svg-fallback');
     const mermaid = new MermaidGenerator();
     const svgResult = await mermaid.generate(
       {
@@ -1404,7 +1471,8 @@ print("OK")
           },
         },
       },
-      svgPath
+      svgOutDir,
+      1
     );
     const fallbackSvgResult = await mermaid.generate(
       {
@@ -1422,7 +1490,8 @@ print("OK")
           },
         },
       },
-      fallbackSvgPath
+      fallbackOutDir,
+      3
     );
 
     // Distinct archetype resolution & geometry assertions
@@ -1565,14 +1634,18 @@ print("OK")
     await builderChromium.save(outChromium);
     const ooxmlChromium = await inspectPptxOoxml(outChromium);
 
-    // Zero raw SVG XML inside PPTX media; every .png has valid PNG magic bytes & opens in PIL
+    // Zero raw SVG XML inside PPTX media; every .png has valid PNG magic bytes, CRC32 & deflate stream
     expect(Object.keys(ooxmlChromium.mediaSvgs)).toHaveLength(0);
     const chromiumPngs = Object.values(ooxmlChromium.mediaPngs);
     expect(chromiumPngs.length).toBeGreaterThanOrEqual(1);
+    const hasChromiumRaster =
+      process.env.SKIP_SVG_CHROMIUM !== '1' && Boolean(await resolveChromiumPath());
     for (const png of chromiumPngs) {
       expect(png.validMagic).toBe(true);
+      expect(png.crcOk).toBe(true);
+      expect(png.deflateOk).toBe(true);
       expect(png.pilOk).toBe(true);
-      expect(png.width).toBeGreaterThanOrEqual(800);
+      expect(png.width).toBeGreaterThanOrEqual(hasChromiumRaster ? 1600 : 800);
     }
 
     // Slide 1: dark hero-cover canvas (#1B3646) + framed right preview visual
@@ -1627,9 +1700,403 @@ print("OK")
     expect(fallbackPngs.length).toBeGreaterThanOrEqual(1);
     for (const png of fallbackPngs) {
       expect(png.validMagic).toBe(true);
+      expect(png.crcOk).toBe(true);
+      expect(png.deflateOk).toBe(true);
       expect(png.pilOk).toBe(true);
       expect(png.width).toBe(800);
       expect(png.height).toBe(450);
     }
   }, 60000);
 });
+
+describe('Worker 3 security, contrast & layout bounds regressions', () => {
+  it('prevents $-substitution corruption in OOXML descr/name and strips illegal XML 1.0 control chars', async () => {
+    const workDir = await makeTempDir('j2s-xml-sec-');
+    const outPptx = join(workDir, 'xml_safe.pptx');
+    const tableAlt = 'Chart descr=1 costs $100 -> $1 and $& plus <tags> & \x00\x07\uFFFE';
+    const listAlt = "List $100 -> $1 and $& with 'quotes'\x0B\x0C\uFFFF";
+
+    const deck: SlideData = {
+      title: 'XML Security\x00 & $-Safe\uFFFE',
+      topic: 'Security',
+      totalDurationMinutes: 15,
+      slides: [
+        {
+          slideNumber: 1,
+          type: 'comparison',
+          title: 'Bảng\x00 giá $100 & $&',
+          bulletsOnSlide: ['Dòng hợp lệ\x00\x08\x1F'],
+          speakerNotes: 'Notes\x07 with\uFFFE control chars',
+          visual: {
+            kind: 'table',
+            description: 'Table desc',
+            altText: tableAlt,
+            visualSpec: {
+              table: {
+                title: 'Giá\x00 trị $100',
+                headers: ['Mục\x01', 'Giá $1'],
+                rows: [['Alpha\x0B', '$100 & $&']],
+              },
+            },
+          },
+          sources: ['Nguồn\x0C chuẩn'],
+        },
+        {
+          slideNumber: 2,
+          type: 'concept',
+          title: 'Danh sách $1 & $100',
+          bulletsOnSlide: ['Tổng quan\x0E'],
+          visual: {
+            kind: 'list',
+            description: 'List desc',
+            altText: listAlt,
+            visualSpec: {
+              list: {
+                title: 'Các bước\x00',
+                ordered: true,
+                items: ['Bước 1\x01', 'Bước 2\uFFFE'],
+              },
+            },
+          },
+          sources: ['Tài liệu'],
+        },
+      ],
+    };
+
+    const builder = new SlideBuilder({ theme: 'education', skipBrowser: true });
+    await builder.build(deck);
+    await builder.save(outPptx);
+
+    const ooxml = await inspectPptxOoxml(outPptx);
+    const s1 = ooxml.slides['ppt/slides/slide1.xml'];
+    const s2 = ooxml.slides['ppt/slides/slide2.xml'];
+
+    expect(
+      s1.allDescrs.some(
+        (d) => d.includes('$100') && d.includes('$1') && d.includes('$&') && d.includes('descr=1')
+      )
+    ).toBe(true);
+    expect(
+      s2.allDescrs.some((d) => d.includes('$100') && d.includes('$1') && d.includes('$&'))
+    ).toBe(true);
+
+    // Assert zero illegal XML 1.0 control chars anywhere inside generated slide & notes XML
+    const JSZip = (await import('jszip')).default;
+    const zip = await JSZip.loadAsync(await readFile(outPptx));
+    for (const name of [...ooxml.slideEntries, ...ooxml.notesEntries]) {
+      const xml = await zip.file(name)!.async('string');
+      expect(xml).not.toMatch(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/);
+    }
+  });
+
+  it('caps Chromium SVG rasterizer <use> amplification (>64), oversized SVGs, and blocks active/data:text/html frames', async () => {
+    const workDir = await makeTempDir('j2s-raster-sec-');
+    const useBombPath = join(workDir, 'use_bomb.svg');
+    const uses = Array.from({ length: 70 }, (_, i) => `<use href="#g" x="${i}" y="0"/>`).join('');
+    await writeFile(
+      useBombPath,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450"><defs><rect id="g" width="10" height="10"/></defs>${uses}</svg>`,
+      'utf-8'
+    );
+
+    const iframeSvgPath = join(workDir, 'iframe_attack.svg');
+    await writeFile(
+      iframeSvgPath,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
+        <rect width="800" height="450" fill="#FFFFFF"/>
+        <text x="40" y="60">Safe Vector Content</text>
+        <iframe src="data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;"/>
+        <image href="https://127.0.0.1:9999/exfil.png" width="10" height="10"/>
+      </svg>`,
+      'utf-8'
+    );
+
+    const deck: SlideData = {
+      title: 'Rasterizer Guard',
+      topic: 'Security',
+      totalDurationMinutes: 10,
+      slides: [
+        {
+          slideNumber: 1,
+          type: 'diagram',
+          title: 'Slide Use Cap',
+          bulletsOnSlide: ['Kiểm tra giới hạn thẻ use'],
+          visual: { kind: 'diagram', description: 'Use bomb test' },
+        },
+        {
+          slideNumber: 2,
+          type: 'diagram',
+          title: 'Slide Iframe Block',
+          bulletsOnSlide: ['Kiểm tra chặn iframe data:text/html'],
+          visual: { kind: 'diagram', description: 'Iframe test' },
+        },
+      ],
+    };
+
+    const visualMap = new Map([
+      [1, { path: useBombPath, format: 'svg' as const, width: 800, height: 450 }],
+      [2, { path: iframeSvgPath, format: 'svg' as const, width: 800, height: 450 }],
+    ]);
+
+    const outPptx = join(workDir, 'raster_guard.pptx');
+    const builder = new SlideBuilder({ theme: 'education' });
+    await builder.build(deck, visualMap);
+    await builder.save(outPptx);
+
+    const ooxml = await inspectPptxOoxml(outPptx);
+    expect(Object.keys(ooxml.mediaSvgs)).toHaveLength(0);
+    const pngs = Object.values(ooxml.mediaPngs);
+    expect(pngs.length).toBe(2);
+    for (const png of pngs) {
+      expect(png.validMagic).toBe(true);
+      expect(png.crcOk).toBe(true);
+      expect(png.deflateOk).toBe(true);
+    }
+    // Slide 1 (>64 <use>) falls back directly to 800x450 fallback card PNG
+    expect(pngs.some((p) => p.width === 800 && p.height === 450)).toBe(true);
+  }, 45000);
+
+  it('maintains dark-hero white-card contrast for native tables/lists and guards low-contrast light titles', async () => {
+    const workDir = await makeTempDir('j2s-contrast-');
+    const darkHeroDeck: SlideData = {
+      title: 'Dark Hero Test',
+      topic: 'Contrast',
+      totalDurationMinutes: 15,
+      slides: [
+        {
+          slideNumber: 1,
+          type: 'title',
+          title: 'Hero với Bảng trên nền tối',
+          bulletsOnSlide: ['Phụ đề Hero'],
+          visual: {
+            kind: 'table',
+            description: 'Hero table',
+            visualSpec: {
+              table: {
+                title: 'Tiêu đề bảng trên thẻ trắng',
+                headers: ['Cột A', 'Cột B'],
+                rows: [['Giá trị 1', 'Giá trị 2']],
+              },
+            },
+          },
+        },
+        {
+          slideNumber: 2,
+          type: 'title',
+          title: 'Hero với Danh sách trên nền tối',
+          bulletsOnSlide: ['Phụ đề Hero 2'],
+          visual: {
+            kind: 'list',
+            description: 'Hero list',
+            visualSpec: {
+              list: {
+                title: 'Mục trên thẻ trắng',
+                ordered: false,
+                items: ['Mục thứ nhất trên nền trắng', 'Mục thứ hai trên nền trắng'],
+              },
+            },
+          },
+        },
+      ],
+    };
+
+    const darkPptx = join(workDir, 'dark_hero.pptx');
+    const darkBuilder = new SlideBuilder({ theme: 'dark', skipBrowser: true });
+    await darkBuilder.build(darkHeroDeck);
+    await darkBuilder.save(darkPptx);
+
+    const JSZip = (await import('jszip')).default;
+    const darkZip = await JSZip.loadAsync(await readFile(darkPptx));
+    const s1Xml = await darkZip.file('ppt/slides/slide1.xml')!.async('string');
+    const s2Xml = await darkZip.file('ppt/slides/slide2.xml')!.async('string');
+
+    // Hero white card table title MUST NOT use light E2E8F0 on white FFFFFF
+    const pyCheck = `
+import json, sys, zipfile
+import xml.etree.ElementTree as ET
+NS = {'p': 'http://schemas.openxmlformats.org/presentationml/2006/main', 'a': 'http://schemas.openxmlformats.org/drawingml/2006/main'}
+def text_colors(xml_str):
+    root = ET.fromstring(xml_str)
+    out = {}
+    for sp in root.findall('.//p:sp', NS):
+        txt = ''.join(t.text or '' for t in sp.findall('.//a:t', NS)).strip()
+        if not txt: continue
+        cols = [c.attrib.get('val', '').upper() for c in sp.findall('.//a:rPr/a:solidFill/a:srgbClr', NS)]
+        out[txt] = cols
+    return out
+print(json.dumps({'s1': text_colors(sys.argv[1]), 's2': text_colors(sys.argv[2])}))
+`;
+    const { stdout } = await execFileAsync('python3', ['-c', pyCheck, s1Xml, s2Xml]);
+    const colorMap = JSON.parse(stdout) as {
+      s1: Record<string, string[]>;
+      s2: Record<string, string[]>;
+    };
+    expect(colorMap.s1['Tiêu đề bảng trên thẻ trắng']).toBeDefined();
+    expect(colorMap.s1['Tiêu đề bảng trên thẻ trắng']).not.toContain('E2E8F0');
+    expect(colorMap.s1['Tiêu đề bảng trên thẻ trắng']).toContain('1E3A5F');
+    expect(colorMap.s2['Mục thứ nhất trên nền trắng']).toContain('1E293B');
+    expect(colorMap.s2['Mục thứ nhất trên nền trắng']).not.toContain('F8FAFC');
+    expect(colorMap.s2['Mục thứ nhất trên nền trắng']).not.toContain('F9FAFB');
+
+    // Light theme with low-contrast primary (#93C5FD on #FFFFFF) must fall back slide title to 1E3A5F
+    const lightPptx = join(workDir, 'light_title_guard.pptx');
+    const lightBuilder = new SlideBuilder({
+      theme: 'modern',
+      palette: { primary: '93C5FD', background: 'FFFFFF' },
+      skipBrowser: true,
+    });
+    await lightBuilder.build({
+      title: 'Title Guard',
+      topic: 'Contrast',
+      totalDurationMinutes: 10,
+      slides: [
+        {
+          slideNumber: 1,
+          type: 'content',
+          title: 'Tiêu đề cần tương phản >= 4.5:1',
+          bulletsOnSlide: ['Nội dung minh họa'],
+        },
+      ],
+    });
+    await lightBuilder.save(lightPptx);
+    const lightZip = await JSZip.loadAsync(await readFile(lightPptx));
+    const lightXml = await lightZip.file('ppt/slides/slide1.xml')!.async('string');
+    const { stdout: lightOut } = await execFileAsync('python3', [
+      '-c',
+      `import json, sys, xml.etree.ElementTree as ET
+NS = {'p': 'http://schemas.openxmlformats.org/presentationml/2006/main', 'a': 'http://schemas.openxmlformats.org/drawingml/2006/main'}
+root = ET.fromstring(sys.argv[1])
+res = {(''.join(t.text or '' for t in sp.findall('.//a:t', NS)).strip()): [c.attrib.get('val','').upper() for c in sp.findall('.//a:rPr/a:solidFill/a:srgbClr', NS)] for sp in root.findall('.//p:sp', NS)}
+print(json.dumps(res))`,
+      lightXml,
+    ]);
+    const lightColors = JSON.parse(lightOut) as Record<string, string[]>;
+    expect(lightColors['Tiêu đề cần tương phản >= 4.5:1']).toContain('1E3A5F');
+  });
+
+  it('ignores null/non-string/blank bullets, bounds >5 overflowing cards above callouts, and appends truncation indicator on >7 list items', async () => {
+    const workDir = await makeTempDir('j2s-bounds-');
+    const outPptx = join(workDir, 'bounds_test.pptx');
+
+    const tenItems = Array.from({ length: 10 }, (_, idx) => `Mục quy trình số ${idx + 1}`);
+    const nineCards = Array.from({ length: 9 }, (_, idx) => `${idx + 1}. Câu hỏi thẻ số ${idx + 1}`);
+
+    const deck: SlideData = {
+      title: 'Bounds & Null Safety',
+      topic: 'Layout',
+      totalDurationMinutes: 20,
+      slides: [
+        {
+          slideNumber: 1,
+          type: 'content',
+          title: 'Slide lọc bullet null/trống',
+          bulletsOnSlide: [
+            null as unknown as string,
+            '',
+            '   ',
+            { unexpected: true } as unknown as string,
+            'Ý hợp lệ thứ nhất',
+            'Ý hợp lệ thứ hai',
+          ],
+        },
+        {
+          slideNumber: 2,
+          type: 'quiz',
+          title: 'Slide 9 thẻ + definitionBox + sources',
+          bulletsOnSlide: nineCards,
+          definitionBox: {
+            label: 'ĐỊNH NGHĨA',
+            text: 'Khái niệm quan trọng không được bị thẻ đè lên.',
+          },
+          sources: ['Nguồn kiểm tra tràn'],
+        },
+        {
+          slideNumber: 3,
+          type: 'concept',
+          title: 'Slide danh sách 10 mục',
+          bulletsOnSlide: ['Tóm tắt ngắn'],
+          visual: {
+            kind: 'list',
+            description: 'Danh sách 10 bước',
+            caption: 'Chú thích phía dưới danh sách',
+            visualSpec: {
+              list: {
+                title: '10 bước thực hiện',
+                ordered: true,
+                items: tenItems,
+              },
+            },
+          },
+          sources: ['Giáo trình chuẩn'],
+        },
+      ],
+    };
+
+    const builder = new SlideBuilder({ theme: 'education', skipBrowser: true });
+    await builder.build(deck);
+    await builder.save(outPptx);
+
+    const ooxml = await inspectPptxOoxml(outPptx);
+
+    // Slide 1: only 2 valid bullets survive, both >= 20pt
+    const s1 = ooxml.slides['ppt/slides/slide1.xml'];
+    expect(s1.bulletSizes.length).toBe(2);
+    expect(s1.bulletSizes.every((sz) => sz >= 2000)).toBe(true);
+
+    // Slide 3: >7 list items shows explicit "... và 3 mục khác" and stays strictly above caption
+    const s3 = ooxml.slides['ppt/slides/slide3.xml'];
+    expect(s3.allTexts.join(' ')).toContain('... và 3 mục khác');
+    expect(s3.allTexts.join(' ')).not.toContain('Mục quy trình số 10');
+
+    // Geometry inspection via Python across Slide 2 (degraded bullets <= defBox top <= 6.88) & Slide 3 (cards <= caption top)
+    const JSZip = (await import('jszip')).default;
+    const zip = await JSZip.loadAsync(await readFile(outPptx));
+    const s2Xml = await zip.file('ppt/slides/slide2.xml')!.async('string');
+    const s3Xml = await zip.file('ppt/slides/slide3.xml')!.async('string');
+
+    const geomScript = `
+import json, sys, xml.etree.ElementTree as ET
+NS = {'p': 'http://schemas.openxmlformats.org/presentationml/2006/main', 'a': 'http://schemas.openxmlformats.org/drawingml/2006/main'}
+EMU = 914400.0
+def shapes(xml_str):
+    root = ET.fromstring(xml_str)
+    out = []
+    for sp in root.findall('.//p:sp', NS):
+        off = sp.find('./p:spPr/a:xfrm/a:off', NS)
+        ext = sp.find('./p:spPr/a:xfrm/a:ext', NS)
+        if off is None or ext is None: continue
+        y = int(off.attrib.get('y', '0')) / EMU
+        h = int(ext.attrib.get('cy', '0')) / EMU
+        txt = ''.join(t.text or '' for t in sp.findall('.//a:t', NS)).strip()
+        out.append({'y': round(y, 3), 'bottom': round(y + h, 3), 'txt': txt})
+    return out
+print(json.dumps({'s2': shapes(sys.argv[1]), 's3': shapes(sys.argv[2])}))
+`;
+    const { stdout: geomOut } = await execFileAsync('python3', ['-c', geomScript, s2Xml, s3Xml]);
+    const geom = JSON.parse(geomOut) as {
+      s2: Array<{ y: number; bottom: number; txt: string }>;
+      s3: Array<{ y: number; bottom: number; txt: string }>;
+    };
+
+    const s2Info = ooxml.slides['ppt/slides/slide2.xml'];
+    expect(s2Info.bulletSizes.length).toBe(9);
+    expect(s2Info.bulletSizes.every((sz) => sz >= 2000)).toBe(true);
+
+    const s2DefBox = geom.s2.find((el) => el.txt.includes('ĐỊNH NGHĨA'));
+    const s2Body = geom.s2.find((el) => el.txt.includes('Câu hỏi thẻ số 1'));
+    expect(s2DefBox).toBeDefined();
+    expect(s2Body).toBeDefined();
+    expect(s2Body!.bottom).toBeLessThanOrEqual(s2DefBox!.y + 0.02);
+    expect(s2DefBox!.bottom).toBeLessThanOrEqual(6.95);
+
+    const s3Caption = geom.s3.find((el) => el.txt.includes('Chú thích phía dưới danh sách'));
+    const s3Trunc = geom.s3.find((el) => el.txt.includes('... và 3 mục khác'));
+    expect(s3Caption).toBeDefined();
+    expect(s3Trunc).toBeDefined();
+    expect(s3Trunc!.bottom).toBeLessThanOrEqual(s3Caption!.y);
+    for (const item of geom.s3.filter((el) => el.txt.startsWith('Mục quy trình số '))) {
+      expect(item.bottom).toBeLessThanOrEqual(s3Caption!.y);
+    }
+  });
+});
+

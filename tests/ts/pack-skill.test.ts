@@ -132,24 +132,26 @@ afterEach(async () => {
 });
 
 describe('validateManifests', () => {
-  it('passes against the real repository v6.1.0 manifests', () => {
+  it('passes against the real repository v6.1.1 manifests', () => {
     const result = validateManifests(REPO_ROOT);
     expect(result.errors).toEqual([]);
     expect(result.valid).toBe(true);
-    expect(result.version).toBe('6.1.0');
+    expect(result.version).toBe('6.1.1');
     expect(result.manifests.plugin?.name).toBe('lecture-slide-architect');
-    expect(result.manifests.plugin?.version).toBe('6.1.0');
-    expect(result.manifests.packageJson?.version).toBe('6.1.0');
-    expect(result.manifests.plugin?.extensions?.['com.openai']?.interface?.category).toBe(
-      'Education & Research'
-    );
-    expect(
-      result.manifests.plugin?.extensions?.['com.openai']?.interface?.shortDescription
-    ).toBe('Soạn slide 45p: PPTX & HTML');
-    expect(
-      result.manifests.plugin?.extensions?.['com.openai']?.interface?.shortDescription?.length
-    ).toBeLessThanOrEqual(30);
-    expect(result.manifests.claudePlugin?.version).toBe('6.1.0');
+    expect(result.manifests.plugin?.version).toBe('6.1.1');
+    expect(result.manifests.packageJson?.version).toBe('6.1.1');
+    const iface = result.manifests.plugin?.extensions?.['com.openai']?.interface;
+    expect(iface?.category).toBe('Education & Research');
+    expect(iface?.shortDescription).toBe('Soạn slide 45p: PPTX & HTML');
+    expect(iface?.shortDescription?.length).toBeLessThanOrEqual(30);
+    expect(iface?.displayName?.length).toBeLessThanOrEqual(30);
+    expect(iface?.longDescription?.length).toBeLessThanOrEqual(4000);
+    expect(Array.isArray(iface?.defaultPrompt)).toBe(true);
+    expect(iface?.defaultPrompt?.length).toBeLessThanOrEqual(3);
+    for (const p of iface?.defaultPrompt ?? []) {
+      expect(p.length).toBeLessThanOrEqual(128);
+    }
+    expect(result.manifests.claudePlugin?.version).toBe('6.1.1');
     expect(result.manifests.claudePlugin?.skills).toContain('./skills/');
     expect(result.manifests.marketplace?.plugins?.[0]?.source?.path).toBe('./');
     expect(result.manifests.marketplace?.plugins?.[0]?.category).toBe('Education & Research');
@@ -277,6 +279,57 @@ describe('validateManifests', () => {
     ).toBe(true);
     expect(
       result.errors.some((e: string) => e.includes('displayName') && e.includes('30'))
+    ).toBe(true);
+  });
+
+  it('rejects OpenAI defaultPrompt > 128 chars, > 3 items, empty/non-array, and longDescription > 4000 chars', async () => {
+    const tempRepo = await createRepoManifestMirror();
+    const pluginPath = join(tempRepo, 'plugin.json');
+    const baseJson = JSON.parse(await readFile(pluginPath, 'utf-8'));
+
+    // 1. Entry > 128 chars + > 3 items + longDescription > 4000 chars
+    const tooLongJson = structuredClone(baseJson);
+    tooLongJson.extensions['com.openai'].interface.defaultPrompt = [
+      'P'.repeat(129),
+      'Valid 2',
+      'Valid 3',
+      'Extra 4',
+    ];
+    tooLongJson.extensions['com.openai'].interface.longDescription = 'L'.repeat(4001);
+    await writeFile(pluginPath, JSON.stringify(tooLongJson, null, 2), 'utf-8');
+
+    const res1 = validateManifests(tempRepo);
+    expect(res1.valid).toBe(false);
+    expect(
+      res1.errors.some((e: string) => e.includes('defaultPrompt[0]') && e.includes('128'))
+    ).toBe(true);
+    expect(
+      res1.errors.some((e: string) => e.includes('defaultPrompt') && e.includes('3 items'))
+    ).toBe(true);
+    expect(
+      res1.errors.some((e: string) => e.includes('longDescription') && e.includes('4000'))
+    ).toBe(true);
+
+    // 2. Non-array defaultPrompt
+    const nonArrJson = structuredClone(baseJson);
+    nonArrJson.extensions['com.openai'].interface.defaultPrompt = 'not-an-array';
+    await writeFile(pluginPath, JSON.stringify(nonArrJson, null, 2), 'utf-8');
+
+    const res2 = validateManifests(tempRepo);
+    expect(res2.valid).toBe(false);
+    expect(
+      res2.errors.some((e: string) => e.includes('defaultPrompt') && e.includes('array'))
+    ).toBe(true);
+
+    // 3. Empty string inside defaultPrompt array
+    const emptyItemJson = structuredClone(baseJson);
+    emptyItemJson.extensions['com.openai'].interface.defaultPrompt = ['   '];
+    await writeFile(pluginPath, JSON.stringify(emptyItemJson, null, 2), 'utf-8');
+
+    const res3 = validateManifests(tempRepo);
+    expect(res3.valid).toBe(false);
+    expect(
+      res3.errors.some((e: string) => e.includes('defaultPrompt[0]') && e.includes('non-empty'))
     ).toBe(true);
   });
 
@@ -663,20 +716,23 @@ describe('packSkillZip and runPack', () => {
     expect(existsSync(outZip)).toBe(false);
   });
 
-  it('v6.1.0 real repo dual-ZIP: Gemini ZIP excludes scripts/build_pptx_mini.py while ChatGPT Plugin ZIP includes syntax-valid build_pptx_mini.py and stays < 1 MB', async () => {
+  it('v6.1.1 real repo dual-ZIP: Gemini ZIP excludes scripts/build_pptx_mini.py while ChatGPT Plugin ZIP includes syntax-valid build_pptx_mini.py and stays < 1 MB', async () => {
     const outDir = await makeTempDir('pack-v6-real-repo-');
-    const geminiZipPath = join(outDir, 'lecture-slide-architect-v6.1.0.zip');
-    const pluginZipPath = join(outDir, 'chatgpt-plugin-lecture-slide-architect-v6.1.0.zip');
+    const geminiZipPath = join(outDir, 'lecture-slide-architect-v6.1.1.zip');
+    const pluginZipPath = join(outDir, 'chatgpt-plugin-lecture-slide-architect-v6.1.1.zip');
 
-    // Verify skill directory passes strict v6.1.0 budget (<= 2750 est. tokens / <= 8800 chars)
+    // Verify skill directory passes strict v6.1.1 budget (<= 7500 total chars, <= 7000 body chars, <= 2750 est. tokens / <= 8800 chars)
     const skillDir = join(REPO_ROOT, 'skills', 'lecture-slide-architect');
     const schemaSrc = join(REPO_ROOT, 'src', 'schemas', 'slide-schema.json');
     const skillCheck = validateSkillDir(skillDir, schemaSrc);
+    const rawSkillMd = await readFile(join(skillDir, 'SKILL.md'), 'utf-8');
     expect(skillCheck.errors).toEqual([]);
     expect(skillCheck.valid).toBe(true);
     expect(skillCheck.stats.referenceCount).toBe(5);
     expect(skillCheck.stats.estimatedTokens).toBeLessThanOrEqual(2750);
     expect(skillCheck.stats.bodyChars).toBeLessThanOrEqual(8800);
+    expect(skillCheck.stats.bodyChars).toBeLessThanOrEqual(7000);
+    expect(rawSkillMd.length).toBeLessThanOrEqual(7500);
 
     // Pack Gemini App Skills ZIP directly (excludes scripts/ and *.py)
     const geminiPacked = packSkillZip(skillDir, geminiZipPath);

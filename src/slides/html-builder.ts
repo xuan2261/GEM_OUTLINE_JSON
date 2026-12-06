@@ -59,8 +59,10 @@ const HEX_COLOR_RE = /^#?[0-9A-Fa-f]{6}$/;
 const MCQ_OPTION_RE = /^\s*([A-D])[.)]\s+(.+)$/;
 const MCQ_ELIGIBLE_TYPES = new Set(['quiz', 'check_previous_mcq', 'exercise']);
 const EXPLICIT_ANSWER_LETTER_RE =
-  /(?:đáp\s*án(?:\s+đúng)?\s*(?:là)?\s*[:\-]?\s*|(?:correct(?:\s+answer)?|answer)\s*(?:is)?\s*[:\-]?\s*)([A-D])(?=\s*[.):,\-(]|\s|$)/i;
+  /(?:đáp án(?:\s+đúng)?(?:\s+là)?|(?:correct(?:\s+answer)?|answer)(?:\s+is)?)(?:\s*[:\-]\s*|\s+)([A-D])(?=\s*[.):,\-(]|\s|$)/i;
 const LEADING_ANSWER_LETTER_RE = /^\s*([A-D])(?:\s*[.):,\-(]|$)/i;
+const ALLOWED_SVG_FRAGMENT_RE = /^#[A-Za-z_][A-Za-z0-9_.:-]*$/;
+const ALLOWED_SVG_DATA_URI_RE = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]+$/i;
 const FALLBACK_SVG_MARKER_RE = /not available|Visual placeholder|Placeholder - Visual will be generated/i;
 const OPENING_OR_DIVIDER_TYPES = new Set(['title', 'session_divider', 'section']);
 const VISUAL_PRIMARY_TYPES = new Set(['diagram', 'table', 'comparison', 'workflow']);
@@ -135,30 +137,54 @@ function decodeXmlEntities(input: string): string {
 
 function isDangerousCss(rawCss: string): boolean {
   const decoded = decodeXmlEntities(rawCss).replace(/\/\*[\s\S]*?\*\//g, '');
-  const unescaped = decoded.replace(/\\([0-9a-f]{1,6})\s?/gi, (_, hex: string) => {
-    const cp = parseInt(hex, 16);
-    return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
-  });
-  return (
+  const unescaped = decoded.replace(
+    /\\(?:([0-9a-f]{1,6})\s?|([^0-9a-f\r\n]))/gi,
+    (_, hex: string | undefined, nonHex: string | undefined) => {
+      if (hex !== undefined) {
+        const cp = parseInt(hex, 16);
+        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+      }
+      return nonHex ?? '';
+    }
+  );
+  if (
     /@import\b/i.test(unescaped) ||
     /(?:javascript|vbscript)\s*:/i.test(unescaped) ||
     /expression\s*\(/i.test(unescaped) ||
-    /url\s*\(\s*["']?\s*(?:https?:|\/\/|javascript\s*:|vbscript\s*:|data\s*:\s*(?:text\/html|application\/xhtml\+xml|image\/svg\+xml))/i.test(
-      unescaped
-    )
-  );
+    /-moz-binding\s*:/i.test(unescaped) ||
+    /\bbehavior\s*:/i.test(unescaped)
+  ) {
+    return true;
+  }
+
+  const urlRe = /url\s*\(([^)]*)\)/gi;
+  let match: RegExpExecArray | null;
+  while ((match = urlRe.exec(unescaped)) !== null) {
+    const arg = match[1].trim().replace(/^(['"])([\s\S]*)\1$/, '$2').trim();
+    if (!ALLOWED_SVG_FRAGMENT_RE.test(arg)) {
+      return true;
+    }
+  }
+  if (/url\s*\(/i.test(unescaped.replace(/url\s*\([^)]*\)/gi, ''))) {
+    return true;
+  }
+
+  return false;
 }
 
 function isDangerousSvgUri(rawValue: string): boolean {
-  const compact = decodeXmlEntities(rawValue).replace(/[\u0000-\u0020\u007F]+/g, '');
-  if (!compact) return false;
-  return (
-    /^(?:javascript|vbscript|https?):/i.test(compact) ||
-    /^\/\//.test(compact) ||
-    /^data:(?:text\/html|application\/xhtml\+xml|text\/javascript|application\/javascript|image\/svg\+xml)/i.test(
-      compact
-    )
-  );
+  const decoded = decodeXmlEntities(rawValue).trim();
+  if (!decoded) return false;
+  if (/[\u0000-\u001F\u007F]/.test(decoded.replace(/[\r\n ]+/g, ''))) {
+    return true;
+  }
+  if (ALLOWED_SVG_FRAGMENT_RE.test(decoded)) {
+    return false;
+  }
+  if (ALLOWED_SVG_DATA_URI_RE.test(decoded)) {
+    return false;
+  }
+  return true;
 }
 
 interface RawTagAttr {
@@ -357,7 +383,11 @@ function isDangerousTagAttribute(localTagName: string, attr: RawTagAttr): boolea
 
   // Strip dangerous URI payloads in <animate>/<set> value attributes
   if ((localTagName === 'animate' || localTagName === 'set') && SVG_ANIM_VALUE_ATTRS.has(localAttr)) {
-    return isDangerousSvgUri(attr.value);
+    const decodedVal = decodeXmlEntities(attr.value).replace(/[\u0000-\u0020\u007F]+/g, '');
+    if (decodedVal.includes(':') || decodedVal.startsWith('//')) {
+      return isDangerousSvgUri(attr.value);
+    }
+    return false;
   }
 
   return false;
@@ -369,7 +399,7 @@ function isDangerousAnimateOrSet(rawAttrs: string): boolean {
     const localAttr = getLocalXmlName(attr.name);
     if (localAttr === 'attributename') {
       const target = getLocalXmlName(decodeXmlEntities(attr.value).trim());
-      if (/^(?:href|src|action|formaction|on[a-z]+)$/i.test(target) || /href/i.test(target)) {
+      if (/^(?:href|src|action|formaction|data|poster|srcdoc|style|on[a-z]+)$/i.test(target) || /href/i.test(target)) {
         return true;
       }
     }
@@ -378,7 +408,7 @@ function isDangerousAnimateOrSet(rawAttrs: string): boolean {
 }
 
 function isDangerousForeignObject(block: string): boolean {
-  if (/<(?:[A-Za-z_][\w.-]*:)?(?:script|iframe|object|embed|applet)\b/i.test(block)) {
+  if (/<(?:[A-Za-z_][\w.-]*:)?(?:script|iframe|object|embed|applet|meta|link|base)\b/i.test(block)) {
     return true;
   }
 
@@ -410,10 +440,10 @@ function isDangerousForeignObject(block: string): boolean {
 /**
  * Sanitize SVG markup before embedding as a base64 image (defense-in-depth).
  * Operates strictly on XML tags/elements (never mangling text nodes like "online=1"),
- * strips active scripts, processing instructions (`<?xml-stylesheet?>`), dangerous `<style>` blocks,
- * event handlers (`on*`), entity-obfuscated / external / `data:image/svg+xml` URIs,
- * namespace-prefixed active tags, and normalizes unclosed HTML `<br>` / `<hr>` inside
- * `<foreignObject>` to XML-valid `<br/>` / `<hr/>`.
+ * strips DOCTYPE/ENTITY declarations, active scripts, processing instructions (`<?xml-stylesheet?>`),
+ * dangerous `<style>` blocks, event handlers (`on*`), non-allowlisted URIs,
+ * namespace-prefixed active tags (`meta`, `link`, `base`, `iframe`, `object`, `embed`, `applet`),
+ * and normalizes unclosed HTML `<br>` / `<hr>` inside `<foreignObject>` to XML-valid `<br/>` / `<hr/>`.
  */
 export function sanitizeSvg(rawSvg: string): string {
   let svg = String(rawSvg ?? '');
@@ -421,6 +451,11 @@ export function sanitizeSvg(rawSvg: string): string {
   // Run fixed-point loop (up to 5 passes) to neutralize nested reconstruction payloads
   for (let pass = 0; pass < 5; pass++) {
     const prev = svg;
+
+    // 0. Strip <!ENTITY ...>, <!DOCTYPE ...>, and DTD declarations (before tag checks)
+    svg = svg.replace(/<!(?:ENTITY|ELEMENT|ATTLIST|NOTATION)\b[\s\S]*?>/gi, '');
+    svg = svg.replace(/<!DOCTYPE\b(?:\[[\s\S]*?\]|"[^"]*"|'[^']*'|[^>\[]+)*>/gi, '');
+    svg = svg.replace(/<!DOCTYPE[\s\S]*?>/gi, '');
 
     // 1. Strip <?xml-stylesheet ...?> and other non-<?xml?> processing instructions
     svg = svg.replace(/<\?xml-stylesheet\b[\s\S]*?\?>/gi, '');
@@ -443,13 +478,13 @@ export function sanitizeSvg(rawSvg: string): string {
     );
     svg = svg.replace(/<(?:[A-Za-z_][\w.-]*:)?script\b(?:"[^"]*"|'[^']*'|[^>"'])*\/?>/gi, '');
 
-    // 4. Strip active embedded document elements (with optional namespace prefix)
+    // 4. Strip active/embedded document and metadata elements (with optional namespace prefix)
     svg = svg.replace(
-      /<(?:[A-Za-z_][\w.-]*:)?(iframe|object|embed|applet)\b(?:"[^"]*"|'[^']*'|[^>"'])*>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?\1\s*>/gi,
+      /<(?:[A-Za-z_][\w.-]*:)?(iframe|object|embed|applet|meta|link|base)\b(?:"[^"]*"|'[^']*'|[^>"'])*>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?\1\s*>/gi,
       ''
     );
     svg = svg.replace(
-      /<(?:[A-Za-z_][\w.-]*:)?(iframe|object|embed|applet)\b(?:"[^"]*"|'[^']*'|[^>"'])*\/?>/gi,
+      /<(?:[A-Za-z_][\w.-]*:)?(iframe|object|embed|applet|meta|link|base)\b(?:"[^"]*"|'[^']*'|[^>"'])*\/?>/gi,
       ''
     );
 
@@ -574,6 +609,25 @@ function buildPaletteCssVars(palette: ColorPalette): string {
     contrastRatio('FFFFFF', safePalette.primary) >= contrastRatio('111827', safePalette.primary)
       ? '#FFFFFF'
       : '#111827';
+  const tealPillBg =
+    !dark &&
+    contrastRatio('FFFFFF', tokens.accentTeal) < 4.5 &&
+    contrastRatio('0F172A', tokens.accentTeal) < 4.5
+      ? '#0F766E'
+      : `#${tokens.accentTeal}`;
+  const amberPillBg = dark
+    ? `#${tokens.accentAmber}`
+    : contrastRatio('FFFFFF', tokens.accentAmber) >= 4.5
+      ? `#${tokens.accentAmber}`
+      : '#B45309';
+  const onTeal =
+    contrastRatio('FFFFFF', tealPillBg) >= contrastRatio('0F172A', tealPillBg)
+      ? '#FFFFFF'
+      : '#0F172A';
+  const onAmber =
+    contrastRatio('FFFFFF', amberPillBg) >= contrastRatio('0F172A', amberPillBg)
+      ? '#FFFFFF'
+      : '#0F172A';
 
   if (dark) {
     return [
@@ -585,6 +639,10 @@ function buildPaletteCssVars(palette: ColorPalette): string {
       `--accent-amber:#${tokens.accentAmber}`,
       `--accent-teal:#${tokens.accentTeal}`,
       `--accent-crimson:#${tokens.accentCrimson}`,
+      `--teal-pill-bg:${tealPillBg}`,
+      `--amber-pill-bg:${amberPillBg}`,
+      `--on-teal:${onTeal}`,
+      `--on-amber:${onAmber}`,
       `--card-bg:#${tokens.cardBg}`,
       `--card-border:#${tokens.cardBorder}`,
       `--hero-bg:#${tokens.heroBg}`,
@@ -645,6 +703,10 @@ function buildPaletteCssVars(palette: ColorPalette): string {
     `--accent-amber:#${tokens.accentAmber}`,
     `--accent-teal:#${tokens.accentTeal}`,
     `--accent-crimson:#${tokens.accentCrimson}`,
+    `--teal-pill-bg:${tealPillBg}`,
+    `--amber-pill-bg:${amberPillBg}`,
+    `--on-teal:${onTeal}`,
+    `--on-amber:${onAmber}`,
     `--card-bg:#${tokens.cardBg}`,
     `--card-border:#${tokens.cardBorder}`,
     `--hero-bg:#${tokens.heroBg}`,
@@ -865,12 +927,14 @@ function resolveTimerSeconds(slide: SlideItem): number {
   return 120;
 }
 
-function extractCorrectLetter(source: string): string | undefined {
-  const explicitMatch = source.match(EXPLICIT_ANSWER_LETTER_RE);
+export function extractCorrectLetter(source: string): string | undefined {
+  const normalized = String(source ?? '').replace(/\s+/g, ' ').trim();
+  if (!normalized) return undefined;
+  const explicitMatch = normalized.match(EXPLICIT_ANSWER_LETTER_RE);
   if (explicitMatch) {
     return explicitMatch[1].toUpperCase();
   }
-  const leadingMatch = source.match(LEADING_ANSWER_LETTER_RE);
+  const leadingMatch = normalized.match(LEADING_ANSWER_LETTER_RE);
   if (leadingMatch) {
     return leadingMatch[1].toUpperCase();
   }
@@ -1447,9 +1511,22 @@ html, body {
 .slide--hero.archetype-hero-cover .slide-number-tag {
   color: var(--hero-muted);
 }
-.slide--hero.archetype-hero-cover .visual-frame {
+.slide--hero.archetype-hero-cover .visual-frame,
+.slide--hero .visual-frame {
   background: #FFFFFF;
-  color: #1E293B;
+  color: #0F172A;
+  --bg: #FFFFFF;
+  --text: #0F172A;
+  --heading-fg: #1E3A5F;
+  --muted: #475569;
+  --surface: #F1F6F9;
+  --surface-alt: #EDF3F7;
+  --border: #CBD5E1;
+  --card-bg: #F8FAFC;
+  --card-border: #CBD5E1;
+  --table-border: #94A3B8;
+  --table-stripe: #F8FAFC;
+  --table-hover: #E6F0F6;
   border: 2px solid var(--card-border);
   border-top: 5px solid var(--accent-amber);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
@@ -1619,12 +1696,40 @@ html, body {
   flex-shrink: 0;
 }
 .tile-card:nth-child(3n + 2) .tile-num {
-  background: var(--accent-teal);
-  color: #FFFFFF;
+  background: var(--teal-pill-bg, var(--accent-teal));
+  color: var(--on-teal);
 }
 .tile-card:nth-child(3n + 3) .tile-num {
-  background: var(--accent-amber);
-  color: #FFFFFF;
+  background: var(--amber-pill-bg, #B45309);
+  color: var(--on-amber);
+}
+.slide-text-col.has-tiles-and-callouts {
+  gap: clamp(5px, 0.68vh, 8px);
+}
+.slide-text-col.has-tiles-and-callouts .cards-grid-list {
+  gap: clamp(4px, 0.55vh, 6px);
+}
+.slide-text-col.has-tiles-and-callouts .tile-card {
+  gap: 8px;
+  padding: clamp(5px, 0.62vw, 8px) clamp(9px, 1vw, 12px);
+  font-size: clamp(11.5px, 1.06vw, 15px);
+  line-height: 1.3;
+}
+.slide-text-col.has-tiles-and-callouts .tile-num {
+  min-width: 22px;
+  height: 22px;
+}
+.slide-text-col.has-tiles-and-callouts .callout-card {
+  padding: clamp(5px, 0.58vw, 8px) clamp(9px, 1vw, 12px);
+  font-size: clamp(11px, 0.96vw, 13.5px);
+  line-height: 1.3;
+}
+.slide-text-col.has-tiles-and-callouts .callout-label {
+  font-size: clamp(9.5px, 0.85vw, 11.5px);
+  margin-bottom: 2px;
+}
+.slide-text-col.has-tiles-and-callouts .callout-items {
+  gap: 2px;
 }
 .quiz-question-list {
   margin: 0;
@@ -1654,8 +1759,8 @@ html, body {
   min-width: 24px;
   height: 24px;
   border-radius: 6px;
-  background: var(--accent-amber);
-  color: #FFFFFF;
+  background: var(--amber-pill-bg, #B45309);
+  color: var(--on-amber);
   font-weight: 800;
   font-size: 0.85em;
   flex-shrink: 0;
@@ -1779,9 +1884,9 @@ html, body {
 .mcq-reveal-btn {
   padding: 6px 14px;
   border-radius: 7px;
-  border: 1px solid var(--accent-teal);
-  background: var(--accent-teal);
-  color: #FFFFFF;
+  border: 1px solid var(--teal-pill-bg, var(--accent-teal));
+  background: var(--teal-pill-bg, var(--accent-teal));
+  color: var(--on-teal);
   font-family: inherit;
   font-size: clamp(11px, 1.05vw, 14px);
   font-weight: 700;
@@ -1803,6 +1908,10 @@ html, body {
   margin-bottom: 6px;
   font-size: clamp(11px, 1vw, 13.5px);
   letter-spacing: 0.02em;
+}
+.qa-answer-preamble {
+  margin: 0 0 6px;
+  font-weight: 600;
 }
 .qa-answer-list {
   margin: 0;
@@ -1829,8 +1938,8 @@ html, body {
   min-width: 21px;
   height: 21px;
   border-radius: 6px;
-  background: var(--accent-teal);
-  color: #FFFFFF;
+  background: var(--teal-pill-bg, var(--accent-teal));
+  color: var(--on-teal);
   font-weight: 800;
   font-size: 0.85em;
   flex-shrink: 0;
@@ -1896,6 +2005,9 @@ html, body {
   padding: clamp(7px, 0.8vw, 11px) clamp(9px, 1vw, 14px);
   text-align: left;
   vertical-align: top;
+}
+.native-table td {
+  color: var(--text);
 }
 .native-table thead th {
   background: var(--table-header-bg);
@@ -1977,6 +2089,10 @@ ol.native-list li::before {
   border: 1px solid var(--border);
   font-size: clamp(10px, 0.95vw, 13px);
   color: var(--text);
+}
+.visual-anchor {
+  font-size: 11px;
+  color: var(--muted);
 }
 .visual-caption {
   margin-top: 8px;
@@ -2512,10 +2628,18 @@ export class HtmlBuilder {
     const slideType = slide.type || 'content';
     const lines: string[] = [];
 
-    if (Array.isArray(slide.bulletsOnSlide) && slide.bulletsOnSlide.length > 0) {
-      lines.push(...slide.bulletsOnSlide.map((b) => String(b ?? '')));
-    } else if (slide.objective && OPENING_OR_DIVIDER_TYPES.has(slideType)) {
-      lines.push(slide.objective);
+    const cleanBullets = Array.isArray(slide.bulletsOnSlide)
+      ? slide.bulletsOnSlide
+          .filter((b): b is string => typeof b === 'string')
+          .map((b) => b.trim())
+          .filter(Boolean)
+      : [];
+
+    if (cleanBullets.length > 0) {
+      lines.push(...cleanBullets);
+    } else if (typeof slide.objective === 'string' && OPENING_OR_DIVIDER_TYPES.has(slideType)) {
+      const obj = slide.objective.trim();
+      if (obj) lines.push(obj);
     }
 
     if (
@@ -2524,7 +2648,12 @@ export class HtmlBuilder {
       Array.isArray(slide.sources) &&
       slide.sources.length > 0
     ) {
-      lines.push(...slide.sources.map((s) => String(s ?? '')));
+      lines.push(
+        ...slide.sources
+          .filter((s): s is string => typeof s === 'string')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      );
     }
 
     return lines;
@@ -2728,7 +2857,7 @@ export class HtmlBuilder {
         : '';
 
     const anchorHtml = visual.sourceAnchor?.trim()
-      ? `<div style="font-size:11px;color:var(--muted);">${escapeHtml(visual.sourceAnchor.trim())}</div>`
+      ? `<div class="visual-anchor">${escapeHtml(visual.sourceAnchor.trim())}</div>`
       : '';
 
     return `<div class="visual-fallback-card">
@@ -2743,25 +2872,39 @@ export class HtmlBuilder {
   /**
    * Parse multi-item numbered answer strings (e.g. "1. ... 2. ... 3. ... 4. ...") into
    * cleanly formatted multi-line Q&A answer cards so answers are NEVER squashed onto 1 raw line.
-   * Single-item answers stay inline verbatim (`<strong>Đáp án:</strong> ...`).
+   * Single-item answers or non-sequential prose ratios (e.g. "tỉ số 1: 2 và 3: 4") stay inline verbatim.
    */
   private renderFormattedAnswerBody(answerText: string, labelText: string): string {
     const trimmed = answerText.trim();
-    // Detect >= 2 numbered segments: "1. ... 2. ...", "Câu 1: ... Câu 2: ...", or multiline "1) ...\n2) ..."
+    // Detect >= 2 sequentially numbered segments starting at 1: "1. ... 2. ...", "Câu 1: ... Câu 2: ..."
     const multiNumRe = /(?:^|\s|;|\n)(?:Câu\s*)?(\d{1,2})[.:)]\s+/gi;
     const matches = [...trimmed.matchAll(multiNumRe)];
+    const seqMatches: RegExpMatchArray[] = [];
+    let expectedNum = 1;
+    for (const m of matches) {
+      if (parseInt(m[1], 10) === expectedNum) {
+        seqMatches.push(m);
+        expectedNum++;
+      }
+    }
 
-    if (matches.length >= 2) {
+    if (seqMatches.length >= 2) {
+      const firstMatchIdx = seqMatches[0].index ?? 0;
+      const preamble = trimmed.slice(0, firstMatchIdx).trim();
       const qaItems: Array<{ num: string; text: string }> = [];
-      for (let i = 0; i < matches.length; i++) {
-        const startIdx = (matches[i].index ?? 0) + matches[i][0].length;
-        const endIdx = i + 1 < matches.length ? (matches[i + 1].index ?? trimmed.length) : trimmed.length;
+      for (let i = 0; i < seqMatches.length; i++) {
+        const startIdx = (seqMatches[i].index ?? 0) + seqMatches[i][0].length;
+        const endIdx =
+          i + 1 < seqMatches.length ? (seqMatches[i + 1].index ?? trimmed.length) : trimmed.length;
         const segText = trimmed.slice(startIdx, endIdx).replace(/[;\s]+$/, '').trim();
         if (segText) {
-          qaItems.push({ num: matches[i][1], text: segText });
+          qaItems.push({ num: seqMatches[i][1], text: segText });
         }
       }
       if (qaItems.length >= 2) {
+        const preambleHtml = preamble
+          ? `<div class="qa-answer-preamble">${escapeHtml(preamble)}</div>`
+          : '';
         const itemsHtml = qaItems
           .map(
             (item) =>
@@ -2773,6 +2916,7 @@ export class HtmlBuilder {
           .join('');
         return (
           `<div class="qa-answer-header"><strong>${escapeHtml(labelText)}</strong></div>` +
+          preambleHtml +
           `<ol class="qa-answer-list">${itemsHtml}</ol>`
         );
       }
@@ -2871,10 +3015,13 @@ export class HtmlBuilder {
             const trimmed = bullet.trim();
             const isSub = trimmed.startsWith('- ') || trimmed.startsWith('– ');
             const content = isSub ? trimmed.slice(2).trim() : trimmed;
+            const leadingMatch = content.match(/^(?:câu\s*)?(\d{1,2})\s*(?:[.):]\s*|-\s+)(.+)$/i);
+            const badgeLabel = leadingMatch ? leadingMatch[1] : String(idx + 1);
+            const displayText = leadingMatch ? leadingMatch[2].trim() : content;
             return (
               `<li class="tile-card">` +
-              `<span class="tile-num">${idx + 1}</span>` +
-              `<span>${escapeHtml(content)}</span>` +
+              `<span class="tile-num">${escapeHtml(badgeLabel)}</span>` +
+              `<span>${escapeHtml(displayText)}</span>` +
               `</li>`
             );
           })
@@ -2886,10 +3033,13 @@ export class HtmlBuilder {
             const trimmed = bullet.trim();
             const isSub = trimmed.startsWith('- ') || trimmed.startsWith('– ');
             const content = isSub ? trimmed.slice(2).trim() : trimmed;
+            const leadingMatch = content.match(/^(?:câu\s*)?(\d{1,2})\s*(?:[.):]\s*|-\s+)(.+)$/i);
+            const badgeLabel = leadingMatch ? leadingMatch[1] : String(idx + 1);
+            const displayText = leadingMatch ? leadingMatch[2].trim() : content;
             return (
               `<li class="quiz-question-card">` +
-              `<span class="quiz-q-badge">${idx + 1}</span>` +
-              `<span>${escapeHtml(content)}</span>` +
+              `<span class="quiz-q-badge">${escapeHtml(badgeLabel)}</span>` +
+              `<span>${escapeHtml(displayText)}</span>` +
               `</li>`
             );
           })
@@ -3148,8 +3298,14 @@ export class HtmlBuilder {
       ? `<div class="hero-accent-bar" aria-hidden="true"></div><h1 class="slide-title">${escapeHtml(slide.title)}</h1>`
       : '';
 
+    const hasTilesAndCallouts =
+      bodyHtml.includes('class="cards-grid-list"') && bodyHtml.includes('class="callout-card');
+    const textColClass = hasTilesAndCallouts
+      ? 'slide-text-col has-tiles-and-callouts'
+      : 'slide-text-col';
+
     const textColHtml = hasTextCol
-      ? `<div class="slide-text-col">${heroTitleHtml}${bodyHtml}</div>`
+      ? `<div class="${textColClass}">${heroTitleHtml}${bodyHtml}</div>`
       : '';
 
     const notesSourceHtml = this.renderPresenterNotesSource(slide);

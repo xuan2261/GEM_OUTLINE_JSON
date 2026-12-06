@@ -214,8 +214,9 @@ export function resolveLayoutArchetype(
  * Get layout configuration for a slide type.
  */
 export function getLayout(slideType: string): LayoutConfig {
-  return Object.prototype.hasOwnProperty.call(LAYOUTS, slideType)
-    ? LAYOUTS[slideType]
+  const normType = typeof slideType === 'string' ? slideType.trim().toLowerCase() : 'content';
+  return Object.prototype.hasOwnProperty.call(LAYOUTS, normType)
+    ? LAYOUTS[normType]
     : DEFAULT_LAYOUT;
 }
 
@@ -240,8 +241,9 @@ export function resolveEffectiveLayout(
   layoutIntent?: LayoutIntentHint,
   visualKind?: string
 ): LayoutConfig {
-  const base = getLayout(slideType);
-  const archetype = resolveLayoutArchetype(slideType, hasVisualContent, layoutIntent, visualKind);
+  const normType = typeof slideType === 'string' ? slideType.trim().toLowerCase() : 'content';
+  const base = getLayout(normType);
+  const archetype = resolveLayoutArchetype(normType, hasVisualContent, layoutIntent, visualKind);
 
   if (!hasVisualContent) {
     const expandedBodyWidth =
@@ -257,7 +259,7 @@ export function resolveEffectiveLayout(
   }
 
   if (archetype === 'hero-cover') {
-    const isTitle = slideType === 'title';
+    const isTitle = normType === 'title';
     return {
       archetype: 'hero-cover',
       title: {

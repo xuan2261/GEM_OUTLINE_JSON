@@ -14,6 +14,9 @@ import {
   exportPptMasterHandoff,
   formatPptMasterHandoff,
 } from '../../src/slides/index.js';
+import { extractCorrectLetter } from '../../src/slides/html-builder.js';
+import { hasLatexInlineMath, hasMathContent } from '../../src/slides/ppt-master-exporter.js';
+import { resolveChromiumPath } from '../../src/visual/html-generator.js';
 import { Pipeline } from '../../src/pipeline.js';
 import { normalizeDeck } from '../../src/normalizer.js';
 import type { SlideData } from '../../src/schema-validator.js';
@@ -1259,3 +1262,199 @@ describe('v6.0.1 regressions: SVG sanitization, fallback guard, security, contra
     expect(createHash('sha256').update(inlineJs!, 'utf8').digest('base64')).toBe(cspHash);
   });
 });
+
+describe('Worker 3 html-builder, SVG sanitizer & ppt-master-exporter regressions', () => {
+  it('extractCorrectLetter handles 3,500+ adversarial spaces linearly without ReDoS (< 20ms)', () => {
+    const validSlow = `Đáp án đúng${' '.repeat(3500)}: C. Giải thích ngắn`;
+    const nonMatchingSlow = `Đáp án đúng${' '.repeat(3500)} không có chữ cái hợp lệ X`;
+
+    const t0 = performance.now();
+    const matched = extractCorrectLetter(validSlow);
+    const unmatched = extractCorrectLetter(nonMatchingSlow);
+    const elapsedMs = performance.now() - t0;
+
+    expect(matched).toBe('C');
+    expect(unmatched).toBeUndefined();
+    expect(elapsedMs).toBeLessThan(20);
+  });
+
+  it('sanitizeSvg blocks <!DOCTYPE>, <!ENTITY>, <meta>, <link>, <base>, @i\\mport, and dangerous URI schemes while preserving #fragment refs', () => {
+    const malicious = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">
+      <!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+      <defs>
+        <marker id="arrow"><path d="M0 0 L10 5 L0 10 Z"/></marker>
+        <style>@i\\mport url("https://evil.example/a.css"); .ok{fill:url(#grad1);}</style>
+        <linearGradient id="grad1"><stop offset="0%" stop-color="#0F766E"/></linearGradient>
+      </defs>
+      <meta http-equiv="refresh" content="0;url=https://evil.example"/>
+      <link rel="stylesheet" href="https://evil.example/b.css"/>
+      <base href="https://evil.example/"/>
+      <foreignObject width="100" height="40"><meta charset="utf-8"/><div>bad</div></foreignObject>
+      <a href="file:///etc/passwd"><text x="10" y="20">File</text></a>
+      <image href="ftp://evil.example/x.png" width="10" height="10"/>
+      <image href="blob:https://evil.example/123" width="10" height="10"/>
+      <use href="data:text/xml,&lt;svg/&gt;"/>
+      <path d="M10 10 L90 10" marker-end="url(#arrow)" style="stroke:#000"/>
+      <use href="#arrow"/>
+    </svg>`;
+
+    const cleaned = sanitizeSvg(malicious);
+    expect(cleaned).not.toMatch(/<!DOCTYPE/i);
+    expect(cleaned).not.toMatch(/<!ENTITY/i);
+    expect(cleaned).not.toMatch(/<meta\b/i);
+    expect(cleaned).not.toMatch(/<link\b/i);
+    expect(cleaned).not.toMatch(/<base\b/i);
+    expect(cleaned).not.toMatch(/@i\\?mport/i);
+    expect(cleaned).not.toMatch(/file:\/\/\//i);
+    expect(cleaned).not.toMatch(/ftp:\/\//i);
+    expect(cleaned).not.toMatch(/blob:/i);
+    expect(cleaned).not.toMatch(/data:text\/xml/i);
+    expect(cleaned).toContain('marker-end="url(#arrow)"');
+    expect(cleaned).toContain('href="#arrow"');
+  });
+
+  it('enforces dark-mode --on-teal/--on-amber/hero ink tokens, avoids [1] Câu 1 double-numbering, preserves Q&A preambles, and skips ratio splitting', async () => {
+    const deck: SlideData = {
+      title: 'Dark Contrast & Quiz Format',
+      topic: 'QA',
+      totalDurationMinutes: 20,
+      slides: [
+        {
+          slideNumber: 1,
+          type: 'title',
+          title: 'Hero Dark với Bảng trắng',
+          bulletsOnSlide: ['', '   ', 'Phụ đề hợp lệ'],
+          visual: {
+            kind: 'table',
+            description: 'Hero visual table',
+            visualSpec: {
+              table: {
+                title: 'Bảng trong Hero',
+                headers: ['Thông số', 'Giá trị'],
+                rows: [['Tần số', '50 Hz']],
+              },
+            },
+          },
+        },
+        {
+          slideNumber: 2,
+          type: 'quiz',
+          title: 'Kiểm tra đánh số & Q&A',
+          bulletsOnSlide: [
+            '',
+            'Câu 1. Mạch đếm đồng bộ dùng chung tín hiệu nào?',
+            'Câu 3. Tại sao ưu tiên flip-flop kích sườn?',
+          ],
+          miniCheck: {
+            question: 'Giải thích ngắn',
+            answer: 'Lưu ý chung trước khi liệt kê: 1. Chung xung CLK 2. Không trễ gợn sóng',
+          },
+        },
+        {
+          slideNumber: 3,
+          type: 'quiz',
+          title: 'Không tách tỉ số prose thành danh sách',
+          bulletsOnSlide: ['Câu hỏi tỉ số'],
+          miniCheck: {
+            question: 'Tỉ số truyền đạt?',
+            answer: 'Tỉ số truyền đạt là 1: 2 và 3: 4 theo thiết kế.',
+          },
+        },
+      ],
+    };
+
+    const darkHtml = await new HtmlBuilder({ theme: 'dark' }).build(deck);
+    expect(darkHtml).toContain('--on-teal:#0F172A');
+    expect(darkHtml).toContain('--on-amber:#0F172A');
+    expect(darkHtml).toMatch(/\.slide--hero[\s\S]*?\.visual-frame[\s\S]*?--text:\s*#0F172A/);
+    expect(darkHtml).toMatch(/\.slide--hero[\s\S]*?\.visual-frame[\s\S]*?--heading-fg:\s*#1E3A5F/);
+
+    const lightHtml = await new HtmlBuilder({ theme: 'education' }).build(deck);
+    expect(lightHtml).toContain('--amber-pill-bg:#B45309');
+    expect(lightHtml).toContain('--on-amber:#FFFFFF');
+
+    // No "[1] Câu 1." double-numbering; non-sequential ordinal "3" preserved cleanly
+    expect(darkHtml).not.toContain('Câu 1. Mạch đếm');
+    expect(darkHtml).toContain('Mạch đếm đồng bộ dùng chung tín hiệu nào?');
+    expect(darkHtml).toContain('>3<');
+    expect(darkHtml).toContain('Tại sao ưu tiên flip-flop kích sườn?');
+
+    // Q&A preamble preserved and numbered items parsed; prose ratios NOT split
+    expect(darkHtml).toContain('qa-answer-preamble');
+    expect(darkHtml).toContain('Lưu ý chung trước khi liệt kê:');
+    expect(darkHtml).toContain('Chung xung CLK');
+    expect(darkHtml).toContain('Không trễ gợn sóng');
+    expect(darkHtml).toContain('Tỉ số truyền đạt là 1: 2 và 3: 4 theo thiết kế.');
+    const olAnswerLists = (darkHtml.match(/<ol class="qa-answer-list">/g) || []).length;
+    expect(olAnswerLists).toBe(1);
+
+    // Blank bullets skipped cleanly on Slide 1 hero
+    expect(darkHtml).toContain('Phụ đề hợp lệ');
+  });
+
+  it('hasLatexInlineMath and hasMathContent scan unbalanced 16k+ strings linearly (< 20ms)', () => {
+    const adversarial = `$1${'+'.repeat(16000)}a`;
+    const t0 = performance.now();
+    const inlineMatched = hasLatexInlineMath(adversarial);
+    const slideMatched = hasMathContent({ bulletsOnSlide: [adversarial] });
+    const elapsedMs = performance.now() - t0;
+
+    expect(inlineMatched).toBe(false);
+    expect(slideMatched).toBe(false);
+    expect(elapsedMs).toBeLessThan(20);
+    expect(hasLatexInlineMath('Công thức $a + b = c$ hợp lệ')).toBe(true);
+    expect(hasMathContent({ bulletsOnSlide: ['Tổng $x_1 + x_2$'] })).toBe(true);
+  });
+
+  it('golden he_thong_so_dem_45m_v6 Slide 10 applies compact class and fits 1280x720 with zero overflow', async () => {
+    const rawGolden = JSON.parse(await readFile(GOLDEN_V6_PATH, 'utf-8')) as Record<string, unknown>;
+    const deck = normalizeDeck(rawGolden);
+    const html = await new HtmlBuilder({ theme: 'education' }).build(deck);
+    expect(html).toContain('has-tiles-and-callouts');
+
+    const chromeExe = resolveChromiumPath();
+    if (!chromeExe || process.env.SKIP_SVG_CHROMIUM === '1') {
+      return;
+    }
+
+    const workDir = await makeTempDir('j2s-slide10-fit-');
+    const htmlPath = join(workDir, 'golden_v6.html');
+    await writeFile(htmlPath, html, 'utf-8');
+
+    const puppeteer = await import('puppeteer');
+    const browser = await puppeteer.default.launch({
+      headless: true,
+      executablePath: chromeExe,
+      args: process.env.ALLOW_NO_SANDBOX === '1' ? ['--no-sandbox', '--disable-setuid-sandbox'] : [],
+    });
+    try {
+      const page = await browser.newPage();
+      await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1 });
+      await page.goto(`file://${htmlPath}`, { waitUntil: 'domcontentloaded' });
+      const report: Array<{ slide: number; scrollH: number; clientH: number; overflow: number }> = [];
+      for (let i = 0; i < deck.slides.length; i++) {
+        if (i > 0) await page.click('#btn-next');
+        const item = await page.evaluate((idx) => {
+          const el = document.querySelectorAll('.slide')[idx] as HTMLElement;
+          const tc = el.querySelector('.slide-text-col') as HTMLElement | null;
+          return {
+            slide: idx + 1,
+            scrollH: tc ? tc.scrollHeight : el.scrollHeight,
+            clientH: tc ? tc.clientHeight : el.clientHeight,
+            overflow: tc
+              ? Math.max(0, tc.scrollHeight - tc.clientHeight)
+              : Math.max(0, el.scrollHeight - el.clientHeight),
+          };
+        }, i);
+        report.push(item);
+      }
+      for (const item of report) {
+        expect(item.clientH, `Slide ${item.slide} not active`).toBeGreaterThan(0);
+        expect(item.overflow, `Slide ${item.slide} overflowed`).toBe(0);
+      }
+    } finally {
+      await browser.close();
+    }
+  }, 45000);
+});
+

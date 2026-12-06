@@ -45,12 +45,61 @@ const MATH_SYMBOL_RE = new RegExp(
     '\\b(?:sin|cos|tan|log|ln)(?:_?\\d+)?\\s*\\(',
     '\\b(?:log_?\\d+)\\b',
     '\\bfrac\\s*[({]',
-    '(?<!\\\\)\\$(?:[A-Za-z\\\\](?:[^$\\n]*[^\\s$\\n])?|\\d[^$\\n]*[\\\\^_=+*/<>][^$\\n]*[^\\s$\\n])\\$',
     '[A-Za-z0-9_)\\]]+\\s*=\\s*[^=\\n]*\\b(?:XOR|mod)\\b',
     '\\b[A-Za-z0-9_)\\]]+\\s+(?:XOR|mod)\\s+[A-Za-z0-9_(~\\[]+',
     '(?:[A-Za-z0-9_)\\]]\\s*[+−*/]\\s*[A-Za-z0-9_(~]+\\s*=|=\\s*[^=\\n]*[+−*/]\\s*[A-Za-z0-9_(])',
   ].join('|')
 );
+
+function isUnescapedDollar(text: string, idx: number): boolean {
+  let backslashes = 0;
+  for (let i = idx - 1; i >= 0 && text[i] === '\\'; i--) {
+    backslashes++;
+  }
+  return backslashes % 2 === 0;
+}
+
+/**
+ * Linear O(N) scan for inline LaTeX `$...$` segments (prevents ReDoS backtracking on long unclosed `$` runs).
+ */
+export function hasLatexInlineMath(text: string): boolean {
+  let i = 0;
+  const len = text.length;
+  while (i < len) {
+    const open = text.indexOf('$', i);
+    if (open === -1) return false;
+    if (!isUnescapedDollar(text, open)) {
+      i = open + 1;
+      continue;
+    }
+
+    let searchFrom = open + 1;
+    let close = -1;
+    while (searchFrom < len) {
+      const candidate = text.indexOf('$', searchFrom);
+      if (candidate === -1) return false;
+      if (isUnescapedDollar(text, candidate)) {
+        close = candidate;
+        break;
+      }
+      searchFrom = candidate + 1;
+    }
+    if (close === -1) return false;
+
+    const inner = text.slice(open + 1, close);
+    if (
+      inner.length > 0 &&
+      !inner.includes('\n') &&
+      !/\s$/.test(inner) &&
+      (/^[A-Za-z\\]/.test(inner) || (/^\d/.test(inner) && /[\\^_=+*/<>]/.test(inner)))
+    ) {
+      return true;
+    }
+
+    i = close;
+  }
+  return false;
+}
 
 /**
  * Build a Markdown fenced code delimiter strictly longer than any backtick run
@@ -197,19 +246,28 @@ function collectSpecTextValues(node: unknown, out: string[]): void {
   }
 }
 
-function hasMathContent(slide: SlideItem): boolean {
+export function hasMathContent(slide: SlideItem): boolean {
   const chunks: string[] = [];
   if (slide.title) chunks.push(slide.title);
   if (slide.objective) chunks.push(slide.objective);
-  if (Array.isArray(slide.bulletsOnSlide)) chunks.push(...slide.bulletsOnSlide);
+  if (Array.isArray(slide.bulletsOnSlide)) {
+    for (const b of slide.bulletsOnSlide) {
+      if (typeof b === 'string') chunks.push(b);
+    }
+  }
   if (slide.definitionBox?.text) chunks.push(slide.definitionBox.text);
-  if (Array.isArray(slide.rememberBox?.items)) chunks.push(...slide.rememberBox.items);
+  if (Array.isArray(slide.rememberBox?.items)) {
+    for (const item of slide.rememberBox.items) {
+      if (typeof item === 'string') chunks.push(item);
+    }
+  }
   if (slide.visual?.description) chunks.push(slide.visual.description);
   if (slide.visual?.renderDescription) chunks.push(slide.visual.renderDescription);
   if (slide.visual?.visualSpec) {
     collectSpecTextValues(slide.visual.visualSpec, chunks);
   }
-  return MATH_SYMBOL_RE.test(chunks.join('\n'));
+  const joined = chunks.join('\n');
+  return MATH_SYMBOL_RE.test(joined) || hasLatexInlineMath(joined);
 }
 
 function slugifyDeckName(name: string): string {

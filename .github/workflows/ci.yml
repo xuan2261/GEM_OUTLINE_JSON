@@ -42,7 +42,7 @@ jobs:
       - name: Validate skill, manifests & dual-ZIP contract
         run: node scripts/pack-skill.mjs --check-only
 
-      - name: Lint golden v6 45-min fixture (13 checks, strict)
+      - name: Lint golden v6 45-min fixture (16 checks, strict)
         run: node scripts/lint-gem-output.mjs evals/golden/he_thong_so_dem_45m_v6.stage4a.json --strict --session-minutes 45
 
   python-and-mini-builder:

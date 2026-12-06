@@ -135,7 +135,7 @@ afterEach(async () => {
 describe('lint-gem-output Metric #13 (session-slide-cap)', () => {
   it('passes a 45-min session with 12 slides (Buổi 1)', () => {
     const report = lintDeck(buildParsedDeck(12, 'Buổi 1'));
-    expect(report.version).toBe('v6.1.0 (45-min default)');
+    expect(report.version).toBe('v6.1.1 (45-min default)');
     expect(report.sessionMinutes).toBe(45);
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
@@ -328,8 +328,9 @@ describe('lint-gem-output v5.1.1 security & parity regressions', () => {
     expect(report.metrics.bulletCount.label).toBe('Bullet count (2–5 visual; 3–6 text; 0–6 L1)');
     expect(report.metrics.bulletCount.status).toBe('PASS');
 
-    // Core content slide with 2 bullets must still trigger a bullet-count warning
+    // Text-led core content slide (non-academic visual.kind) with 2 bullets must still trigger a bullet-count warning
     const coreSlide = makeValidSlide(1, 'Buổi 1');
+    coreSlide.visual.kind = 'text';
     coreSlide.bulletsOnSlide = ['Bullet 1 ngắn gọn.', 'Bullet 2 ngắn gọn.'];
     const coreReport = lintDeck({
       formatLabel: 'JSON (Stage 4A batch)',
@@ -467,7 +468,7 @@ describe('lint-gem-output v6.0.0 defaultStyle & visualSpec hardening', () => {
     expect(parsed.defaultStyle?.layout?.marginPx).toBe(30);
 
     const report = lintDeck(parsed);
-    expect(report.version).toBe('v6.1.0 (45-min default)');
+    expect(report.version).toBe('v6.1.1 (45-min default)');
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
     expect(report.metrics.safeMargin).toEqual({
@@ -556,7 +557,7 @@ describe('lint-gem-output v6.1.0 golden fixtures & hardening', () => {
     const goldenV6Path = join(REPO_ROOT, 'evals', 'golden', 'he_thong_so_dem_45m_v6.stage4a.json');
     const report = runLinterCliJson([goldenV6Path, '--strict']);
 
-    expect(report.version).toBe('v6.1.0 (45-min default)');
+    expect(report.version).toBe('v6.1.1 (45-min default)');
     expect(report.passed).toBe(true);
     expect(report.slideCount).toBe(10);
     expect(report.errorCount).toBe(0);
@@ -743,8 +744,11 @@ describe('lint-gem-output v6.1.0 golden fixtures & hardening', () => {
 
 describe('lint-gem-output v6.1.0 16-gate semantic quality & visual-heavy bullets', () => {
   it('allows 2–5 bullets on visual-heavy core types and 3–6 on text-led core/closing types without filler padding', () => {
-    for (const vt of ['diagram', 'table', 'comparison', 'architecture', 'chart', 'timeline', 'process', 'equation']) {
+    for (const vt of ['diagram', 'table', 'comparison', 'mechanism', 'workflow']) {
       expect(VISUAL_HEAVY_SLIDE_TYPES.has(vt)).toBe(true);
+    }
+    for (const nonCanonical of ['architecture', 'chart', 'timeline', 'process', 'equation']) {
+      expect(VISUAL_HEAVY_SLIDE_TYPES.has(nonCanonical)).toBe(false);
     }
 
     // Visual-heavy slides with 2 bullets PASS cleanly under strict mode
@@ -1267,5 +1271,534 @@ describe('lint-gem-output v6.1.0 16-gate semantic quality & visual-heavy bullets
     expect(errorRules.has('layout-monotony')).toBe(true);
   });
 });
+
+describe('lint-gem-output v6.1.1 gate accuracy & recursion hardening', () => {
+  it('excludes visual.kind "text" and "none" from Gate 14 (distinctRenderDescription) and Gate 16b (visual-captions)', () => {
+    // Deck of 6 slides: 3 academic diagram slides with captions + 3 non-visual "text" slides with identical prose and no captions
+    const mixedSlides = Array.from({ length: 6 }, (_, idx) => {
+      const s = makeValidSlide(idx + 1, 'Buổi 1') as Record<string, unknown>;
+      if (idx >= 3) {
+        s.bulletsOnSlide = [
+          'Khái niệm cơ bản về hệ thống số và phép biểu diễn nhị phân.',
+          'Quy ước đọc trọng số từ bit MSB sang bit LSB trên thanh ghi.',
+          'Ứng dụng trong phân tích trạng thái phần cứng số cơ bản.',
+        ];
+        s.visual = {
+          kind: 'text',
+          mode: 'conceptual',
+          description: 'Khối văn bản thuần không có hình minh họa.',
+          altText: 'Khối văn bản thuần không có hình minh họa.',
+          renderDescription: 'Khối văn bản thuần không có hình minh họa.',
+          layoutIntent: { twoColumn: false, visualPercent: 20 + idx * 5 },
+        };
+      }
+      return s;
+    });
+
+    const mixedReport = lintDeck(
+      {
+        formatLabel: 'JSON (Full deck)',
+        isFullDeck: true,
+        totalSlidesDeclared: 6,
+        deckName: 'Mixed Text Visual Deck',
+        defaultStyle: { layout: { marginPx: 30 } },
+        theme: 'education',
+        slides: mixedSlides,
+      },
+      { strict: true }
+    );
+    expect(mixedReport.errorCount).toBe(0);
+    expect(mixedReport.warningCount).toBe(0);
+    // Only the 3 diagram slides count toward Gate 14 and Gate 16b
+    expect(mixedReport.metrics.distinctRenderDescription.passed).toBe(3);
+    expect(mixedReport.metrics.distinctRenderDescription.total).toBe(3);
+    expect(mixedReport.metrics.pedagogicalRichness.status).toBe('PASS');
+
+    // All-text 6-slide deck with copy-pasted text descriptions and no captions skips Gate 14 (N/A) and Gate 16b without false positives
+    const allTextSlides = mixedSlides.slice(3).concat(
+      mixedSlides.slice(3).map((s, idx) => ({ ...s, slideNumber: idx + 4 }))
+    ).map((s, idx) => ({ ...s, slideNumber: idx + 1 }));
+    // Keep academic visualRatio >= 40% out of this check by using 4-slide batch for Gate 14 + 6-slide with 'none' check
+    const fourTextSlides = allTextSlides.slice(0, 4);
+    const allTextBatch = lintDeck(
+      {
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: fourTextSlides,
+      },
+      { strict: true }
+    );
+    expect(allTextBatch.errorCount).toBe(0);
+    expect(allTextBatch.metrics.distinctRenderDescription.status).toBe('N/A');
+
+    // visual.kind = "none" still triggers Gate 2 (visual-kind), NOT Gate 14 or Gate 16b
+    const noneSlides = Array.from({ length: 6 }, (_, idx) => {
+      const s = makeValidSlide(idx + 1, 'Buổi 1') as Record<string, unknown>;
+      s.visual = {
+        kind: 'none',
+        mode: 'conceptual',
+        description: 'Không có hình ảnh.',
+        altText: 'Không có hình ảnh.',
+        renderDescription: 'Không có hình ảnh.',
+      };
+      return s;
+    });
+    const noneReport = lintDeck(
+      {
+        formatLabel: 'JSON (Full deck)',
+        isFullDeck: true,
+        totalSlidesDeclared: 6,
+        deckName: 'None Visual Deck',
+        defaultStyle: { layout: { marginPx: 30 } },
+        theme: 'education',
+        slides: noneSlides,
+      },
+      { strict: true }
+    );
+    const noneRules = new Set(noneReport.errors.map((e: { rule: string }) => e.rule));
+    expect(noneRules.has('visual-kind')).toBe(true);
+    expect(noneRules.has('distinct-render-description')).toBe(false);
+    expect(noneRules.has('visual-captions')).toBe(false);
+    expect(noneReport.metrics.distinctRenderDescription.status).toBe('N/A');
+  });
+
+  it('allows 2–5 bullets on canonical mechanism/workflow and concept + academic visual.kind, while keeping text-led Core/Closing at 3–6 and L1 at 0–6', () => {
+    const twoBullets = [
+      'Khối xử lý nhận tín hiệu đầu vào và đồng bộ theo sườn xung Clock.',
+      'Đường hồi tiếp đưa trạng thái trước quay lại cập nhật đầu ra kế tiếp.',
+    ];
+    const sixBullets = [
+      'Ý thứ nhất trình bày khái niệm cốt lõi của nội dung bài giảng.',
+      'Ý thứ hai giải thích điều kiện hoạt động trong miền thông số chuẩn.',
+      'Ý thứ ba phân tích mối quan hệ giữa đầu vào và đáp ứng hệ thống.',
+      'Ý thứ tư minh họa cách kiểm chứng số liệu thực tế trên mô hình.',
+      'Ý thứ năm tổng hợp lưu ý sai sót phổ biến khi tính toán thiết kế.',
+      'Ý thứ sáu định hướng nội dung thực hành ứng dụng ở phần tiếp theo.',
+    ];
+
+    const validSlides = [
+      // Canonical visual-heavy types (mechanism, workflow) with 2 bullets PASS even with non-academic visual kind 'image'
+      {
+        ...makeValidSlide(1, 'Buổi 1'),
+        type: 'mechanism',
+        bulletsOnSlide: twoBullets,
+        visual: {
+          kind: 'image',
+          mode: 'conceptual',
+          altText: 'Ảnh minh họa cơ chế hoạt động mạch số.',
+          description: 'Ảnh cơ chế hoạt động.',
+          renderDescription: 'IMAGE: photograph of logic gate timing bench with callouts.',
+          caption: 'Hình 1: Cơ chế chuyển trạng thái.',
+        },
+      },
+      {
+        ...makeValidSlide(2, 'Buổi 1'),
+        type: 'workflow',
+        bulletsOnSlide: twoBullets,
+        visual: {
+          kind: 'image',
+          mode: 'conceptual',
+          altText: 'Ảnh minh họa quy trình thiết kế.',
+          description: 'Ảnh quy trình thiết kế.',
+          renderDescription: 'IMAGE: workflow diagram board showing 4 design stages.',
+          caption: 'Hình 2: Quy trình thiết kế mạch.',
+        },
+      },
+      // Text-led concept carrying an academic visual.kind ('diagram') becomes visual-heavy -> 2 bullets PASS
+      {
+        ...makeValidSlide(3, 'Buổi 1'),
+        type: 'concept',
+        bulletsOnSlide: twoBullets,
+      },
+      // Text-led Core/Closing (concept + kind: 'text', conclusion_guidance + kind: 'list') allow 3–6 bullets (6 bullets PASS)
+      {
+        ...makeValidSlide(4, 'Buổi 1'),
+        type: 'concept',
+        bulletsOnSlide: sixBullets,
+        visual: {
+          kind: 'text',
+          mode: 'conceptual',
+          altText: 'Khối văn bản tóm tắt khái niệm.',
+          description: 'Văn bản trình bày khái niệm.',
+        },
+      },
+      {
+        ...makeValidSlide(5, 'Buổi 1'),
+        type: 'conclusion_guidance',
+        bulletsOnSlide: sixBullets,
+        visual: {
+          kind: 'list',
+          mode: 'conceptual',
+          altText: 'Danh sách nhiệm vụ tự học.',
+          description: 'Danh sách ôn tập cuối buổi.',
+          renderDescription: 'CHECKLIST: 3-item numbered list card for post-session homework.',
+          caption: 'Hình 5: Nhiệm vụ tự học.',
+          visualSpec: { list: { items: ['Ôn bài', 'Làm bài tập'] } },
+        },
+      },
+      // Level 1 slide (title) with academic visual.kind 'diagram' and 1 bullet STILL obeys 0–6 L1 rule -> PASS
+      {
+        ...makeValidSlide(6, 'Buổi 1'),
+        type: 'title',
+        bulletsOnSlide: ['Học phần Kỹ thuật số — Tiết 1 (45 phút).'],
+      },
+      // Example slide carrying academic visual.kind 'flowchart' also obeys visual-heavy 2–5 bullets -> 3/7 (42.9% >= 40%)
+      {
+        ...makeValidSlide(7, 'Buổi 1'),
+        type: 'example',
+        bulletsOnSlide: twoBullets,
+        visual: {
+          kind: 'flowchart',
+          mode: 'conceptual',
+          altText: 'Lưu đồ ví dụ minh họa các bước giải bài toán logic.',
+          description: 'Lưu đồ 2 bước giải bài tập mẫu.',
+          renderDescription: 'FLOWCHART: 2-step example solution flow from Input to Verified Output.',
+          caption: 'Hình 7: Lưu đồ giải ví dụ.',
+          visualSpec: { flowchart: { steps: ['Phân tích đầu vào', 'Kiểm tra kết quả'] } },
+        },
+      },
+    ];
+
+    const passReport = lintDeck(
+      {
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: validSlides,
+      },
+      { strict: true }
+    );
+    expect(passReport.errorCount).toBe(0);
+    expect(passReport.warningCount).toBe(0);
+    expect(passReport.metrics.bulletCount.status).toBe('PASS');
+
+    // Text-led concept (kind: 'text') with 2 bullets warns, and visual-heavy concept (kind: 'diagram') with 6 bullets warns
+    const warnSlides = [
+      {
+        ...makeValidSlide(1, 'Buổi 1'),
+        type: 'concept',
+        bulletsOnSlide: twoBullets,
+        visual: {
+          kind: 'text',
+          mode: 'conceptual',
+          altText: 'Khối chữ minh họa khái niệm.',
+          description: 'Nội dung chữ thuần.',
+        },
+      },
+      {
+        ...makeValidSlide(2, 'Buổi 1'),
+        type: 'concept',
+        bulletsOnSlide: sixBullets,
+      },
+    ];
+    const warnReport = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      defaultStyle: null,
+      theme: null,
+      slides: warnSlides,
+    });
+    expect(warnReport.warningCount).toBe(2);
+    expect(warnReport.warnings.every((w: { rule: string }) => w.rule === 'bullet-count')).toBe(true);
+  });
+
+  it('Gate 16a (pedagogical-callouts): exempts framing-only Batch 1 (<4 core/closing) and requires max(2, ceil(coreClosing * 0.25)) on full decks', () => {
+    // Framing-only 6-slide Batch 1: 5 Level 1 slides + 1 Core slide (<4 core/closing), 0 callouts -> MUST PASS strict
+    const framingBatchSlides = [
+      { ...makeValidSlide(1, 'Buổi 2'), type: 'title' },
+      { ...makeValidSlide(2, 'Buổi 2'), type: 'agenda' },
+      { ...makeValidSlide(3, 'Buổi 2'), type: 'check_previous_essay' },
+      { ...makeValidSlide(4, 'Buổi 2'), type: 'check_previous_mcq' },
+      { ...makeValidSlide(5, 'Buổi 2'), type: 'purpose' },
+      { ...makeValidSlide(6, 'Buổi 2'), type: 'concept' },
+    ].map((s) => {
+      const copy = { ...s } as Record<string, unknown>;
+      delete copy.definitionBox;
+      delete copy.rememberBox;
+      return copy;
+    });
+
+    const framingReport = lintDeck(
+      {
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: framingBatchSlides,
+      },
+      { strict: true }
+    );
+    expect(framingReport.errorCount).toBe(0);
+    expect(framingReport.warningCount).toBe(0);
+
+    // A 6-slide batch with >=4 Core/Closing slides and 0 callouts DOES trigger Gate 16a
+    const coreBatchSlides = framingBatchSlides.map((s, idx) =>
+      idx >= 2 ? { ...s, type: 'concept' } : s
+    );
+    const coreBatchFail = lintDeck(
+      {
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: coreBatchSlides,
+      },
+      { strict: true }
+    );
+    expect(coreBatchFail.errors.some((e: { rule: string }) => e.rule === 'pedagogical-callouts')).toBe(true);
+
+    // Full deck with 14 slides (10 core/closing + 4 L1) requires max(2, ceil(10 * 0.25)) = 3 callouts
+    const full14Slides = Array.from({ length: 14 }, (_, idx) => {
+      const s = makeValidSlide(idx + 1, 'Buổi 1') as Record<string, unknown>;
+      delete s.definitionBox;
+      delete s.rememberBox;
+      if (idx === 0) s.type = 'title';
+      else if (idx === 1) s.type = 'agenda';
+      else if (idx === 2) s.type = 'purpose';
+      else if (idx === 12) s.type = 'quiz';
+      else if (idx === 13) s.type = 'conclusion_guidance';
+      // Only 2 callouts (slides 4 and 5) -> 2 < 3 MUST FAIL
+      if (idx === 3 || idx === 4) {
+        s.definitionBox = { label: 'ĐỊNH NGHĨA', text: `Khái niệm chuẩn hóa số ${idx + 1}.` };
+      }
+      return s;
+    });
+
+    const twoCalloutsFail = lintDeck(
+      {
+        formatLabel: 'JSON (Full deck)',
+        isFullDeck: true,
+        totalSlidesDeclared: 14,
+        deckName: 'Proportional Callout Fail Deck',
+        defaultStyle: { layout: { marginPx: 30 } },
+        theme: 'education',
+        slides: full14Slides,
+      },
+      { strict: true }
+    );
+    const calloutErr = twoCalloutsFail.errors.find(
+      (e: { rule: string }) => e.rule === 'pedagogical-callouts'
+    );
+    expect(calloutErr).toBeDefined();
+    expect(calloutErr.message).toContain('at least 3');
+
+    // Adding a 3rd callout satisfies max(2, ceil(10 * 0.25)) = 3 -> PASS
+    (full14Slides[7] as Record<string, unknown>).rememberBox = {
+      label: 'GHI NHỚ',
+      items: ['Kiểm tra lại điều kiện đồng bộ xung Clock.'],
+    };
+    const threeCalloutsPass = lintDeck(
+      {
+        formatLabel: 'JSON (Full deck)',
+        isFullDeck: true,
+        totalSlidesDeclared: 14,
+        deckName: 'Proportional Callout Pass Deck',
+        defaultStyle: { layout: { marginPx: 30 } },
+        theme: 'education',
+        slides: full14Slides,
+      },
+      { strict: true }
+    );
+    expect(threeCalloutsPass.errorCount).toBe(0);
+    expect(threeCalloutsPass.warningCount).toBe(0);
+  });
+
+  it('Gate 16c (layout-monotony): catches monotony across 8+ uniform slides even when visualPercent is omitted', () => {
+    const omittedVpSlides = Array.from({ length: 8 }, (_, idx) => {
+      const s = makeValidSlide(idx + 1, 'Buổi 1') as Record<string, unknown>;
+      const v = { ...(s.visual as Record<string, unknown>) };
+      delete v.layoutIntent;
+      s.visual = v;
+      return s;
+    });
+
+    const monotonousReport = lintDeck(
+      {
+        formatLabel: 'JSON (Full deck)',
+        isFullDeck: true,
+        totalSlidesDeclared: 8,
+        deckName: 'Omitted VisualPercent Monotonous Deck',
+        defaultStyle: { layout: { marginPx: 30 } },
+        theme: 'education',
+        slides: omittedVpSlides,
+      },
+      { strict: true }
+    );
+    const monotonyErr = monotonousReport.errors.find(
+      (e: { rule: string }) => e.rule === 'layout-monotony'
+    );
+    expect(monotonyErr).toBeDefined();
+    expect(monotonyErr.message).toContain('visualPercent=default, bullets=4');
+
+    // Varying bullet counts (2, 3, 4, 5) with omitted visualPercent breaks monotony -> PASS
+    omittedVpSlides.forEach((s, idx) => {
+      const targetLen = 2 + (idx % 4);
+      s.bulletsOnSlide = (s.bulletsOnSlide as string[]).slice(0, targetLen);
+      while ((s.bulletsOnSlide as string[]).length < targetLen) {
+        (s.bulletsOnSlide as string[]).push(
+          'Bổ sung ý phân tích mạch tuần tự trên thanh ghi.'
+        );
+      }
+    });
+    const variedReport = lintDeck(
+      {
+        formatLabel: 'JSON (Full deck)',
+        isFullDeck: true,
+        totalSlidesDeclared: 8,
+        deckName: 'Omitted VisualPercent Varied Deck',
+        defaultStyle: { layout: { marginPx: 30 } },
+        theme: 'education',
+        slides: omittedVpSlides,
+      },
+      { strict: true }
+    );
+    expect(variedReport.errorCount).toBe(0);
+    expect(variedReport.warningCount).toBe(0);
+  });
+
+  it('Gate 15 (noSlideMetaTalk): parses Markdown Definition box: and Remember box: blocks and flags meta-talk inside them', () => {
+    const mdWithCalloutMetaTalk = [
+      '### SLIDE 01: Cơ chế xung Clock trong mạch tuần tự',
+      '',
+      '**METADATA**',
+      '- **Slide:** 01 | **Type:** concept | **Session:** Buổi 1 | **Section:** S1 | **Covered KUs:** [KU-01]',
+      '',
+      '**CONTENT**',
+      '- **Bullets (On-slide):**',
+      '  - Xung Clock đồng bộ hóa thời điểm chuyển trạng thái của toàn mạch.',
+      '  - Mạch đồng bộ lấy mẫu đầu vào tại mức hoặc sườn xung xác định.',
+      '  - Chu kỳ xung quyết định tần số hoạt động tối đa của hệ thống.',
+      '- **Definition box:** Khoảng tần số trên được dẫn theo giáo án, không phải giới hạn chung.',
+      '- **Remember box:**',
+      '  - Mạch đồng bộ luôn có tín hiệu Clock đi kèm.',
+      '  - Các dạng mạch này được trình bày trong giáo án ở mục I.2.',
+      '',
+      '**VISUAL**',
+      '- **Kind:** diagram',
+      '- **Mode:** conceptual',
+      '- **Alt text:** Sơ đồ khối mạch đồng bộ theo xung Clock.',
+      '',
+      '**STYLE**',
+      '- **Ratio:** 16:9 | **Safe margin:** 30px',
+      '',
+      '**SPEAKER NOTES**',
+      VALID_SPEAKER_NOTES,
+      '',
+      '**SOURCES**',
+      '- Giáo trình Kỹ thuật xung – số, Chương 4',
+      '---',
+    ].join('\n');
+
+    const parsed = parseMarkdownPrompts(mdWithCalloutMetaTalk);
+    expect(parsed.slides).toHaveLength(1);
+    const slide = parsed.slides[0];
+    expect(slide.bulletsOnSlide).toHaveLength(3);
+    expect(slide.definitionBox).toContain('được dẫn theo giáo án');
+    expect(slide.rememberBox).toEqual({
+      items: [
+        'Mạch đồng bộ luôn có tín hiệu Clock đi kèm.',
+        'Các dạng mạch này được trình bày trong giáo án ở mục I.2.',
+      ],
+    });
+
+    const failReport = lintDeck(parsed, { strict: true });
+    const metaErrors = failReport.errors.filter(
+      (e: { rule: string }) => e.rule === 'slide-meta-talk'
+    );
+    expect(metaErrors).toHaveLength(2);
+    expect(metaErrors.map((e: { message: string }) => e.message).join('\n')).toContain('definitionBox');
+    expect(metaErrors.map((e: { message: string }) => e.message).join('\n')).toContain('rememberBox.items[1]');
+
+    // Clean Markdown callout boxes pass cleanly without leaking into bulletsOnSlide
+    const cleanMd = mdWithCalloutMetaTalk
+      .replace(
+        'Khoảng tần số trên được dẫn theo giáo án, không phải giới hạn chung.',
+        'Xung Clock là tín hiệu tuần hoàn dùng làm mốc đồng bộ chuyển trạng thái.'
+      )
+      .replace(
+        'Các dạng mạch này được trình bày trong giáo án ở mục I.2.',
+        'Phân biệt rõ kích mức (level-triggered) và kích sườn (edge-triggered).'
+      );
+    const cleanParsed = parseMarkdownPrompts(cleanMd);
+    const cleanReport = lintDeck(cleanParsed, { strict: true });
+    expect(cleanReport.errorCount).toBe(0);
+    expect(cleanReport.warningCount).toBe(0);
+  });
+
+  it('bounds tree.children recursion (maxDepth=8, nodeBudget=64) so depth-5000 nested trees never throw RangeError', () => {
+    // Build depth-5000 nested tree.children JSON iteratively (no call stack overflow during construction)
+    let deepLeaf: Record<string, unknown> = { label: 'Deep leaf past maxDepth' };
+    for (let i = 0; i < 5000; i++) {
+      deepLeaf = { children: [deepLeaf] };
+    }
+
+    const deepVisual = {
+      kind: 'tree',
+      mode: 'conceptual',
+      altText: 'Cây phân cấp sâu 5000 tầng kiểm thử giới hạn đệ quy.',
+      description: 'Cây kiểm thử tấn công stack overflow.',
+      renderDescription: 'TREE: depth-bounded security stress test diagram.',
+      visualSpec: {
+        tree: {
+          root: 'Gốc',
+          children: [deepLeaf],
+        },
+      },
+    };
+
+    expect(() => hasPopulatedVisualSpec(deepVisual)).not.toThrow();
+    expect(hasPopulatedVisualSpec(deepVisual)).toBe(false);
+
+    // Wide empty tree (>200 siblings) also halts within nodeBudget without crashing
+    const wideEmpty = Array.from({ length: 200 }, () => ({ children: [{}, {}] }));
+    expect(
+      hasPopulatedVisualSpec({
+        kind: 'tree',
+        visualSpec: { tree: { root: 'Gốc', children: wideEmpty } },
+      })
+    ).toBe(false);
+
+    // Depth-8 valid leaf is still accepted within maxDepth=8
+    let depth8Valid: Record<string, unknown> = { label: 'Valid depth-8 leaf' };
+    for (let i = 0; i < 7; i++) {
+      depth8Valid = { children: [depth8Valid] };
+    }
+    expect(
+      hasPopulatedVisualSpec({
+        kind: 'tree',
+        visualSpec: { tree: { root: 'Gốc', children: [depth8Valid] } },
+      })
+    ).toBe(true);
+
+    // Running full lintDeck on a slide with depth-5000 tree completes cleanly without RangeError
+    const maliciousSlide = makeValidSlide(1, 'Buổi 1');
+    maliciousSlide.visual = deepVisual as unknown as typeof maliciousSlide.visual;
+    const report = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      defaultStyle: null,
+      theme: null,
+      slides: [maliciousSlide],
+    });
+    expect(report.errorCount).toBe(0);
+    expect(report.warnings.some((w: { rule: string }) => w.rule === 'visual-spec')).toBe(true);
+  });
+});
+
 
 

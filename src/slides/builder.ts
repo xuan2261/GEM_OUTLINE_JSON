@@ -33,6 +33,7 @@ import {
   type ColorPalette,
   type SemanticTokens,
 } from './themes.js';
+import { sanitizeSvg } from './html-builder.js';
 import { resolveChromiumPath } from '../visual/html-generator.js';
 import type { SlideData, SlideItem, SlideVisual } from '../schema-validator.js';
 import type { GeneratorResult } from '../visual/base-generator.js';
@@ -93,18 +94,69 @@ interface NativeSlideAltRecord {
 const HEX_COLOR_RE = /^#?[0-9A-Fa-f]{6}$/;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const VIETNAMESE_CHAR_RE = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
+const XML_ILLEGAL_CTRL_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g;
+const MAX_RASTER_SVG_BYTES = 2 * 1024 * 1024;
+const MAX_RASTER_SVG_USE_REFS = 64;
+const ALLOWED_RASTER_DATA_URI_RE = /^data:image\/(?:png|jpeg|webp|gif);base64,/i;
 
 // Process-level bounded in-memory SVG -> PNG cache keyed by SHA-256 of SVG content
 const SVG_PNG_CACHE = new Map<string, { png: Buffer; width: number; height: number }>();
 const MAX_SVG_PNG_CACHE = 64;
 
+export function sanitizeXmlText(value: unknown): string {
+  return String(value ?? '').replace(XML_ILLEGAL_CTRL_RE, '');
+}
+
 function escapeXmlAttr(value: string): string {
-  return String(value ?? '')
+  return sanitizeXmlText(value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+function relativeLuminanceHex(hex: string): number {
+  const clean = parseColor(hex);
+  if (!/^[0-9A-Fa-f]{6}$/.test(clean)) return 1;
+  const toLinear = (byte: number): number => {
+    const s = byte / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const r = toLinear(parseInt(clean.slice(0, 2), 16));
+  const g = toLinear(parseInt(clean.slice(2, 4), 16));
+  const b = toLinear(parseInt(clean.slice(4, 6), 16));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatioHex(hexA: string, hexB: string): number {
+  const l1 = relativeLuminanceHex(hexA);
+  const l2 = relativeLuminanceHex(hexB);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function hasXmlAttr(attrBody: string, targetName: string): boolean {
+  const attrRe = /(?:^|\s)([A-Za-z_][\w:.-]*)\s*=\s*(?:"[^"]*"|'[^']*')/g;
+  let m: RegExpExecArray | null;
+  while ((m = attrRe.exec(attrBody)) !== null) {
+    if (m[1].toLowerCase() === targetName.toLowerCase()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getXmlAttr(attrBody: string, targetName: string): string | undefined {
+  const attrRe = /(?:^|\s)([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  let m: RegExpExecArray | null;
+  while ((m = attrRe.exec(attrBody)) !== null) {
+    if (m[1].toLowerCase() === targetName.toLowerCase()) {
+      return m[2] ?? m[3] ?? '';
+    }
+  }
+  return undefined;
 }
 
 // IEEE 802.3 CRC32 lookup table for pure-Node PNG encoding
@@ -200,14 +252,6 @@ export function encodeFallbackCardPng(width = 800, height = 450): Buffer {
     makePngChunk('IDAT', idat),
     makePngChunk('IEND', Buffer.alloc(0)),
   ]);
-}
-
-function stripDangerousSvgScripts(svg: string): string {
-  return String(svg ?? '')
-    .replace(/<\?xml-stylesheet\b[\s\S]*?\?>/gi, '')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
-    .replace(/<script\b[^>]*\/?>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
 }
 
 /**
@@ -547,9 +591,9 @@ export class SlideBuilder {
     this.pres = new PptxGenJS();
 
     // Set presentation metadata
-    this.pres.author = config.author || 'JSON2Slides';
-    this.pres.company = config.company || '';
-    this.pres.subject = config.subject || 'Generated Presentation';
+    this.pres.author = sanitizeXmlText(config.author || 'JSON2Slides');
+    this.pres.company = sanitizeXmlText(config.company || '');
+    this.pres.subject = sanitizeXmlText(config.subject || 'Generated Presentation');
 
     // Set layout to 16:9 widescreen (13.333" x 7.5") matching layouts.ts coordinates
     this.pres.layout = 'LAYOUT_WIDE';
@@ -576,7 +620,7 @@ export class SlideBuilder {
     jsonData: SlideData,
     visualMap: Map<number, GeneratorResult> = new Map()
   ): Promise<void> {
-    this.pres.title = jsonData.deckName || 'Untitled';
+    this.pres.title = sanitizeXmlText(jsonData.deckName || 'Untitled');
     this.deckDefaultStyle =
       jsonData.defaultStyle &&
       typeof jsonData.defaultStyle === 'object' &&
@@ -648,8 +692,25 @@ export class SlideBuilder {
   ): Promise<{ png: Buffer; width: number; height: number }> {
     const safeW = Math.max(200, Math.min(1600, Math.round(width || 800)));
     const safeH = Math.max(120, Math.min(1200, Math.round(height || 450)));
+
+    // Reject oversized SVGs (> 2 MiB) or SVG <use> amplification bombs (> 64 occurrences)
+    const rawSvgBytes = Buffer.byteLength(svgMarkup, 'utf8');
+    const rawUseMatches = svgMarkup.match(/<(?:[A-Za-z_][\w.-]*:)?use\b/gi);
+    if (
+      rawSvgBytes > MAX_RASTER_SVG_BYTES ||
+      (rawUseMatches !== null && rawUseMatches.length > MAX_RASTER_SVG_USE_REFS)
+    ) {
+      return { png: encodeFallbackCardPng(safeW, safeH), width: safeW, height: safeH };
+    }
+
+    const safeSvg = sanitizeSvg(svgMarkup);
+    const safeUseMatches = safeSvg.match(/<(?:[A-Za-z_][\w.-]*:)?use\b/gi);
+    if (safeUseMatches !== null && safeUseMatches.length > MAX_RASTER_SVG_USE_REFS) {
+      return { png: encodeFallbackCardPng(safeW, safeH), width: safeW, height: safeH };
+    }
+
     const cacheKey = createHash('sha256')
-      .update(`${safeW}x${safeH}:${svgMarkup}`, 'utf8')
+      .update(`${safeW}x${safeH}:${safeSvg}`, 'utf8')
       .digest('hex');
 
     const cached = SVG_PNG_CACHE.get(cacheKey);
@@ -660,6 +721,7 @@ export class SlideBuilder {
     const skipBrowser = this.config.skipBrowser || process.env.SKIP_SVG_CHROMIUM === '1';
 
     if (!skipBrowser && !this.rasterBrowserFailed) {
+      const rasterTimeoutMs = 15_000;
       try {
         if (!this.rasterBrowser) {
           const puppeteer = await import('puppeteer');
@@ -673,6 +735,7 @@ export class SlideBuilder {
           this.rasterBrowser = await puppeteer.default.launch({
             headless: true,
             args: launchArgs,
+            timeout: rasterTimeoutMs,
             ...(executablePath ? { executablePath } : {}),
           });
         }
@@ -683,29 +746,52 @@ export class SlideBuilder {
           await page.setRequestInterception(true);
           page.on('request', (req: { url: () => string; continue: () => Promise<void>; abort: () => Promise<void> }) => {
             const url = req.url();
-            if (url.startsWith('data:') || url === 'about:blank') {
-              void req.continue();
+            if (url === 'about:blank' || ALLOWED_RASTER_DATA_URI_RE.test(url)) {
+              void req.continue().catch(() => {});
             } else {
-              void req.abort();
+              void req.abort().catch(() => {});
             }
           });
           this.rasterPage = page;
         }
 
-        const safeSvg = stripDangerousSvgScripts(svgMarkup);
         const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>*{margin:0;padding:0;box-sizing:border-box;}html,body{width:${safeW}px;height:${safeH}px;overflow:hidden;background:#FFFFFF;}svg{display:block;width:${safeW}px;height:${safeH}px;}</style></head><body>${safeSvg}</body></html>`;
 
-        await this.rasterPage.setViewport({
-          width: safeW,
-          height: safeH,
-          deviceScaleFactor: 2,
+        let watchdogTimer: ReturnType<typeof setTimeout> | undefined;
+        const timeoutPromise = new Promise<never>((_resolve, reject) => {
+          watchdogTimer = setTimeout(() => {
+            void this.closeRasterBrowser();
+            reject(new Error(`SVG rasterization timed out after ${rasterTimeoutMs}ms`));
+          }, rasterTimeoutMs);
         });
-        await this.rasterPage.setContent(html, { waitUntil: 'domcontentloaded', timeout: 15000 });
-        const rawShot = await this.rasterPage.screenshot({
-          type: 'png',
-          clip: { x: 0, y: 0, width: safeW, height: safeH },
-        });
-        const pngBuf = Buffer.isBuffer(rawShot) ? rawShot : Buffer.from(rawShot);
+
+        const renderPromise = (async () => {
+          await this.rasterPage.setViewport({
+            width: safeW,
+            height: safeH,
+            deviceScaleFactor: 2,
+          });
+          await this.rasterPage.setContent(html, {
+            waitUntil: 'domcontentloaded',
+            timeout: rasterTimeoutMs,
+          });
+          return await this.rasterPage.screenshot({
+            type: 'png',
+            clip: { x: 0, y: 0, width: safeW, height: safeH },
+          });
+        })();
+        renderPromise.catch(() => {});
+
+        let rawShot: unknown;
+        try {
+          rawShot = await Promise.race([renderPromise, timeoutPromise]);
+        } finally {
+          if (watchdogTimer !== undefined) {
+            clearTimeout(watchdogTimer);
+          }
+        }
+
+        const pngBuf = Buffer.isBuffer(rawShot) ? rawShot : Buffer.from(rawShot as ArrayBuffer);
         if (pngBuf.length >= 24 && pngBuf.subarray(0, 8).equals(PNG_SIGNATURE)) {
           const entry = { png: pngBuf, width: safeW, height: safeH };
           if (SVG_PNG_CACHE.size >= MAX_SVG_PNG_CACHE) {
@@ -715,8 +801,15 @@ export class SlideBuilder {
           SVG_PNG_CACHE.set(cacheKey, entry);
           return entry;
         }
-      } catch {
-        this.rasterBrowserFailed = true;
+      } catch (err) {
+        if (!this.rasterBrowserFailed) {
+          this.rasterBrowserFailed = true;
+          const detail = err instanceof Error ? err.message : String(err);
+          console.warn(
+            `Chromium SVG rasterization failed (${detail}); falling back to built-in PNG card. ` +
+              `Set PUPPETEER_EXECUTABLE_PATH or ALLOW_NO_SANDBOX=1 if running in a restricted sandbox.`
+          );
+        }
         await this.closeRasterBrowser();
       }
     }
@@ -790,8 +883,14 @@ export class SlideBuilder {
     const currentSlideOrder = this.slideCount;
     const rectShape = this.pres.ShapeType?.rect ?? 'rect';
 
+    const safeBulletsForLang = Array.isArray(data.bulletsOnSlide)
+      ? data.bulletsOnSlide.filter((b): b is string => typeof b === 'string')
+      : [];
+    const safeSourcesForLang = Array.isArray(data.sources)
+      ? data.sources.filter((s): s is string => typeof s === 'string')
+      : [];
     const isVietnamese = VIETNAMESE_CHAR_RE.test(
-      `${data.title || ''} ${(data.bulletsOnSlide || []).join(' ')} ${(data.sources || []).join(' ')}`
+      `${sanitizeXmlText(data.title || '')} ${safeBulletsForLang.join(' ')} ${safeSourcesForLang.join(' ')}`
     );
 
     // 1. Background & Archetype Chrome
@@ -820,20 +919,27 @@ export class SlideBuilder {
 
       // Session / section metadata eyebrow
       if (data.session || data.section) {
-        const metaLabel = [data.session, data.section].filter(Boolean).join('  •  ').toUpperCase();
-        slide.addText(metaLabel, {
-          x: layout.title.x,
-          y: hasVisual ? 0.72 : 1.15,
-          w: layout.title.w,
-          h: 0.36,
-          fontSize: 13,
-          bold: true,
-          color: tokens.accentAmber,
-          fontFace: 'Arial',
-          align: layout.title.align,
-          valign: 'middle',
-          wrap: true,
-        });
+        const metaLabel = sanitizeXmlText(
+          [data.session, data.section]
+            .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+            .join('  •  ')
+            .toUpperCase()
+        );
+        if (metaLabel) {
+          slide.addText(metaLabel, {
+            x: layout.title.x,
+            y: hasVisual ? 0.72 : 1.15,
+            w: layout.title.w,
+            h: 0.36,
+            fontSize: 13,
+            bold: true,
+            color: tokens.accentAmber,
+            fontFace: 'Arial',
+            align: layout.title.align,
+            valign: 'middle',
+            wrap: true,
+          });
+        }
       }
 
       // Signal Amber accent rule above H1
@@ -910,13 +1016,18 @@ export class SlideBuilder {
 
       const titleColor = isHero
         ? tokens.heroText
-        : darkBg && isDarkColor(slidePalette.primary)
-          ? '93C5FD'
-          : slidePalette.primary;
+        : darkBg
+          ? contrastRatioHex(slidePalette.primary, slidePalette.background) >= 4.5
+            ? slidePalette.primary
+            : '93C5FD'
+          : contrastRatioHex(slidePalette.primary, slidePalette.background) >= 4.5
+            ? slidePalette.primary
+            : '1E3A5F';
 
       const titleW = isHero ? layout.title.w : Math.max(6, layout.title.w - 1.85);
+      const cleanTitle = sanitizeXmlText(data.title);
 
-      slide.addText(data.title, {
+      slide.addText(cleanTitle, {
         x: layout.title.x,
         y: layout.title.y,
         w: titleW,
@@ -933,20 +1044,31 @@ export class SlideBuilder {
 
     // 3. Body Content + Structured Callout Cards (definitionBox & rememberBox)
     const bodyBullets = this.collectBodyLines(data, slideType);
+    const defTextRaw =
+      typeof data.definitionBox?.text === 'string' ? sanitizeXmlText(data.definitionBox.text).trim() : '';
     const defBox =
-      data.definitionBox?.text && data.definitionBox.text.trim().length > 0
+      defTextRaw.length > 0
         ? {
-            label: data.definitionBox.label?.trim() || 'ĐỊNH NGHĨA',
-            text: data.definitionBox.text.trim(),
+            label:
+              (typeof data.definitionBox?.label === 'string'
+                ? sanitizeXmlText(data.definitionBox.label).trim()
+                : '') || 'ĐỊNH NGHĨA',
+            text: defTextRaw,
           }
         : null;
     const remItems = Array.isArray(data.rememberBox?.items)
-      ? data.rememberBox.items.map((item) => String(item ?? '').trim()).filter(Boolean)
+      ? data.rememberBox.items
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => sanitizeXmlText(item).trim())
+          .filter(Boolean)
       : [];
     const remBox =
       remItems.length > 0
         ? {
-            label: data.rememberBox?.label?.trim() || 'GHI NHỚ',
+            label:
+              (typeof data.rememberBox?.label === 'string'
+                ? sanitizeXmlText(data.rememberBox.label).trim()
+                : '') || 'GHI NHỚ',
             items: remItems,
           }
         : null;
@@ -1095,12 +1217,19 @@ export class SlideBuilder {
     // 4. Visual Stage (Native Table, Native Styled List Cards, or Genuine High-DPI PNG)
     if (hasVisual && (nativeTable || nativeList || visualResult)) {
       const altText =
-        data.visual?.altText?.trim() ||
-        data.visual?.description?.trim() ||
-        data.title?.trim() ||
-        'Slide visual';
-      const caption = data.visual?.caption?.trim() || '';
+        sanitizeXmlText(
+          data.visual?.altText?.trim() ||
+            data.visual?.description?.trim() ||
+            data.title?.trim() ||
+            'Slide visual'
+        ) || 'Slide visual';
+      const caption = sanitizeXmlText(data.visual?.caption?.trim() || '');
       const captionPt = clampPt(typographyPt?.caption, 13, 16, 13.5);
+      const visualDarkBg = isHero ? false : darkBg;
+      const visualTokens =
+        isHero && darkBg
+          ? getSemanticTokens({ ...slidePalette, background: 'FFFFFF' })
+          : tokens;
 
       let visualArea: BoxRect = { ...layout.visual };
 
@@ -1112,15 +1241,15 @@ export class SlideBuilder {
           w: visualArea.w,
           h: visualArea.h,
           fill: { color: 'FFFFFF' },
-          line: { color: tokens.cardBorder, width: 1.5 },
+          line: { color: visualTokens.cardBorder, width: 1.5 },
         });
         slide.addShape(rectShape, {
           x: visualArea.x,
           y: visualArea.y,
           w: visualArea.w,
           h: 0.08,
-          fill: { color: tokens.accentAmber },
-          line: { color: tokens.accentAmber, width: 0 },
+          fill: { color: visualTokens.accentAmber },
+          line: { color: visualTokens.accentAmber, width: 0 },
         });
         visualArea = {
           x: visualArea.x + 0.16,
@@ -1161,8 +1290,8 @@ export class SlideBuilder {
           nativeTable,
           visualBox,
           slidePalette,
-          tokens,
-          darkBg,
+          visualTokens,
+          visualDarkBg,
           altText,
           currentSlideOrder
         );
@@ -1172,14 +1301,14 @@ export class SlideBuilder {
           nativeList,
           visualBox,
           slidePalette,
-          tokens,
-          darkBg,
+          visualTokens,
+          visualDarkBg,
           altText,
           currentSlideOrder,
           isVietnamese
         );
       } else if (visualResult) {
-        await this.addVisual(slide, visualResult, visualBox, altText, slidePalette, darkBg);
+        await this.addVisual(slide, visualResult, visualBox, altText, slidePalette, visualDarkBg);
       }
 
       if (caption) {
@@ -1202,7 +1331,8 @@ export class SlideBuilder {
     // 5. Sources footer (>= 11pt, strictly inside canvas)
     if (!isHero && Array.isArray(data.sources)) {
       const cleanSources = data.sources
-        .map((s) => (typeof s === 'string' ? s.trim() : ''))
+        .filter((s): s is string => typeof s === 'string')
+        .map((s) => sanitizeXmlText(s).trim())
         .filter(Boolean);
       if (cleanSources.length > 0) {
         const joined = cleanSources.join(' • ');
@@ -1210,7 +1340,9 @@ export class SlideBuilder {
           ? 'Nguồn: '
           : 'Sources: ';
         const fullText = `${prefix}${joined}`;
-        const footerText = fullText.length > 135 ? `${fullText.slice(0, 132)}...` : fullText;
+        const footerText = sanitizeXmlText(
+          fullText.length > 135 ? `${fullText.slice(0, 132)}...` : fullText
+        );
 
         slide.addText(footerText, {
           x: 0.45,
@@ -1288,18 +1420,34 @@ export class SlideBuilder {
     const cardW = (rect.w - gapX * (cols - 1)) / cols;
     const maxCardH = count <= 2 ? 1.85 : count <= 3 ? 1.48 : 1.26;
     const minCardH = 0.72;
-    const rawCardH = (rect.h - gapY * Math.max(0, rows - 1)) / Math.max(1, rows);
-    const cardH = Math.max(minCardH, Math.min(maxCardH, rawCardH));
-    const totalUsedH = cardH * rows + gapY * Math.max(0, rows - 1);
-    const startY = rect.y + Math.max(0, Math.min(0.35, (rect.h - totalUsedH) * 0.22));
+    const availH = Math.max(0.45, Math.min(rect.y + rect.h, 6.88) - rect.y);
+    const rawCardH = (availH - gapY * Math.max(0, rows - 1)) / Math.max(1, rows);
+
+    // Degrade gracefully to clean wrapped bullets when >5 cards cannot meet min readable card height
+    if (count > 5 && rawCardH < minCardH) {
+      this.addBullets(slide, items, { ...rect, h: availH }, fontSize, palette);
+      return;
+    }
+
+    const clampedGapY =
+      rows > 1 && gapY * (rows - 1) > availH * 0.35
+        ? (availH * 0.25) / (rows - 1)
+        : gapY;
+    const strictRawCardH = Math.max(
+      0.28,
+      (availH - clampedGapY * Math.max(0, rows - 1)) / Math.max(1, rows)
+    );
+    const cardH = Math.min(maxCardH, strictRawCardH);
+    const totalUsedH = cardH * rows + clampedGapY * Math.max(0, rows - 1);
+    const startY = rect.y + Math.max(0, Math.min(0.35, (availH - totalUsedH) * 0.22));
 
     for (let i = 0; i < count; i++) {
       const r = Math.floor(i / cols);
       const c = i % cols;
       const x = rect.x + c * (cardW + gapX);
-      const y = startY + r * (cardH + gapY);
+      const y = startY + r * (cardH + clampedGapY);
 
-      const rawText = items[i].trim();
+      const rawText = sanitizeXmlText(String(items[i] ?? '')).trim();
       const isOption = isQuiz && /^[A-D][.)]\s+/.test(rawText);
       const isSub = rawText.startsWith('- ') || rawText.startsWith('– ');
       const displayText = isSub ? rawText.slice(2).trim() : rawText;
@@ -1350,7 +1498,7 @@ export class SlideBuilder {
           x: x + barW + 0.1,
           y: y + 0.04,
           w: Math.max(1.0, cardW - barW - 0.18),
-          h: Math.max(0.45, cardH - 0.08),
+          h: Math.max(0.24, cardH - 0.08),
           valign: 'middle',
           margin: [2, 6, 2, 6],
           wrap: true,
@@ -1382,7 +1530,18 @@ export class SlideBuilder {
       listAlt: altText,
     });
 
-    const stageFill = darkBg ? (palette.background.toUpperCase() === '283548' ? '162032' : '283548') : tokens.stageBg;
+    const stageFill = darkBg
+      ? palette.background.toUpperCase() === '283548'
+        ? '162032'
+        : '283548'
+      : isDarkColor(tokens.stageBg)
+        ? 'F1F6F9'
+        : tokens.stageBg;
+    const stageBorder = darkBg
+      ? tokens.stageBorder
+      : isDarkColor(tokens.stageBorder)
+        ? 'CBD5E1'
+        : tokens.stageBorder;
 
     // Outer framed visual panel carrying accessible altText via objectName + OOXML descr
     slide.addShape(rectShape, {
@@ -1391,16 +1550,17 @@ export class SlideBuilder {
       w: position.w,
       h: position.h,
       fill: { color: stageFill },
-      line: { color: tokens.stageBorder, width: 1.75 },
+      line: { color: stageBorder, width: 1.75 },
       objectName: containerName,
     });
 
     const headerH = 0.5;
-    const headerTitle =
+    const headerTitle = sanitizeXmlText(
       listData.title ||
-      (listData.ordered
-        ? isVietnamese ? 'TRÌNH TỰ THỰC HIỆN' : 'STEP-BY-STEP'
-        : isVietnamese ? 'ĐIỂM CHÍNH' : 'KEY POINTS');
+        (listData.ordered
+          ? isVietnamese ? 'TRÌNH TỰ THỰC HIỆN' : 'STEP-BY-STEP'
+          : isVietnamese ? 'ĐIỂM CHÍNH' : 'KEY POINTS')
+    );
     const headerFg = getContrastingTextColor(palette.primary);
 
     // Panel header bar + Signal Amber accent hairline
@@ -1434,25 +1594,47 @@ export class SlideBuilder {
       wrap: true,
     });
 
-    // Inner styled cards for each list item
+    // Inner styled cards for each list item (strictly bounded above bottom edge & caption)
     const innerX = position.x + 0.18;
-    const innerY = position.y + headerH + 0.16;
+    const innerY = position.y + headerH + 0.14;
     const innerW = Math.max(1.2, position.w - 0.36);
-    const innerH = Math.max(1.0, position.h - headerH - 0.3);
+    const usableInnerH = Math.max(0.5, position.h - headerH - 0.22);
 
-    const visibleItems = listData.items.slice(0, 7);
+    const allItems = listData.items
+      .map((item) => sanitizeXmlText(typeof item === 'string' ? item : String(item ?? '')).trim())
+      .filter(Boolean);
+    const visibleItems = allItems.slice(0, 7);
+    const hiddenCount = Math.max(0, allItems.length - visibleItems.length);
+    const overflowIndicatorH = hiddenCount > 0 ? 0.26 : 0;
+    const cardsBudgetH = Math.max(
+      0.35,
+      usableInnerH - (hiddenCount > 0 ? overflowIndicatorH + 0.06 : 0)
+    );
+
     const count = visibleItems.length;
-    const gapY = count <= 3 ? 0.18 : 0.12;
+    const baseGapY = count <= 3 ? 0.16 : 0.1;
+    const gapY =
+      count > 1 && baseGapY * (count - 1) > cardsBudgetH * 0.28
+        ? (cardsBudgetH * 0.22) / (count - 1)
+        : baseGapY;
     const maxItemH = count <= 3 ? 1.32 : count <= 4 ? 1.04 : 0.84;
-    const rawItemH = (innerH - gapY * Math.max(0, count - 1)) / Math.max(1, count);
-    const itemH = Math.max(0.56, Math.min(maxItemH, rawItemH));
+    const rawItemH = (cardsBudgetH - gapY * Math.max(0, count - 1)) / Math.max(1, count);
+    const itemH = Math.max(0.24, Math.min(maxItemH, rawItemH));
     const totalCardsH = itemH * count + gapY * Math.max(0, count - 1);
-    const startY = innerY + Math.max(0, (innerH - totalCardsH) / 2);
+    const startY = innerY + Math.max(0, (cardsBudgetH - totalCardsH) / 2);
 
     const itemFill = darkBg ? '0F172A' : 'FFFFFF';
-    const itemBorder = darkBg ? '64748B' : tokens.cardBorder;
-    const itemTextColor = darkBg ? 'F8FAFC' : palette.text;
-    const itemFontSize = count >= 6 ? 14 : count >= 5 ? 15 : 16.5;
+    const itemBorder = darkBg
+      ? '64748B'
+      : isDarkColor(tokens.cardBorder)
+        ? 'CBD5E1'
+        : tokens.cardBorder;
+    const itemTextColor = darkBg
+      ? 'F8FAFC'
+      : isDarkColor(palette.text)
+        ? palette.text
+        : getContrastingTextColor(itemFill);
+    const itemFontSize = itemH < 0.45 ? 11.5 : count >= 6 ? 14 : count >= 5 ? 15 : 16.5;
     const accentColors = [tokens.accentTeal, palette.primary, tokens.accentAmber];
 
     visibleItems.forEach((itemText, idx) => {
@@ -1480,7 +1662,7 @@ export class SlideBuilder {
       });
 
       // Ordered numeric badge or crisp marker badge (avoiding double-numbering unordered items!)
-      const badgeSize = 0.32;
+      const badgeSize = Math.min(0.32, Math.max(0.2, itemH - 0.08));
       const badgeX = innerX + 0.18;
       const badgeY = y + (itemH - badgeSize) / 2;
       if (listData.ordered) {
@@ -1489,7 +1671,7 @@ export class SlideBuilder {
           y: badgeY,
           w: badgeSize,
           h: badgeSize,
-          fontSize: 12,
+          fontSize: itemH < 0.45 ? 10 : 12,
           bold: true,
           color: getContrastingTextColor(accent),
           fill: { color: accent },
@@ -1511,9 +1693,9 @@ export class SlideBuilder {
       const textX = listData.ordered ? badgeX + badgeSize + 0.12 : badgeX + 0.32;
       slide.addText(itemText, {
         x: textX,
-        y: y + 0.04,
+        y: y + 0.03,
         w: Math.max(0.8, innerX + innerW - textX - 0.12),
-        h: Math.max(0.4, itemH - 0.08),
+        h: Math.max(0.2, itemH - 0.06),
         fontSize: itemFontSize,
         color: itemTextColor,
         fontFace: 'Arial',
@@ -1522,6 +1704,26 @@ export class SlideBuilder {
         wrap: true,
       });
     });
+
+    if (hiddenCount > 0) {
+      const indicatorY = Math.min(
+        position.y + position.h - overflowIndicatorH - 0.04,
+        startY + totalCardsH + 0.05
+      );
+      slide.addText(sanitizeXmlText(`... và ${hiddenCount} mục khác`), {
+        x: innerX,
+        y: indicatorY,
+        w: innerW,
+        h: overflowIndicatorH,
+        fontSize: 11.5,
+        italic: true,
+        color: darkBg ? 'CBD5E1' : '475569',
+        fontFace: 'Arial',
+        align: 'right',
+        valign: 'middle',
+        wrap: true,
+      });
+    }
   }
 
   /**
@@ -1670,7 +1872,7 @@ export class SlideBuilder {
     const bodyFontSize = lines.length > 2 || lines.join(' ').length > 150 ? 14 : 15.5;
     const runs: Array<{ text: string; options: Record<string, unknown> }> = [
       {
-        text: label,
+        text: sanitizeXmlText(label),
         options: {
           bold: true,
           fontSize: 13.5,
@@ -1682,7 +1884,8 @@ export class SlideBuilder {
     ];
 
     for (let i = 0; i < lines.length; i++) {
-      const content = prefixItems ? `▸ ${lines[i]}` : lines[i];
+      const cleanLine = sanitizeXmlText(lines[i]);
+      const content = prefixItems ? `▸ ${cleanLine}` : cleanLine;
       runs.push({
         text: content,
         options: {
@@ -1719,22 +1922,28 @@ export class SlideBuilder {
     altText: string,
     slideOrder: number
   ): void {
+    const cleanAltText = sanitizeXmlText(altText) || 'Slide visual';
     this.slideNativeAltTexts.set(slideOrder, {
       ...(this.slideNativeAltTexts.get(slideOrder) || {}),
-      tableAlt: altText,
+      tableAlt: cleanAltText,
     });
 
     let tableRect: BoxRect = { ...position };
 
     if (tableData.title) {
-      slide.addText(tableData.title, {
+      const tableTitleColor = darkBg
+        ? 'E2E8F0'
+        : contrastRatioHex(palette.primary, 'FFFFFF') >= 4.5
+          ? palette.primary
+          : '1E3A5F';
+      slide.addText(sanitizeXmlText(tableData.title), {
         x: position.x,
         y: position.y,
         w: position.w,
         h: 0.4,
         fontSize: 16,
         bold: true,
-        color: darkBg ? 'E2E8F0' : palette.primary,
+        color: tableTitleColor,
         fontFace: 'Arial',
         align: 'left',
         valign: 'middle',
@@ -1774,7 +1983,11 @@ export class SlideBuilder {
     const cellMargin: [number, number, number, number] =
       rowCount > 8 ? [2, 4, 2, 4] : [5, 7, 5, 7];
 
-    const borderColor = darkBg ? '475569' : tokens.tableBorder;
+    const borderColor = darkBg
+      ? '475569'
+      : isDarkColor(tokens.tableBorder)
+        ? 'CBD5E1'
+        : tokens.tableBorder;
     const evenRowFill = darkBg ? '1E293B' : 'FFFFFF';
     const oddRowFill = darkBg ? '0F172A' : 'F8FAFC';
     const textColor =
@@ -1790,7 +2003,7 @@ export class SlideBuilder {
     // Header row (auto-contrasting text color against palette.primary)
     tableRows.push(
       tableData.headers.map((header) => ({
-        text: header,
+        text: sanitizeXmlText(header),
         options: {
           bold: true,
           fontSize,
@@ -1810,7 +2023,7 @@ export class SlideBuilder {
       const rowFill = rIdx % 2 === 0 ? evenRowFill : oddRowFill;
       tableRows.push(
         row.map((cell, cIdx) => ({
-          text: cell,
+          text: sanitizeXmlText(cell),
           options: {
             bold: Boolean(tableData.boldFirstColumn && cIdx === 0),
             fontSize,
@@ -1853,7 +2066,7 @@ export class SlideBuilder {
       fontFace: 'Arial',
       valign: 'middle',
       autoPage: false,
-      objectName: altText.slice(0, 120),
+      objectName: cleanAltText.slice(0, 120),
     });
   }
 
@@ -1921,7 +2134,7 @@ export class SlideBuilder {
       }
     }
 
-    return sections.join('\n\n');
+    return sanitizeXmlText(sections.join('\n\n'));
   }
 
   /**
@@ -1931,16 +2144,23 @@ export class SlideBuilder {
     const lines: string[] = [];
 
     if (Array.isArray(data.bulletsOnSlide) && data.bulletsOnSlide.length > 0) {
-      lines.push(...data.bulletsOnSlide);
+      const cleanBullets = data.bulletsOnSlide
+        .filter((b): b is string => typeof b === 'string')
+        .map((b) => sanitizeXmlText(b).trim())
+        .filter(Boolean);
+      lines.push(...cleanBullets);
     } else if (
-      data.objective &&
+      typeof data.objective === 'string' &&
+      data.objective.trim().length > 0 &&
       (slideType === 'title' || slideType === 'session_divider' || slideType === 'section')
     ) {
-      lines.push(data.objective);
+      const cleanObj = sanitizeXmlText(data.objective).trim();
+      if (cleanObj) lines.push(cleanObj);
     }
 
-    if (data.miniCheck?.question && lines.length === 0) {
-      lines.push(data.miniCheck.question);
+    if (typeof data.miniCheck?.question === 'string' && lines.length === 0) {
+      const cleanQ = sanitizeXmlText(data.miniCheck.question).trim();
+      if (cleanQ) lines.push(cleanQ);
     }
 
     if (
@@ -1949,7 +2169,11 @@ export class SlideBuilder {
       Array.isArray(data.sources) &&
       data.sources.length > 0
     ) {
-      lines.push(...data.sources);
+      const cleanRefs = data.sources
+        .filter((s): s is string => typeof s === 'string')
+        .map((s) => sanitizeXmlText(s).trim())
+        .filter(Boolean);
+      lines.push(...cleanRefs);
     }
 
     return lines;
@@ -1974,11 +2198,14 @@ export class SlideBuilder {
           ? getContrastingTextColor(palette.background)
           : palette.text;
 
-    for (const bullet of bullets) {
+    for (const rawBullet of bullets) {
+      if (typeof rawBullet !== 'string') continue;
       // Check for sub-bullets (require space after dash so negative numbers like "-128 đến +127" stay intact)
-      const trimmed = bullet.trim();
+      const trimmed = sanitizeXmlText(rawBullet).trim();
+      if (!trimmed) continue;
       const isSubBullet = trimmed.startsWith('- ') || trimmed.startsWith('– ');
-      const text = isSubBullet ? trimmed.slice(2).trim() : bullet;
+      const text = isSubBullet ? trimmed.slice(2).trim() : trimmed;
+      if (!text) continue;
       const indentLevel = isSubBullet ? 1 : 0;
 
       textItems.push({
@@ -1994,6 +2221,8 @@ export class SlideBuilder {
         },
       });
     }
+
+    if (textItems.length === 0) return;
 
     slide.addText(textItems, {
       x: position.x,
@@ -2069,7 +2298,7 @@ export class SlideBuilder {
         y: position.y,
         w: intrinsicW,
         h: intrinsicH,
-        altText,
+        altText: sanitizeXmlText(altText) || 'Slide visual',
         sizing: {
           type: 'contain',
           w: position.w,
@@ -2123,20 +2352,34 @@ export class SlideBuilder {
 
         if (record.tableAlt) {
           const safeDescr = escapeXmlAttr(record.tableAlt);
-          xml = xml.replace(
-            /(<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr\b(?![^>]*\bdescr=)[^>]*?)(\/?>)/,
-            `$1 descr="${safeDescr}"$2`
-          );
+          const tableRe =
+            /(<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr\b)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?>)/g;
+          let tableReplaced = false;
+          xml = xml.replace(tableRe, (full, prefix: string, attrBody: string, close: string) => {
+            if (tableReplaced || hasXmlAttr(attrBody, 'descr')) return full;
+            tableReplaced = true;
+            return `${prefix}${attrBody} descr="${safeDescr}"${close}`;
+          });
         }
 
         if (record.listContainerName && record.listAlt) {
-          const safeName = escapeXmlAttr(record.listContainerName);
+          const rawName = sanitizeXmlText(record.listContainerName);
+          const safeName = escapeXmlAttr(rawName);
           const safeDescr = escapeXmlAttr(record.listAlt);
-          const escapedRegexName = safeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const listRe = new RegExp(
-            `(<p:cNvPr\\b[^>]*\\bname="${escapedRegexName}"(?![^>]*\\bdescr=)[^>]*?)(\\/?>)`
-          );
-          xml = xml.replace(listRe, `$1 descr="${safeDescr}"$2`);
+          const listCNvPrRe = /(<p:cNvPr\b)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?>)/g;
+          let listReplaced = false;
+          xml = xml.replace(listCNvPrRe, (full, prefix: string, attrBody: string, close: string) => {
+            if (listReplaced) return full;
+            const nodeName = getXmlAttr(attrBody, 'name');
+            if (nodeName !== safeName && nodeName !== rawName) {
+              return full;
+            }
+            listReplaced = true;
+            if (hasXmlAttr(attrBody, 'descr')) {
+              return full;
+            }
+            return `${prefix}${attrBody} descr="${safeDescr}"${close}`;
+          });
         }
 
         if (xml !== original) {

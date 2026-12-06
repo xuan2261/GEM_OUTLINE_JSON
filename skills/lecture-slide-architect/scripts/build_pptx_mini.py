@@ -13,6 +13,7 @@ import io
 import json
 import math
 import re
+import struct
 import textwrap
 from pathlib import Path
 from typing import Any
@@ -97,9 +98,9 @@ NODE_BORDER_DARK = "#94A3B8"
 NODE_FILL_LIGHT = "#F1F6F9"
 NODE_FILL_DARK = "#1E293B"
 
-_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffe\uffff]")
 _LEADING_STEP_NUM_RE = re.compile(r"^\s*\d+[.)]\s*")
-_MULTI_ANS_SPLIT_RE = re.compile(r"(?:^|\s+)(?=\d+[.)]\s+)")
+_MULTI_ANS_SPLIT_RE = re.compile(r"(?:^|(?<=\S)\s+)(?=\d+[.)]\s+)")
 
 
 def _clean_text(val: Any) -> str:
@@ -131,6 +132,53 @@ def _darken_hex(color: str, factor: float = 0.60) -> str:
 def _rgb(color: str) -> RGBColor:
     h = _hex(color, "#2E5266")[1:]
     return RGBColor(int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+
+
+def _rel_luminance(color: str) -> float:
+    h = _hex(color, "#000000")[1:]
+    chans: list[float] = []
+    for i in (0, 2, 4):
+        c = int(h[i : i + 2], 16) / 255.0
+        chans.append(c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * chans[0] + 0.7152 * chans[1] + 0.0722 * chans[2]
+
+
+def _contrast_ratio(c1: str, c2: str) -> float:
+    l1 = _rel_luminance(c1)
+    l2 = _rel_luminance(c2)
+    hi, lo = (l1, l2) if l1 >= l2 else (l2, l1)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _contrast_ink(bg_color: str) -> str:
+    """Return WCAG-contrasting foreground ink (#0F172A or #FFFFFF) for any background fill."""
+    return (
+        "#0F172A"
+        if _contrast_ratio("#0F172A", bg_color) >= _contrast_ratio("#FFFFFF", bg_color)
+        else "#FFFFFF"
+    )
+
+
+def _pick_readable(candidates: list[str], bg_color: str, min_ratio: float = 4.5) -> str:
+    for cand in candidates:
+        if _contrast_ratio(cand, bg_color) >= min_ratio:
+            return cand
+    return _contrast_ink(bg_color)
+
+
+def _png_size(data: bytes) -> tuple[int, int] | None:
+    """Parse PNG IHDR pixel width and height without external dependencies."""
+    if len(data) >= 24 and data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR":
+        pw, ph = struct.unpack(">II", data[16:24])
+        if pw > 0 and ph > 0:
+            return int(pw), int(ph)
+    return None
+
+
+def _normalize_deck(deck: Any) -> dict[str, Any]:
+    if isinstance(deck, list):
+        return {"slides": deck}
+    return deck if isinstance(deck, dict) else {}
 
 
 def _esc(val: Any) -> str:
@@ -189,11 +237,11 @@ def _wrap_lines(text: str, max_chars: int, max_lines: int = 3) -> list[str]:
 
 
 def resolve_palette(
-    deck: dict[str, Any],
+    deck: dict[str, Any] | list[Any],
     slide: dict[str, Any] | None = None,
     cli_theme: str | None = None,
 ) -> dict[str, Any]:
-    deck_dict = _as_dict(deck)
+    deck_dict = _normalize_deck(deck)
     slide_dict = _as_dict(slide)
     raw_cli = cli_theme if isinstance(cli_theme, str) and cli_theme.strip() else None
     raw_deck_theme = deck_dict.get("theme")
@@ -228,18 +276,28 @@ def resolve_palette(
         if prim_u == "#2E5266"
         else (_darken_hex(pal["background"], 0.72) if dark else _darken_hex(prim_u, 0.58))
     )
+    surface = "#1B2430" if dark else "#F4F7F9"
+    teal = FEEDBACK_TEAL_DARK if dark else FEEDBACK_TEAL
+    amber = SIGNAL_AMBER_DARK if dark else SIGNAL_AMBER
     pal.update(
         isDark=dark,
         heroBg=hero_bg,
+        heroVisBg=surface if dark else "#FFFFFF",
         heroText="#FFFFFF",
         heroMuted="#CBD5E1",
-        surface="#1B2430" if dark else "#F4F7F9",
+        surface=surface,
         calloutBg="#1E293B" if dark else "#EEF3F7",
         calloutBorder=pal["accent"] if dark else pal["primary"],
         defBg="#1E293B" if dark else "#F0FDFA",
         remBg="#1E293B" if dark else "#FFFBEB",
-        teal=FEEDBACK_TEAL_DARK if dark else FEEDBACK_TEAL,
-        amber=SIGNAL_AMBER_DARK if dark else SIGNAL_AMBER,
+        teal=teal,
+        amber=amber,
+        onPrimary=_contrast_ink(pal["primary"]),
+        onAmber=_contrast_ink(amber),
+        onTeal=_contrast_ink(teal),
+        readablePrimary=_pick_readable([pal["primary"], pal["secondary"], pal["text"]], pal["background"]),
+        surfacePrimary=_pick_readable([pal["primary"], pal["secondary"], pal["text"]], surface),
+        readableAmber=_pick_readable([amber, "#B45309", pal["text"]], pal["background"]),
         cardBorder=CARD_BORDER_DARK if dark else CARD_BORDER_LIGHT,
         nodeFill=NODE_FILL_DARK if dark else NODE_FILL_LIGHT,
         nodeBorder=NODE_BORDER_DARK if dark else NODE_BORDER_LIGHT,
@@ -252,10 +310,10 @@ def resolve_palette(
 
 
 def resolve_typography(
-    deck: dict[str, Any],
+    deck: dict[str, Any] | list[Any],
     slide: dict[str, Any] | None = None,
 ) -> dict[str, float]:
-    deck_dict = _as_dict(deck)
+    deck_dict = _normalize_deck(deck)
     slide_dict = _as_dict(slide)
     default_style = _as_dict(deck_dict.get("defaultStyle"))
     slide_style = _as_dict(slide_dict.get("style"))
@@ -311,42 +369,70 @@ def _has_renderable_visual(vis: Any) -> bool:
     return bool(kind) and kind != "text"
 
 
-def _resolve_archetype(slide: dict[str, Any], has_vis: bool) -> str:
-    """Select one of 5 distinct slide layout archetypes matching json2slides."""
-    stype = _clean_text(slide.get("type") or "concept").strip().lower()
-    if stype in ("title", "section", "session_divider"):
-        return "hero-cover"
-    if stype in ("quiz", "practice", "exercise", "check_previous_mcq", "check_previous_essay"):
-        return "quiz-card"
-
-    vis = _as_dict(slide.get("visual")) if has_vis else {}
-    vkind = _clean_text(vis.get("kind") or "").strip().lower() if has_vis else ""
-    layout_intent = _as_dict(vis.get("layoutIntent"))
-    vis_pct = layout_intent.get("visualPercent")
-    vis_pct_num = float(vis_pct) if isinstance(vis_pct, (int, float)) else 0.0
-
-    if has_vis and (
-        vkind in ("diagram", "flowchart", "circuit", "architecture", "tree", "chart", "timeline", "process")
-        or stype in ("diagram", "workflow")
-        or vis_pct_num >= 60.0
-    ):
-        return "visual-dominant"
-    if stype in ("comparison", "table") or (has_vis and vkind in ("table", "comparison")):
-        return "comparison-table"
-    if stype in (
+_HERO_TYPES = frozenset({"title", "session_divider", "section"})
+_QUIZ_TYPES = frozenset({"quiz", "practice", "exercise", "check_previous_mcq", "check_previous_essay"})
+_CARDS_GRID_TYPES = frozenset(
+    {
         "agenda",
         "purpose",
-        "objectives",
         "outcomes",
+        "objectives",
         "summary",
         "recap",
         "conclusion",
         "conclusion_guidance",
         "takeaways",
         "references",
-    ):
+        "action",
+    }
+)
+_COMPARISON_TYPES = frozenset({"comparison", "table"})
+_VISUAL_DOMINANT_TYPES = frozenset(
+    {
+        "diagram",
+        "flowchart",
+        "circuit",
+        "architecture",
+        "chart",
+        "timeline",
+        "process",
+        "mechanism",
+        "workflow",
+    }
+)
+
+
+def _resolve_archetype(slide: dict[str, Any], has_vis: bool) -> str:
+    """Select one of the 6 canonical slide layout archetypes matching src/slides/layouts.ts."""
+    stype = _clean_text(slide.get("type") or "content").strip().lower()
+    if stype in _HERO_TYPES:
+        return "hero-cover"
+    if stype in _QUIZ_TYPES:
+        return "quiz-card"
+
+    vis = _as_dict(slide.get("visual")) if has_vis else {}
+    vkind = _clean_text(vis.get("kind") or "").strip().lower() if has_vis else ""
+    layout_intent = _as_dict(vis.get("layoutIntent"))
+    vis_pct = layout_intent.get("visualPercent")
+    vis_pct_num = (
+        float(vis_pct)
+        if isinstance(vis_pct, (int, float)) and not isinstance(vis_pct, bool)
+        else 0.0
+    )
+
+    if stype in _CARDS_GRID_TYPES:
+        if has_vis and vis_pct_num >= 60.0:
+            return "visual-dominant"
         return "cards-grid"
-    return "visual-dominant" if has_vis else "cards-grid"
+    if has_vis and vkind == "tree":
+        return "visual-dominant"
+    if stype in _COMPARISON_TYPES:
+        return "comparison-split"
+    if stype in _VISUAL_DOMINANT_TYPES:
+        return "visual-dominant"
+    if has_vis and vis_pct_num >= 60.0:
+        return "visual-dominant"
+    return "content-split"
 
 
 def _join_callout_items(items: Any) -> str:
@@ -834,7 +920,8 @@ def _parse_minicheck_answers(mc: dict[str, Any]) -> dict[str, Any]:
         if "\n" in raw_ans:
             items = [ln.strip() for ln in raw_ans.splitlines() if ln.strip()]
         else:
-            parts = [p.strip() for p in _MULTI_ANS_SPLIT_RE.split(raw_ans) if p.strip()]
+            collapsed = " ".join(raw_ans.split())
+            parts = [p.strip() for p in _MULTI_ANS_SPLIT_RE.split(collapsed) if p.strip()]
             items = parts if len(parts) > 1 else [raw_ans]
     return {"question": q, "items": items, "hint": hint}
 
@@ -853,15 +940,49 @@ def _layout_layered_graph(
 ) -> dict[str, Any]:
     """Compute non-overlapping layered coordinates for LR or TD graphs with feedback routing."""
     idx_of = {nid: i for i, (nid, _) in enumerate(nodes)}
+    valid_edges = [(src, dst, lbl) for src, dst, lbl in edges if src in idx_of and dst in idx_of]
+
+    adj: dict[str, list[int]] = {nid: [] for nid, _ in nodes}
+    indeg: dict[str, int] = {nid: 0 for nid, _ in nodes}
+    for ei, (src, dst, _) in enumerate(valid_edges):
+        adj[src].append(ei)
+        if src != dst:
+            indeg[dst] += 1
+
+    state: dict[str, int] = {nid: 0 for nid, _ in nodes}  # 0=unvisited, 1=active, 2=done
+    is_back_edge = [False] * len(valid_edges)
+    roots = [nid for nid, _ in nodes if indeg[nid] == 0]
+    if not roots and nodes:
+        roots = [nodes[0][0]]
+
+    for seed in roots + [nid for nid, _ in nodes]:
+        if state[seed] != 0:
+            continue
+        state[seed] = 1
+        stack: list[tuple[str, int]] = [(seed, 0)]
+        while stack:
+            u, pos = stack[-1]
+            u_edges = adj[u]
+            if pos < len(u_edges):
+                stack[-1] = (u, pos + 1)
+                ei = u_edges[pos]
+                _, v, _ = valid_edges[ei]
+                if state[v] == 1:
+                    is_back_edge[ei] = True
+                elif state[v] == 0:
+                    state[v] = 1
+                    stack.append((v, 0))
+            else:
+                state[u] = 2
+                stack.pop()
+
     fwd_edges: list[tuple[str, str, str]] = []
     fb_edges: list[tuple[str, str, str]] = []
-    for src, dst, lbl in edges:
-        if src not in idx_of or dst not in idx_of:
-            continue
-        if idx_of[dst] <= idx_of[src]:
-            fb_edges.append((src, dst, lbl))
+    for ei, edge in enumerate(valid_edges):
+        if is_back_edge[ei]:
+            fb_edges.append(edge)
         else:
-            fwd_edges.append((src, dst, lbl))
+            fwd_edges.append(edge)
 
     layer_of: dict[str, int] = {nid: 0 for nid, _ in nodes}
     if fwd_edges:
@@ -1250,7 +1371,7 @@ def _svg_diagram(
         is_diamond = shapes.get(nid) == "diamond"
         fill = pal["primary"] if is_root else pal["nodeFill"]
         stroke = pal["primary"] if is_root else pal["nodeBorder"]
-        txt_col = "#FFFFFF" if is_root else pal["text"]
+        txt_col = _contrast_ink(fill) if is_root else pal["text"]
         font_sz = 14.0 if bw >= 145 else (13.0 if bw >= 105 else 11.8)
         chars_per_line = max(9, int((bw - 18) / (font_sz * 0.56)))
         max_lines = 2 if bh < 60 else 3
@@ -1342,7 +1463,7 @@ def _svg_tree(visual: dict[str, Any], pal: dict[str, Any], svg_uid: int) -> str:
         cx, cy, bw, bh = boxes[nid]
 
         if depth == 0:
-            fill, stroke, txt_col, bold = pal["primary"], pal["primary"], "#FFFFFF", True
+            fill, stroke, txt_col, bold = pal["primary"], pal["primary"], _contrast_ink(pal["primary"]), True
         elif depth == 1:
             fill = pal["defBg"]
             stroke = pal["teal"]
@@ -1457,7 +1578,7 @@ def _svg_chart(visual: dict[str, Any], pal: dict[str, Any], svg_uid: int) -> str
                 parts.append(
                     f"<text x='{px:.1f}' y='{(py - 11):.1f}' text-anchor='middle' "
                     f"font-family='Segoe UI,DejaVu Sans,Arial,sans-serif' font-size='11' font-weight='700' "
-                    f"fill='{col}'>{s['values'][i]:g}</text>"
+                    f"fill='{pal['text']}'>{s['values'][i]:g}</text>"
                 )
     else:
         n_ser = max(len(series), 1)
@@ -1532,12 +1653,15 @@ def _svg_timeline(visual: dict[str, Any], pal: dict[str, Any], svg_uid: int) -> 
             f"stroke='{pal['cardBorder']}' stroke-width='3' stroke-linecap='round'/>"
         )
 
+    period_col = pal.get("surfacePrimary") or _pick_readable([pal["primary"], pal["secondary"], pal["text"]], pal["surface"])
+    badge_stroke = pal["surface"] if pal.get("isDark") else "#FFFFFF"
     for idx, (period, detail) in enumerate(events):
         cx = pad_x + idx * (card_w + gap) + card_w / 2.0
         badge_fill = pal["amber"] if idx == 0 else pal["primary"]
+        badge_ink = _contrast_ink(badge_fill)
         # Period label above milestone node
         p_lines = _wrap_lines(period, max(9, int(card_w / 7.5)), max_lines=2)
-        parts.append(_svg_text_block(cx, 38.0, p_lines, 12.5, pal["primary"], bold=True))
+        parts.append(_svg_text_block(cx, 38.0, p_lines, 12.5, period_col, bold=True))
         # Vertical stem from badge to card
         parts.append(
             f"<line x1='{cx:.1f}' y1='{(spine_y + 18):.1f}' x2='{cx:.1f}' y2='{card_top:.1f}' "
@@ -1545,11 +1669,11 @@ def _svg_timeline(visual: dict[str, Any], pal: dict[str, Any], svg_uid: int) -> 
         )
         # Numbered circle badge
         parts.append(
-            f"<circle cx='{cx:.1f}' cy='{spine_y:.1f}' r='18' fill='{badge_fill}' stroke='#FFFFFF' stroke-width='2.5'/>"
+            f"<circle cx='{cx:.1f}' cy='{spine_y:.1f}' r='18' fill='{badge_fill}' stroke='{badge_stroke}' stroke-width='2.5'/>"
         )
         parts.append(
             f"<text x='{cx:.1f}' y='{spine_y:.1f}' text-anchor='middle' dominant-baseline='central' "
-            f"font-family='Segoe UI,DejaVu Sans,Arial,sans-serif' font-size='14' font-weight='700' fill='#FFFFFF'>{idx + 1}</text>"
+            f"font-family='Segoe UI,DejaVu Sans,Arial,sans-serif' font-size='14' font-weight='700' fill='{badge_ink}'>{idx + 1}</text>"
         )
         # Milestone card
         parts.append("<g class='svg-node'>")
@@ -1590,6 +1714,7 @@ def _svg_process(visual: dict[str, Any], pal: dict[str, Any], svg_uid: int) -> s
         "</defs>",
     ]
 
+    badge_stroke = pal["surface"] if pal.get("isDark") else "#FFFFFF"
     if direction == "LR" and n <= 4:
         pad_x = 24.0
         gap = 30.0
@@ -1601,8 +1726,9 @@ def _svg_process(visual: dict[str, Any], pal: dict[str, Any], svg_uid: int) -> s
             is_first = idx == 0
             fill = pal["primary"] if is_first else pal["nodeFill"]
             stroke = pal["primary"] if is_first else pal["nodeBorder"]
-            tcol = "#FFFFFF" if is_first else pal["text"]
+            tcol = _contrast_ink(fill) if is_first else pal["text"]
             badge_bg = pal["amber"] if is_first else pal["primary"]
+            badge_ink = _contrast_ink(badge_bg)
 
             parts.append("<g class='svg-node'>")
             parts.append(f"<title>{idx + 1}. {_esc(st)}</title>")
@@ -1612,11 +1738,11 @@ def _svg_process(visual: dict[str, Any], pal: dict[str, Any], svg_uid: int) -> s
                 f"fill='{fill}' stroke='{stroke}' stroke-width='2'/>"
             )
             parts.append(
-                f"<circle cx='{cx:.1f}' cy='{(cy - card_h / 2.0):.1f}' r='17' fill='{badge_bg}' stroke='#FFFFFF' stroke-width='2'/>"
+                f"<circle cx='{cx:.1f}' cy='{(cy - card_h / 2.0):.1f}' r='17' fill='{badge_bg}' stroke='{badge_stroke}' stroke-width='2'/>"
             )
             parts.append(
                 f"<text x='{cx:.1f}' y='{(cy - card_h / 2.0):.1f}' text-anchor='middle' dominant-baseline='central' "
-                f"font-family='Segoe UI,DejaVu Sans,Arial,sans-serif' font-size='13.5' font-weight='700' fill='#FFFFFF'>{idx + 1}</text>"
+                f"font-family='Segoe UI,DejaVu Sans,Arial,sans-serif' font-size='13.5' font-weight='700' fill='{badge_ink}'>{idx + 1}</text>"
             )
             font_sz = 13.5 if n <= 3 else 12.5
             lines = _wrap_lines(st, max(10, int((card_w - 18) / (font_sz * 0.56))), max_lines=5)
@@ -1640,8 +1766,9 @@ def _svg_process(visual: dict[str, Any], pal: dict[str, Any], svg_uid: int) -> s
             is_first = idx == 0
             fill = pal["primary"] if is_first else pal["nodeFill"]
             stroke = pal["primary"] if is_first else pal["nodeBorder"]
-            tcol = "#FFFFFF" if is_first else pal["text"]
+            tcol = _contrast_ink(fill) if is_first else pal["text"]
             badge_bg = pal["amber"] if is_first else pal["primary"]
+            badge_ink = _contrast_ink(badge_bg)
             parts.append("<g class='svg-node'>")
             parts.append(f"<title>{idx + 1}. {_esc(st)}</title>")
             parts.append(
@@ -1649,11 +1776,11 @@ def _svg_process(visual: dict[str, Any], pal: dict[str, Any], svg_uid: int) -> s
                 f"rx='10' ry='10' fill='{fill}' stroke='{stroke}' stroke-width='2'/>"
             )
             parts.append(
-                f"<circle cx='{(pad_x + 26):.1f}' cy='{cy:.1f}' r='14' fill='{badge_bg}'/>"
+                f"<circle cx='{(pad_x + 26):.1f}' cy='{cy:.1f}' r='14' fill='{badge_bg}' stroke='{badge_stroke}' stroke-width='1.5'/>"
             )
             parts.append(
                 f"<text x='{(pad_x + 26):.1f}' y='{cy:.1f}' text-anchor='middle' dominant-baseline='central' "
-                f"font-family='Segoe UI,DejaVu Sans,Arial,sans-serif' font-size='12.5' font-weight='700' fill='#FFFFFF'>{idx + 1}</text>"
+                f"font-family='Segoe UI,DejaVu Sans,Arial,sans-serif' font-size='12.5' font-weight='700' fill='{badge_ink}'>{idx + 1}</text>"
             )
             lines = _wrap_lines(st, 48, max_lines=2)
             parts.append(_svg_text_block(pad_x + 34 + (box_w - 44) / 2.0, cy, lines, 13.5, tcol, bold=is_first))
@@ -1695,6 +1822,8 @@ def _render_matplotlib_png(
 
     fancy_arrow_cls = getattr(patches_mod, "FancyArrowPatch", None)
     plt.rcParams["font.sans-serif"] = [FONT_MAIN, "Arial", "sans-serif"]
+    on_primary = pal.get("onPrimary") or _contrast_ink(pal["primary"])
+    fb_pill_bg = pal["surface"] if pal.get("isDark") else "#FFFFFF"
     fig = None
     try:
         fig, ax = plt.subplots(figsize=(7.2, 4.6), dpi=180)
@@ -1763,7 +1892,7 @@ def _render_matplotlib_png(
                     va="center",
                     fontsize=9.2 if d == 0 else (8.5 if bw >= 1.6 else 7.8),
                     fontweight="bold" if d <= 1 else "normal",
-                    color="#FFFFFF" if d == 0 else pal["text"],
+                    color=on_primary if d == 0 else pal["text"],
                     parse_math=False,
                 )
         else:
@@ -1798,7 +1927,7 @@ def _render_matplotlib_png(
                     va="center",
                     fontsize=9.5 if bw >= 2.2 else 8.4,
                     fontweight="bold" if is_root else "normal",
-                    color="#FFFFFF" if is_root else pal["text"],
+                    color=on_primary if is_root else pal["text"],
                     parse_math=False,
                 )
 
@@ -1852,11 +1981,11 @@ def _render_matplotlib_png(
                 if direction == "LR":
                     p1 = (sx, sy - sh / 2.0 - 0.06)
                     p2 = (dx, dy - dh / 2.0 - 0.06)
-                    rad = 0.35
+                    rad = -0.35
                 else:
                     p1 = (sx + sw / 2.0 + 0.06, sy)
                     p2 = (dx + dw / 2.0 + 0.06, dy)
-                    rad = -0.35
+                    rad = 0.35
                 if fancy_arrow_cls is not None:
                     ax.add_patch(
                         fancy_arrow_cls(
@@ -1893,7 +2022,7 @@ def _render_matplotlib_png(
                         fontsize=8.5,
                         fontweight="bold",
                         color=pal["teal"],
-                        bbox={"boxstyle": "round,pad=0.22", "facecolor": "#FFFFFF", "edgecolor": pal["teal"], "lw": 1.2},
+                        bbox={"boxstyle": "round,pad=0.22", "facecolor": fb_pill_bg, "edgecolor": pal["teal"], "lw": 1.2},
                         parse_math=False,
                     )
 
@@ -2122,9 +2251,11 @@ def _add_visual_pptx(
 
     if kind in ("table", "comparison"):
         cols, rows = _extract_table(visual)
-        tbl_h = min(vis_h, 0.56 * (len(rows) + 1) + 0.25)
+        n_rows = len(rows)
+        row_step = 0.27 if n_rows > 10 else 0.56
+        tbl_h = min(vis_h, row_step * (n_rows + 1) + 0.20)
         tbl_shape = sl.shapes.add_table(
-            len(rows) + 1,
+            n_rows + 1,
             len(cols),
             Inches(x),
             Inches(y),
@@ -2133,16 +2264,29 @@ def _add_visual_pptx(
         )
         _set_shape_alt(tbl_shape, alt_txt)
         tbl = tbl_shape.table
-        hdr_pt = min(typo["table_header"], 13.0) if len(cols) > 6 or len(rows) > 10 else typo["table_header"]
-        cell_pt = 12.5 if len(cols) > 5 or len(rows) > 6 else typo["table_cell"]
+        if n_rows > 14:
+            hdr_pt, cell_pt, v_margin, h_margin = 11.0, 10.0, 0.015, 0.06
+        elif n_rows > 10:
+            hdr_pt, cell_pt, v_margin, h_margin = 11.0, 10.5, 0.02, 0.06
+        else:
+            hdr_pt = min(typo["table_header"], 13.0) if len(cols) > 6 else typo["table_header"]
+            cell_pt = 12.5 if len(cols) > 5 or n_rows > 6 else typo["table_cell"]
+            v_margin, h_margin = 0.04, 0.08
+        on_primary = pal.get("onPrimary") or _contrast_ink(pal["primary"])
+        if n_rows > 10:
+            per_row_in = max(0.16, tbl_h / (n_rows + 1))
+            for r_obj in tbl.rows:
+                r_obj.height = Inches(per_row_in)
         for c, txt in enumerate(cols):
             cell = tbl.cell(0, c)
             _set_cell_borders(cell, pal["primary"], width_emu=12700)
             cell.fill.solid()
             cell.fill.fore_color.rgb = _rgb(pal["primary"])
-            cell.margin_left = Inches(0.08)
-            cell.margin_right = Inches(0.08)
-            _style_tf(cell.text_frame, txt, hdr_pt, "#FFFFFF", bold=True)
+            cell.margin_left = Inches(h_margin)
+            cell.margin_right = Inches(h_margin)
+            cell.margin_top = Inches(v_margin)
+            cell.margin_bottom = Inches(v_margin)
+            _style_tf(cell.text_frame, txt, hdr_pt, on_primary, bold=True)
         for ri, row in enumerate(rows):
             bg = pal["rowAlt"] if ri % 2 else pal["rowEven"]
             for ci, val in enumerate(row):
@@ -2150,8 +2294,10 @@ def _add_visual_pptx(
                 _set_cell_borders(cell, pal["tableBorder"], width_emu=9525)
                 cell.fill.solid()
                 cell.fill.fore_color.rgb = _rgb(bg)
-                cell.margin_left = Inches(0.08)
-                cell.margin_right = Inches(0.08)
+                cell.margin_left = Inches(h_margin)
+                cell.margin_right = Inches(h_margin)
+                cell.margin_top = Inches(v_margin)
+                cell.margin_bottom = Inches(v_margin)
                 _style_tf(cell.text_frame, val, cell_pt, pal["text"])
         _add_caption_pptx(
             sl, caption_txt, pal, (x, min(y + tbl_h + 0.08, cap_y), w, cap_h), typo["caption"], caption_color
@@ -2176,19 +2322,23 @@ def _add_visual_pptx(
             _add_connector_pptx(sl, first_cx, spine_y, last_cx, spine_y, pal["cardBorder"], width_pt=2.0, arrowhead=True)
         card_top = spine_y + 0.42
         card_h = max(1.2, (y + vis_h - pad_y) - card_top)
+        period_col = pal.get("surfacePrimary") or _pick_readable([pal["primary"], pal["secondary"], pal["text"]], pal["surface"])
+        badge_border = pal["surface"] if pal.get("isDark") else "#FFFFFF"
         for idx, (period, detail) in enumerate(events):
             cx = x + pad_x + idx * (cw + gap) + cw / 2.0
             ptb = sl.shapes.add_textbox(Inches(cx - cw / 2.0), Inches(y + pad_y), Inches(cw), Inches(0.55))
-            _style_tf(ptb.text_frame, period, 11.5 if n <= 4 else 10.5, pal["primary"], bold=True, align=PP_ALIGN.CENTER)
+            _style_tf(ptb.text_frame, period, 11.5 if n <= 4 else 10.5, period_col, bold=True, align=PP_ALIGN.CENTER)
+            badge_bg = pal["amber"] if idx == 0 else pal["primary"]
+            badge_ink = _contrast_ink(badge_bg)
             badge = _box(
                 sl,
                 MSO_SHAPE.OVAL,
                 (cx - 0.18, spine_y - 0.18, 0.36, 0.36),
-                pal["amber"] if idx == 0 else pal["primary"],
-                "#FFFFFF",
+                badge_bg,
+                badge_border,
                 border_pt=1.2,
             )
-            _style_tf(badge.text_frame, str(idx + 1), 11.0, "#FFFFFF", bold=True, align=PP_ALIGN.CENTER)
+            _style_tf(badge.text_frame, str(idx + 1), 11.0, badge_ink, bold=True, align=PP_ALIGN.CENTER)
             _add_connector_pptx(sl, cx, spine_y + 0.18, cx, card_top, pal["cardBorder"], width_pt=1.2, arrowhead=False)
             card = _box(
                 sl,
@@ -2251,6 +2401,7 @@ def _add_visual_pptx(
         pad_x, pad_y = 0.22, 0.22
         inner_w = w - 2 * pad_x
         inner_h = vis_h - 2 * pad_y
+        on_primary = pal.get("onPrimary") or _contrast_ink(pal["primary"])
 
         if kind == "process" and _extract_direction(visual, kind) == "LR" and len(steps) <= 4:
             gap_x = 0.26
@@ -2268,7 +2419,7 @@ def _add_visual_pptx(
                     pal["primary"] if i == 0 else pal["nodeBorder"],
                     border_pt=1.5,
                 )
-                _style_tf(card.text_frame, label_txt, 12.5, "#FFFFFF" if i == 0 else pal["text"], bold=(i == 0), align=PP_ALIGN.CENTER)
+                _style_tf(card.text_frame, label_txt, 12.5, on_primary if i == 0 else pal["text"], bold=(i == 0), align=PP_ALIGN.CENTER)
                 if i < len(steps) - 1:
                     _add_connector_pptx(
                         sl, cx + cw + 0.02, cy + ch / 2.0, cx + cw + gap_x - 0.02, cy + ch / 2.0, pal["nodeBorder"], width_pt=1.8, arrowhead=True
@@ -2294,7 +2445,7 @@ def _add_visual_pptx(
                     card.text_frame,
                     label_txt,
                     13.5 if len(steps) <= 4 else 12.5,
-                    "#FFFFFF" if is_first_proc else pal["text"],
+                    on_primary if is_first_proc else pal["text"],
                     bold=is_first_proc,
                     align=PP_ALIGN.LEFT,
                 )
@@ -2329,7 +2480,7 @@ def _add_visual_pptx(
                     pal["primary"] if is_first_proc else pal["nodeBorder"],
                     border_pt=1.3,
                 )
-                _style_tf(card.text_frame, label_txt, 12.0, "#FFFFFF" if is_first_proc else pal["text"], bold=is_first_proc)
+                _style_tf(card.text_frame, label_txt, 12.0, on_primary if is_first_proc else pal["text"], bold=is_first_proc)
         _add_caption_pptx(sl, caption_txt, pal, (x, cap_y, w, cap_h), typo["caption"], caption_color)
         return
 
@@ -2341,17 +2492,37 @@ def _add_visual_pptx(
         if png := _render_matplotlib_png(
             kind, nodes, edges, pal, direction=direction, shapes=shapes, tree_root=tree_root
         ):
-            pic_h = min(vis_h, 4.9)
+            box_h = vis_h
+            img_size = _png_size(png)
+            if img_size is None:
+                try:
+                    from PIL import Image
+
+                    with Image.open(io.BytesIO(png)) as im:
+                        if im.width > 0 and im.height > 0:
+                            img_size = (im.width, im.height)
+                except Exception:
+                    img_size = None
+            if img_size is not None:
+                img_w, img_h = img_size
+                scale = min(w / img_w, box_h / img_h)
+                draw_w = img_w * scale
+                draw_h = img_h * scale
+            else:
+                draw_w = w
+                draw_h = min(box_h, 4.9)
+            draw_x = x + (w - draw_w) / 2.0
+            draw_y = y + (box_h - draw_h) / 2.0
             pic = sl.shapes.add_picture(
                 io.BytesIO(png),
-                Inches(x),
-                Inches(y),
-                width=Inches(w),
-                height=Inches(pic_h),
+                Inches(draw_x),
+                Inches(draw_y),
+                width=Inches(draw_w),
+                height=Inches(draw_h),
             )
             _set_shape_alt(pic, alt_txt)
             _add_caption_pptx(
-                sl, caption_txt, pal, (x, min(y + pic_h + 0.08, cap_y), w, cap_h), typo["caption"], caption_color
+                sl, caption_txt, pal, (x, min(draw_y + draw_h + 0.08, cap_y), w, cap_h), typo["caption"], caption_color
             )
             return
 
@@ -2363,6 +2534,7 @@ def _add_visual_pptx(
         pad_x, pad_y = 0.22, 0.22
         inner_x, inner_y = x + pad_x, y + pad_y
         inner_w, inner_h = max(1.5, w - 2 * pad_x), max(1.2, vis_h - 2 * pad_y)
+        on_primary = pal.get("onPrimary") or _contrast_ink(pal["primary"])
 
         if kind == "tree" and tree_root is not None:
             t_layout = _layout_tree(tree_root, inner_w, inner_h)
@@ -2399,7 +2571,7 @@ def _add_visual_pptx(
                 d = nd["depth"]
                 cx, cy, bw, bh = t_boxes[nid]
                 if d == 0:
-                    fill, bdr, tcol, bold = pal["primary"], pal["primary"], "#FFFFFF", True
+                    fill, bdr, tcol, bold = pal["primary"], pal["primary"], on_primary, True
                 elif d == 1:
                     fill, bdr, tcol, bold = pal["defBg"], pal["teal"], pal["text"], True
                 elif d == 2:
@@ -2506,7 +2678,7 @@ def _add_visual_pptx(
                 shape_kind = MSO_SHAPE.DIAMOND if is_diamond else MSO_SHAPE.ROUNDED_RECTANGLE
                 fill = pal["primary"] if is_root else (pal["remBg"] if is_diamond else pal["nodeFill"])
                 bdr = pal["primary"] if is_root else (pal["amber"] if is_diamond else pal["nodeBorder"])
-                tcol = "#FFFFFF" if is_root else pal["text"]
+                tcol = on_primary if is_root else pal["text"]
                 card = _box(
                     sl,
                     shape_kind,
@@ -2561,15 +2733,16 @@ def _add_callouts_pptx(
         cbox = _box(sl, MSO_SHAPE.ROUNDED_RECTANGLE, (x, box_y, w, ch), fill, accent, border_pt=1.4)
         cbox.text_frame.margin_left = Inches(0.18)
         cbox.text_frame.margin_right = Inches(0.12)
-        _style_tf(cbox.text_frame, f"{lbl}: {body}", typo["callout"], pal["text"])
+        callout_ink = pal["text"] if _contrast_ratio(pal["text"], fill) >= 4.5 else _contrast_ink(fill)
+        _style_tf(cbox.text_frame, f"{lbl}: {body}", typo["callout"], callout_ink)
         # Left semantic accent stripe (separate untexted shape to preserve dark callout fill semantics)
         _box(sl, MSO_SHAPE.RECTANGLE, (x, box_y + 0.04, 0.08, max(0.2, ch - 0.08)), accent)
         yc = box_y + ch + 0.12
     return yc
 
 
-def build_pptx(deck: dict[str, Any], out_path: Path, cli_theme: str | None = None) -> Path:
-    deck_dict = _as_dict(deck)
+def build_pptx(deck: dict[str, Any] | list[Any], out_path: Path, cli_theme: str | None = None) -> Path:
+    deck_dict = _normalize_deck(deck)
     course_meta = _as_dict(deck_dict.get("courseMetadata"))
     raw_slides = [s for s in _as_list(deck_dict.get("slides")) if isinstance(s, dict)][:MAX_SLIDES]
 
@@ -2641,6 +2814,9 @@ def build_pptx(deck: dict[str, Any], out_path: Path, cli_theme: str | None = Non
                 if not pal["isDark"]:
                     vis_pal["surface"] = "#FFFFFF"
                     vis_pal["cardBorder"] = pal["amber"]
+                    vis_pal["surfacePrimary"] = _pick_readable(
+                        [vis_pal["primary"], vis_pal["secondary"], vis_pal["text"]], "#FFFFFF"
+                    )
                 _add_visual_pptx(
                     sl,
                     vis,
@@ -2681,17 +2857,24 @@ def build_pptx(deck: dict[str, Any], out_path: Path, cli_theme: str | None = Non
                 sl.notes_slide.notes_text_frame.text = notes
             continue
 
-        # Standard content slides across the 4 non-hero archetypes
+        # Standard content slides across the 5 non-hero archetypes
         sl.background.fill.solid()
         sl.background.fill.fore_color.rgb = _rgb(pal["background"])
 
-        h2_pt = max(28.0, min(typo["h2"], 28.0)) if len(title_txt) > 54 else typo["h2"]
+        if len(title_txt) > 90:
+            h2_pt = min(typo["h2"], 22.0)
+        elif len(title_txt) > 65:
+            h2_pt = min(typo["h2"], 24.0)
+        elif len(title_txt) > 54:
+            h2_pt = min(typo["h2"], 28.0)
+        else:
+            h2_pt = typo["h2"]
         hdr = _box(sl, MSO_SHAPE.RECTANGLE, (0.42, 0.28, 12.50, 0.88), pal["primary"])
         hdr.text_frame.margin_top = Inches(0.04)
         hdr.text_frame.margin_bottom = Inches(0.04)
         hdr.text_frame.margin_left = Inches(0.18)
         hdr.text_frame.margin_right = Inches(0.18)
-        _style_tf(hdr.text_frame, title_txt, h2_pt, "#FFFFFF", bold=True)
+        _style_tf(hdr.text_frame, title_txt, h2_pt, pal["onPrimary"], bold=True)
         # Subtle semantic accent underline below header
         hdr_accent = pal["amber"] if arch == "quiz-card" else (pal["teal"] if arch == "visual-dominant" else pal["accent"])
         _box(sl, MSO_SHAPE.RECTANGLE, (0.42, 1.16, 12.50, 0.05), hdr_accent)
@@ -2720,16 +2903,19 @@ def build_pptx(deck: dict[str, Any], out_path: Path, cli_theme: str | None = Non
             # 36% compact left rail + 62% large showcase visual card
             lw = 4.55
             vis_rect = (5.22, 1.34, 7.70, 5.40)
-        elif arch == "comparison-table":
+        elif arch == "comparison-split":
             # 38% concise takeaways + 60% bordered table showcase
             lw = 4.75
             vis_rect = (5.42, 1.34, 7.50, 5.40)
         elif arch == "quiz-card":
             lw = 5.85
             vis_rect = (6.52, 1.34, 6.40, 5.40)
-        else:  # cards-grid with visual
+        elif arch == "cards-grid":
             lw = 5.95
             vis_rect = (6.62, 1.34, 6.30, 5.40)
+        else:  # content-split (50/50 balanced split)
+            lw = 6.12
+            vis_rect = (6.80, 1.34, 6.12, 5.40)
 
         mc = _as_dict(s.get("miniCheck"))
         has_mc = bool(_clean_text(mc.get("answer") or mc.get("question") or "").strip())
@@ -2784,11 +2970,12 @@ def build_pptx(deck: dict[str, Any], out_path: Path, cli_theme: str | None = Non
             hint_box = _box(
                 sl, MSO_SHAPE.ROUNDED_RECTANGLE, (0.45, pill_y, lw, 0.38), pal["remBg"], pal["amber"], border_pt=1.2
             )
+            hint_ink = pal["text"] if _contrast_ratio(pal["text"], pal["remBg"]) >= 4.5 else _contrast_ink(pal["remBg"])
             _style_tf(
                 hint_box.text_frame,
                 "Đáp án đối chiếu: xem Speaker Notes hoặc nhấn R khi trình chiếu HTML",
                 12.0,
-                pal["text"],
+                hint_ink,
                 italic=True,
             )
 
@@ -2819,7 +3006,7 @@ def build_pptx(deck: dict[str, Any], out_path: Path, cli_theme: str | None = Non
 
 
 # ---------------------------------------------------------------------------
-# Zero-CDN Offline HTML Builder (Inline <svg>, 5 Archetypes, SHA-256 CSP)
+# Zero-CDN Offline HTML Builder (Inline <svg>, 6 Archetypes, SHA-256 CSP)
 # ---------------------------------------------------------------------------
 
 
@@ -2835,12 +3022,13 @@ def _visual_html(vis: dict[str, Any] | None, pal: dict[str, Any], svg_uid: int) 
     inner = ""
     if kind in ("table", "comparison"):
         cols, rows = _extract_table(vis)
+        tbl_cls = "v-tbl v-tbl-dense" if len(rows) > 10 else "v-tbl"
         thead = "".join(f"<th>{_esc(c)}</th>" for c in cols)
         tbody = "".join(
             "<tr>" + "".join(f"<td>{_esc(v)}</td>" for v in r) + "</tr>"
             for r in rows
         )
-        inner = f"<table class='v-tbl'><thead><tr>{thead}</tr></thead><tbody>{tbody}</tbody></table>"
+        inner = f"<table class='{tbl_cls}'><thead><tr>{thead}</tr></thead><tbody>{tbody}</tbody></table>"
     elif kind == "timeline":
         inner = _svg_timeline(vis, pal, svg_uid)
     elif kind == "process":
@@ -2871,7 +3059,9 @@ def _palette_css_vars(pal: dict[str, Any]) -> str:
         f"--bg:{pal['background']};--sf:{pal['surface']};--cb:{pal['calloutBg']};"
         f"--bd:{pal['calloutBorder']};--p:{pal['primary']};--s:{pal['secondary']};"
         f"--t:{pal['text']};--ra:{pal['rowAlt']};--mt:{pal['muted']};"
-        f"--hero:{pal['heroBg']};--tl:{pal['teal']};--am:{pal['amber']};"
+        f"--hero:{pal['heroBg']};--hvis:{pal['heroVisBg']};--tl:{pal['teal']};--am:{pal['amber']};"
+        f"--onp:{pal['onPrimary']};--onam:{pal['onAmber']};--ontl:{pal['onTeal']};"
+        f"--rp:{pal['readablePrimary']};--ram:{pal['readableAmber']};"
         f"--cbd:{pal['cardBorder']};--dfb:{pal['defBg']};--rmb:{pal['remBg']};"
         f"--tbd:{pal['tableBorder']};"
     )
@@ -2899,8 +3089,8 @@ def _render_reveal_overlay_html(mc: dict[str, Any]) -> str:
     )
 
 
-def build_html(deck: dict[str, Any], out_path: Path, cli_theme: str | None = None) -> Path:
-    deck_dict = _as_dict(deck)
+def build_html(deck: dict[str, Any] | list[Any], out_path: Path, cli_theme: str | None = None) -> Path:
+    deck_dict = _normalize_deck(deck)
     course_meta = _as_dict(deck_dict.get("courseMetadata"))
     slides = [s for s in _as_list(deck_dict.get("slides")) if isinstance(s, dict)][:MAX_SLIDES]
     pal = resolve_palette(deck_dict, None, cli_theme)
@@ -2933,6 +3123,9 @@ def build_html(deck: dict[str, Any], out_path: Path, cli_theme: str | None = Non
                 vis_pal = dict(s_pal)
                 if not s_pal["isDark"]:
                     vis_pal["surface"] = "#FFFFFF"
+                    vis_pal["surfacePrimary"] = _pick_readable(
+                        [vis_pal["primary"], vis_pal["secondary"], vis_pal["text"]], "#FFFFFF"
+                    )
                 body_html = (
                     "<div class='hero-grid'>"
                     f"<div class='hero-copy'>{kicker}<div class='hero-bar'></div>"
@@ -3005,9 +3198,10 @@ def build_html(deck: dict[str, Any], out_path: Path, cli_theme: str | None = Non
             for x in _as_list(s.get("sources"))
             if _clean_text(x).strip()
         )
+        hdr_cls = "s-hdr is-xlong" if len(title_txt) > 90 else ("s-hdr is-long" if len(title_txt) > 65 else "s-hdr")
         sections.append(
             f"<section class='slide arch-{arch}{' active' if idx == 1 else ''}'{style_attr}>"
-            f"<header class='s-hdr'><h1>{_esc(title_txt)}</h1><span class='s-num'>{_esc(slide_num)}</span></header>"
+            f"<header class='{hdr_cls}'><h1>{_esc(title_txt)}</h1><span class='s-num'>{_esc(slide_num)}</span></header>"
             f"{body_html}"
             f"{mc_html}"
             f"<footer class='src'>{('Nguồn: ' + _esc(srcs)) if srcs else ''}</footer>"
@@ -3023,12 +3217,20 @@ def build_html(deck: dict[str, Any], out_path: Path, cli_theme: str | None = Non
         "if(pb)pb.style.width=`${((i+1)/S.length)*100}%`;}"
         "document.getElementById('pv').onclick=()=>show(i-1);document.getElementById('nx').onclick=()=>show(i+1);"
         "blk.onclick=()=>{blk.hidden=true;};"
-        "addEventListener('keydown',ev=>{const k=ev.key.toLowerCase();"
+        "addEventListener('keydown',ev=>{"
+        "if(ev.ctrlKey||ev.metaKey||ev.altKey)return;"
+        "const tg=ev.target;"
+        "if(tg&&(/^(INPUT|TEXTAREA|SELECT)$/i.test(tg.tagName||'')||tg.isContentEditable))return;"
+        "const k=ev.key.toLowerCase();"
         "if(ev.key==='Escape'){if(!blk.hidden){blk.hidden=true;return;}"
         "const m=S[i]?.querySelector('.mcq-reveal');if(m&&!m.hidden){m.hidden=true;return;}"
         "const a=S[i]?.querySelector('.notes');if(a&&!a.hidden)a.hidden=true;return;}"
-        "if(!blk.hidden){if(k==='b'){blk.hidden=true;}return;}"
-        "if(ev.key==='ArrowRight'||ev.key===' ')show(i+1);else if(ev.key==='ArrowLeft')show(i-1);"
+        "if(!blk.hidden){if(k==='b'){ev.preventDefault();blk.hidden=true;}return;}"
+        "if(ev.key===' '&&tg&&tg.closest&&tg.closest('button, a'))return;"
+        "if(ev.key==='ArrowRight'||ev.key==='PageDown'||ev.key===' '){ev.preventDefault();show(i+1);}"
+        "else if(ev.key==='ArrowLeft'||ev.key==='PageUp'){ev.preventDefault();show(i-1);}"
+        "else if(ev.key==='Home'){ev.preventDefault();show(0);}"
+        "else if(ev.key==='End'){ev.preventDefault();show(S.length-1);}"
         "else if(k==='n'){const a=S[i]?.querySelector('.notes');if(a)a.hidden=!a.hidden;}"
         "else if(k==='r'){const m=S[i]?.querySelector('.mcq-reveal');if(m)m.hidden=!m.hidden;}"
         "else if(k==='b'){blk.hidden=!blk.hidden;}"
@@ -3066,38 +3268,42 @@ def build_html(deck: dict[str, Any], out_path: Path, cli_theme: str | None = Non
         ".hero-bar{width:84px;height:5px;border-radius:3px;background:var(--am)}"
         ".hero-h1{margin:8px 0 0;font-size:clamp(28px,3.2vw,44px);line-height:1.18;color:#fff}"
         ".hero-subs{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:clamp(15px,1.5vw,21px);color:#CBD5E1}"
-        ".hero-vis{background:#fff;border:2px solid var(--am);border-radius:12px;padding:12px;color:#2C3E50}"
+        ".hero-vis{background:var(--hvis);border:2px solid var(--am);border-radius:12px;padding:12px;color:var(--t)}"
         ".hero-src{color:#CBD5E1;text-align:right}"
-        ".s-hdr{background:var(--p);color:#fff;padding:11px 18px;display:flex;justify-content:space-between;align-items:center;border-radius:7px;border-bottom:4px solid var(--tl)}"
+        ".s-hdr{background:var(--p);color:var(--onp);padding:11px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;border-radius:7px;border-bottom:4px solid var(--tl)}"
         ".arch-quiz-card .s-hdr{border-bottom-color:var(--am)}"
-        ".s-hdr h1{margin:0;font-size:clamp(20px,2.2vw,30px);line-height:1.2}.s-num{font-weight:700;opacity:.9}"
-        ".s-body{flex:1;display:grid;grid-template-columns:1fr 1.15fr;gap:20px;min-height:0;overflow:auto;align-items:start}"
+        ".s-hdr h1{margin:0;font-size:clamp(20px,2.2vw,30px);line-height:1.2}.s-hdr.is-long h1{font-size:clamp(17px,1.8vw,24px)}.s-hdr.is-xlong h1{font-size:clamp(15px,1.55vw,21px)}.s-num{font-weight:700}"
+        ".s-body{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:20px;min-height:0;overflow:auto;align-items:start}"
         ".s-body.body-visual-dominant{grid-template-columns:36fr 62fr}"
-        ".s-body.body-comparison-table{grid-template-columns:38fr 60fr}"
+        ".s-body.body-comparison-split{grid-template-columns:38fr 60fr}"
+        ".s-body.body-content-split{grid-template-columns:1fr 1fr}"
+        ".s-body.body-cards-grid{grid-template-columns:46fr 52fr}"
+        ".s-body.body-quiz-card{grid-template-columns:54fr 44fr}"
         ".s-body.s-single{grid-template-columns:1fr}"
         ".b-list{margin:0;padding-left:22px;line-height:1.5;font-size:clamp(16px,1.55vw,21px);display:flex;flex-direction:column;gap:8px}"
         ".q-cards,.c-cards{display:flex;flex-direction:column;gap:10px}"
         ".card-item{background:var(--sf);border:1.5px solid var(--cbd);border-left:5px solid var(--p);padding:11px 14px;border-radius:7px;font-size:clamp(15px,1.45vw,19.5px);line-height:1.42}"
         ".q-cards .card-item{border-left-color:var(--am)}"
-        ".callout{margin-top:12px;padding:11px 15px;background:var(--cb);border:1.5px solid var(--bd);border-left:5px solid var(--bd);border-radius:6px;font-size:15px;line-height:1.45}"
+        ".callout{margin-top:12px;padding:11px 15px;background:var(--cb);color:var(--t);border:1.5px solid var(--bd);border-left:5px solid var(--bd);border-radius:6px;font-size:15px;line-height:1.45}"
         ".callout-def{background:var(--dfb);border-color:var(--tl)}"
         ".callout-rem{background:var(--rmb);border-color:var(--am)}"
         ".s-vis{display:flex;flex-direction:column;height:100%;min-height:0}"
-        ".v-fig{margin:0;display:flex;flex-direction:column;gap:8px;height:100%;background:var(--sf);border:2px solid var(--cbd);border-radius:10px;padding:12px}"
+        ".v-fig{margin:0;display:flex;flex-direction:column;gap:8px;height:100%;background:var(--sf);border:2px solid var(--cbd);border-radius:10px;padding:12px;overflow:auto}"
         ".arch-hero-cover .v-fig{border:none;background:transparent;padding:0}"
         ".v-svg{width:100%;height:auto;max-height:100%;flex:1;display:block}"
         ".v-cap{font-size:14px;font-style:italic;color:var(--mt);text-align:center}"
         ".v-tbl{width:100%;border-collapse:collapse;font-size:14px;background:var(--bg);border-radius:6px;overflow:hidden}"
-        ".v-tbl th{background:var(--p);color:#fff;padding:9px 10px;text-align:left;border:1px solid var(--p)}"
+        ".v-tbl th{background:var(--p);color:var(--onp);padding:9px 10px;text-align:left;border:1px solid var(--p)}"
         ".v-tbl td{padding:8px 10px;border:1px solid var(--tbd);line-height:1.35}.v-tbl tr:nth-child(even) td{background:var(--ra)}"
+        ".v-tbl.v-tbl-dense{font-size:11.5px}.v-tbl.v-tbl-dense th,.v-tbl.v-tbl-dense td{padding:3px 7px;line-height:1.2}"
         ".v-steps{margin:0;padding:0;display:flex;flex-direction:column;gap:9px;list-style:none}"
         ".v-steps.v-ordered{list-style:decimal;padding-left:22px}"
         ".v-steps li,.v-card{background:var(--bg);border:1.5px solid var(--cbd);padding:9px 13px;border-radius:7px;font-size:14.5px;line-height:1.4}"
         ".v-steps.v-unordered li{border-left:4px solid var(--tl)}"
         ".mcq-reveal{position:absolute;inset:14% 10%;z-index:30;background:var(--bg);color:var(--t);border:2px solid var(--am);border-radius:12px;padding:18px 22px;box-shadow:0 24px 60px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:12px;overflow:auto}"
         ".mcq-reveal[hidden]{display:none}"
-        ".rev-head{font-size:13px;font-weight:700;letter-spacing:.06em;color:var(--am);border-bottom:1.5px solid var(--tbd);padding-bottom:8px}"
-        ".rev-q{font-size:16px;font-weight:700;color:var(--p)}"
+        ".rev-head{font-size:13px;font-weight:700;letter-spacing:.06em;color:var(--ram);border-bottom:1.5px solid var(--tbd);padding-bottom:8px}"
+        ".rev-q{font-size:16px;font-weight:700;color:var(--rp)}"
         ".rev-list{display:flex;flex-direction:column;gap:9px}"
         ".rev-item{background:var(--dfb);border:1.5px solid var(--tl);border-left:5px solid var(--tl);padding:10px 14px;border-radius:7px;font-size:15px;line-height:1.42}"
         ".rev-hint{background:var(--rmb);border:1.5px solid var(--am);padding:9px 13px;border-radius:7px;font-size:14px}"
@@ -3129,7 +3335,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional theme override",
     )
     args = ap.parse_args(argv)
-    deck = json.loads(args.input.read_text(encoding="utf-8"))
+    deck = _normalize_deck(json.loads(args.input.read_text(encoding="utf-8")))
     build_pptx(deck, args.output or args.input.with_suffix(".pptx"), cli_theme=args.theme)
     if args.html:
         build_html(deck, args.html, cli_theme=args.theme)

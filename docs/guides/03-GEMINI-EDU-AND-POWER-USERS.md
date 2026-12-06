@@ -1,6 +1,6 @@
-# Hướng dẫn 03: Gemini Education (`.edu.vn` v4.5.1) & Power Users / Coding Agents (v6.1.0)
+# Hướng dẫn 03: Gemini Education (`.edu.vn` v4.5.1) & Power Users / Coding Agents (v6.1.1)
 
-> Chọn đúng phần của bạn: **Phần A** cho giảng viên dùng email trường **`.edu.vn`**; **Phần B** cho Power Users & Coding Agents chạy tự động **End-to-End** với CLI `json2slides` v6.1.0 (16 automated checks + 5 Luật Anti-Slop).
+> Chọn đúng phần của bạn: **Phần A** cho giảng viên dùng email trường **`.edu.vn`**; **Phần B** cho Power Users & Coding Agents chạy tự động **End-to-End** với CLI `json2slides` v6.1.1 (16 automated checks + 5 Luật Anti-Slop).
 
 ---
 
@@ -19,7 +19,7 @@
 
 ---
 
-## Phần B: Power Users & Coding Agents (v6.1.0 — End-to-End `.pptx` + `.html` + `ppt-master`)
+## Phần B: Power Users & Coding Agents (v6.1.1 — End-to-End `.pptx` + `.html` + `ppt-master`)
 
 Repo phát hành **Portable Skills-Only Plugin** chuẩn mở ([`plugin.json`](../../plugin.json), [`.agents/plugins/marketplace.json`](../../.agents/plugins/marketplace.json), [`.claude-plugin/plugin.json`](../../.claude-plugin/plugin.json)) cùng CI tự động ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)) — *MCP server hoãn sang 2027, shell agent gọi thẳng linter và CLI*.
 
@@ -38,17 +38,17 @@ Repo phát hành **Portable Skills-Only Plugin** chuẩn mở ([`plugin.json`](.
 npm ci && npm run build
 ```
 
-### Bước 3: Prompt mẫu & Chuỗi lệnh tự động v6.1.0
+### Bước 3: Prompt mẫu & Chuỗi lệnh tự động v6.1.1
 
 ```text
 Dùng skill lecture-slide-architect soạn bài giảng 1 buổi × 45 phút (Full Stage, 10–15 slide, Pending KU = 0, đạt đủ 5 Luật Anti-Slop) từ ./giao_trinh.pdf.
-Xuất Stage 4A JSON v6.1.0 (root defaultStyle: typographyPt & layout.ratio), chạy lint 16 cổng --strict và xuất song sinh .pptx + .html offline.
+Xuất Stage 4A JSON v6.1.1 (root defaultStyle: typographyPt & layout.ratio), chạy lint 16 cổng --strict và xuất song sinh .pptx + .html offline.
 ```
 
 Chuỗi lệnh chuẩn cho Coding Agent (sau `npm run build` có thể dùng `npx json2slides` hoặc `node dist/cli.js`):
 
 ```bash
-# 1. Kiểm định 16 automated checks (13 cổng cấu trúc + 3 cổng Anti-Slop v6.1.0; mặc định --session-minutes 45)
+# 1. Kiểm định 16 automated checks (13 cổng cấu trúc + 3 cổng Anti-Slop v6.1.1; mặc định --session-minutes 45)
 node scripts/lint-gem-output.mjs deck.json --session-minutes 45 --strict --json
 
 # 2. Gộp nhiều batch Stage 4A (nếu học phần > 15 slide) & kiểm tra schema
@@ -63,7 +63,7 @@ npx json2slides convert deck.json --format both --strict -o output
 npx json2slides export deck.json --target ppt-master -o ppt-master-outline.md
 ```
 
-> **Đóng gói 2 ZIP phát hành v6.1.0:** Chạy `npm run pack:skill` → tạo đồng thời `dist/releases/lecture-slide-architect-v6.1.0.zip` (Gemini App Skills, không kèm script Python) và `dist/releases/chatgpt-plugin-lecture-slide-architect-v6.1.0.zip` (ChatGPT Web Plugin, gồm `plugin.json` + `assets/` + `skills/`). *(Lưu ý: trên ChatGPT Web Skills-only Plugin, `build_pptx_mini.py` không tự mount vào `/mnt/data/` — xem [Hướng dẫn 02](02-CHATGPT-PROJECTS-AND-PLUGINS.md).)*
+> **Đóng gói 2 ZIP phát hành v6.1.1:** Chạy `npm run pack:skill` → tạo đồng thời `dist/releases/lecture-slide-architect-v6.1.1.zip` (Gemini App Skills, không kèm script Python) và `dist/releases/chatgpt-plugin-lecture-slide-architect-v6.1.1.zip` (ChatGPT Web Plugin, gồm `plugin.json` + `assets/` + `skills/`). *(Lưu ý: trên ChatGPT Web Skills-only Plugin, `build_pptx_mini.py` không tự mount vào `/mnt/data/` — xem [Hướng dẫn 02](02-CHATGPT-PROJECTS-AND-PLUGINS.md).)*
 
 ---
 

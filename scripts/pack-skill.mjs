@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Portable Agent Skill Validator & Deterministic Packager (v5.x — Skills-Only)
+ * Portable Agent Skill Validator & Deterministic Packager (Portable Skills-Only)
  *
  * Zero-dependency Node 22 ESM script for validating and packaging
- * `skills/lecture-slide-architect/` plus the three v5.x plugin manifests:
+ * `skills/lecture-slide-architect/` plus the three Portable plugin manifests:
  *   - plugin.json (Portable Agent Plugins 1.0)
  *   - .agents/plugins/marketplace.json (Codex CLI / ChatGPT Desktop)
  *   - .claude-plugin/plugin.json (Claude Code)
@@ -41,7 +41,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 // ---------------------------------------------------------------------------
-// Constants (v5.x Portable Skills-Only Contract)
+// Constants (Portable Skills-Only Contract)
 // ---------------------------------------------------------------------------
 
 export const EXPECTED_PLUGIN_NAME = 'lecture-slide-architect';
@@ -52,6 +52,9 @@ export const MAX_NAME_LENGTH = 64;
 export const MAX_DESCRIPTION_LENGTH = 1024;
 export const MAX_OPENAI_DISPLAY_NAME_LENGTH = 30;
 export const MAX_OPENAI_SHORT_DESCRIPTION_LENGTH = 30;
+export const MAX_OPENAI_DEFAULT_PROMPT_COUNT = 3;
+export const MAX_OPENAI_DEFAULT_PROMPT_LENGTH = 128;
+export const MAX_OPENAI_LONG_DESCRIPTION_LENGTH = 4000;
 export const OPENAI_CATEGORIES = new Set([
   'Education & Research',
   'Productivity',
@@ -146,7 +149,7 @@ export function getDefaultChatGptPluginRelZip(version) {
 }
 
 const DEFAULT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '6.1.0';
+export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '6.1.1';
 export const DEFAULT_OUT_REL_ZIP = getDefaultOutRelZip(EXPECTED_PLUGIN_VERSION);
 export const DEFAULT_CHATGPT_PLUGIN_REL_ZIP = getDefaultChatGptPluginRelZip(EXPECTED_PLUGIN_VERSION);
 
@@ -423,6 +426,9 @@ function scanSkillTree(skillDir) {
       }
 
       if (stat.isDirectory()) {
+        if (name === '__pycache__') {
+          continue;
+        }
         walk(absPath);
       } else if (stat.isFile()) {
         const ext = extname(name).toLowerCase();
@@ -448,7 +454,7 @@ function scanSkillTree(skillDir) {
 // ---------------------------------------------------------------------------
 
 /**
- * Validate a portable Agent Skill directory against v5.x and Gemini/ChatGPT/Claude rules.
+ * Validate a portable Agent Skill directory against Portable Skills-Only and Gemini/ChatGPT/Claude rules.
  *
  * @param {string} skillDir
  * @param {string} [schemaSourcePath]
@@ -644,7 +650,7 @@ function scanManifestNode(node, manifestLabel, jsonPath, errors) {
     }
     if (/mcp\.json/i.test(node)) {
       errors.push(
-        `${manifestLabel} (${jsonPath}): Skills-only v5.x must not reference mcp.json ("${node}")`
+        `${manifestLabel} (${jsonPath}): Skills-only plugin must not reference mcp.json ("${node}")`
       );
     }
     return;
@@ -661,7 +667,7 @@ function scanManifestNode(node, manifestLabel, jsonPath, errors) {
       const lowerKey = key.toLowerCase();
       if (lowerKey === 'mcp' || lowerKey === 'mcpservers' || lowerKey === 'mcpconfig') {
         errors.push(
-          `${manifestLabel} (${nextPath}): Skills-only v5.x manifest must not define "${key}"`
+          `${manifestLabel} (${nextPath}): Skills-only plugin manifest must not define "${key}"`
         );
       }
       scanManifestNode(val, manifestLabel, nextPath, errors);
@@ -797,7 +803,7 @@ function readJsonManifest(absPath, label, errors) {
 }
 
 /**
- * Validate all 3 v5.x Skills-only plugin manifests inside `repoRoot`:
+ * Validate all 3 Portable Skills-only plugin manifests inside `repoRoot`:
  *   - `plugin.json` (source of truth for target SemVer)
  *   - `.agents/plugins/marketplace.json`
  *   - `.claude-plugin/plugin.json`
@@ -847,7 +853,7 @@ export function validateManifests(repoRoot) {
       targetVersion = rootPlugin.version;
     } else {
       errors.push(
-        `plugin.json: "version" must be a valid SemVer string (e.g. "5.1.1"), got "${String(rootPlugin.version ?? '')}"`
+        `plugin.json: "version" must be a valid SemVer string (e.g. "6.1.1"), got "${String(rootPlugin.version ?? '')}"`
       );
     }
     if (typeof rootPlugin.description !== 'string' || rootPlugin.description.trim() === '') {
@@ -884,6 +890,43 @@ export function validateManifests(repoRoot) {
           errors.push(
             `plugin.json extensions["com.openai"].interface.shortDescription exceeds ${MAX_OPENAI_SHORT_DESCRIPTION_LENGTH} characters (${iface.shortDescription.length} chars)`
           );
+        }
+
+        if (iface.longDescription !== undefined) {
+          if (typeof iface.longDescription !== 'string') {
+            errors.push(
+              'plugin.json extensions["com.openai"].interface.longDescription must be a string'
+            );
+          } else if (iface.longDescription.length > MAX_OPENAI_LONG_DESCRIPTION_LENGTH) {
+            errors.push(
+              `plugin.json extensions["com.openai"].interface.longDescription exceeds ${MAX_OPENAI_LONG_DESCRIPTION_LENGTH} characters (${iface.longDescription.length} chars)`
+            );
+          }
+        }
+
+        if (iface.defaultPrompt !== undefined) {
+          if (!Array.isArray(iface.defaultPrompt)) {
+            errors.push(
+              'plugin.json extensions["com.openai"].interface.defaultPrompt must be an array'
+            );
+          } else {
+            if (iface.defaultPrompt.length > MAX_OPENAI_DEFAULT_PROMPT_COUNT) {
+              errors.push(
+                `plugin.json extensions["com.openai"].interface.defaultPrompt exceeds ${MAX_OPENAI_DEFAULT_PROMPT_COUNT} items (${iface.defaultPrompt.length} items)`
+              );
+            }
+            iface.defaultPrompt.forEach((entry, idx) => {
+              if (typeof entry !== 'string' || entry.trim() === '') {
+                errors.push(
+                  `plugin.json extensions["com.openai"].interface.defaultPrompt[${idx}] must be a non-empty string`
+                );
+              } else if (entry.length > MAX_OPENAI_DEFAULT_PROMPT_LENGTH) {
+                errors.push(
+                  `plugin.json extensions["com.openai"].interface.defaultPrompt[${idx}] exceeds ${MAX_OPENAI_DEFAULT_PROMPT_LENGTH} characters (${entry.length} chars)`
+                );
+              }
+            });
+          }
         }
 
         if (typeof iface.category !== 'string' || !OPENAI_CATEGORIES.has(iface.category)) {
@@ -1012,7 +1055,7 @@ export function validateManifests(repoRoot) {
       claudeVersion = claudePlugin.version;
     } else {
       errors.push(
-        `.claude-plugin/plugin.json: "version" must be a valid SemVer string (e.g. "5.1.1"), got "${String(claudePlugin.version ?? '')}"`
+        `.claude-plugin/plugin.json: "version" must be a valid SemVer string (e.g. "6.1.1"), got "${String(claudePlugin.version ?? '')}"`
       );
     }
     if (typeof claudePlugin.description !== 'string' || claudePlugin.description.trim() === '') {
@@ -1056,7 +1099,7 @@ export function validateManifests(repoRoot) {
       packageVersion = packageJson.version;
     } else {
       errors.push(
-        `package.json: "version" must be a valid SemVer string (e.g. "6.0.1"), got "${String(packageJson.version ?? '')}"`
+        `package.json: "version" must be a valid SemVer string (e.g. "6.1.1"), got "${String(packageJson.version ?? '')}"`
       );
     }
   }
@@ -1122,9 +1165,11 @@ for dirpath, dirnames, filenames in os.walk(skill_dir, followlinks=False):
             raise ValueError(f"Symlink directory not allowed in skill_dir: {abs_dir!r}")
         if not is_strictly_inside(skill_dir_real, os.path.realpath(abs_dir)):
             raise ValueError(f"Skill directory realpath escapes skill_dir: {abs_dir!r}")
-    # Gemini Safety Valve: exclude scripts/ (*.py) from Gemini App Skills ZIP
+    # Gemini Safety Valve: exclude scripts/ (*.py) and any Python __pycache__ from Gemini App Skills ZIP
     # (ChatGPT Plugin ZIP includes skills/<name>/scripts/build_pptx_mini.py)
-    dirnames[:] = sorted(d for d in dirnames if not (dirpath == skill_dir and d == 'scripts'))
+    dirnames[:] = sorted(
+        d for d in dirnames if d != '__pycache__' and not (dirpath == skill_dir and d == 'scripts')
+    )
     filenames.sort()
     for fname in filenames:
         abs_path = os.path.join(dirpath, fname)
@@ -1319,12 +1364,12 @@ if isinstance(iface, dict):
                 entries.append((zip_rel, abs_p))
 
 for dirpath, dirnames, filenames in os.walk(skill_dir, followlinks=False):
-    dirnames.sort()
-    filenames.sort()
     for dname in dirnames:
         abs_dir = os.path.join(dirpath, dname)
         if os.path.islink(abs_dir):
             raise ValueError(f"Symlink directory not allowed in skill_dir: {abs_dir!r}")
+    dirnames[:] = sorted(d for d in dirnames if d != '__pycache__')
+    filenames.sort()
     for fname in filenames:
         abs_path = os.path.join(dirpath, fname)
         if os.path.islink(abs_path):
@@ -1478,7 +1523,7 @@ export function packChatGptPluginZip(repoRoot, skillDir, outPluginZipPath) {
  *   1. Sync `src/schemas/slide-schema.json` -> `skills/lecture-slide-architect/assets/slide-schema.json`
  *      (unless `checkOnly`, in which case SHA-256 equality is strictly verified).
  *   2. Validate skill directory (`SKILL.md`, `references/`, banned files, size).
- *   3. Validate all 3 v5.x manifests (`plugin.json`, `.agents/plugins/marketplace.json`, `.claude-plugin/plugin.json`)
+ *   3. Validate all 3 Portable manifests (`plugin.json`, `.agents/plugins/marketplace.json`, `.claude-plugin/plugin.json`)
  *      and verify version parity across `plugin.json`, `.claude-plugin/plugin.json`, and `SKILL.md` `metadata.version` (if present).
  *   4. Pack deterministic ZIPs (unless `checkOnly`):
  *      - Gemini App Skills ZIP: `dist/releases/lecture-slide-architect-v<version>.zip` (`SKILL.md` at root)

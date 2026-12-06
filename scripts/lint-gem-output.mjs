@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Automated GEM Output Linter (v6.1.0 — 45-min default, 16 gates)
+ * Automated GEM Output Linter (v6.1.1 — 45-min default, 16 gates)
  *
  * Zero-dependency Node 22 ESM linter for Stage 3 Markdown prompts and
  * Stage 4A Universal JSON (batch wrapper `{ slides: [...] }` or full deck).
@@ -15,10 +15,10 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 // ---------------------------------------------------------------------------
-// Canonical v6.1.0 Shared Contract constants (45-min default)
+// Canonical v6.1.1 Shared Contract constants (45-min default)
 // ---------------------------------------------------------------------------
 
-export const LINTER_VERSION = 'v6.1.0 (45-min default)';
+export const LINTER_VERSION = 'v6.1.1 (45-min default)';
 
 export const DEFAULT_SESSION_MINUTES = 45;
 
@@ -92,12 +92,19 @@ export const VISUAL_HEAVY_SLIDE_TYPES = new Set([
   'diagram',
   'table',
   'comparison',
-  'architecture',
-  'chart',
-  'timeline',
-  'process',
-  'equation',
+  'mechanism',
+  'workflow',
 ]);
+
+export const CLOSING_SLIDE_TYPES = new Set([
+  'recap',
+  'conclusion_guidance',
+  'summary',
+  'conclusion', // legacy compat
+  'action',     // legacy compat
+]);
+
+const NON_VISUAL_KINDS = new Set(['text', 'none']);
 
 const STRUCTURAL_SLIDE_TYPES = new Set([
   'title',
@@ -210,7 +217,18 @@ function hasMeaningfulComparisonItem(item) {
   return false;
 }
 
-function hasMeaningfulTreeChild(child) {
+const TREE_MAX_DEPTH = 8;
+const TREE_NODE_BUDGET = 64;
+
+function hasMeaningfulTreeChild(
+  child,
+  depth = 0,
+  maxDepth = TREE_MAX_DEPTH,
+  nodeBudget = { count: 0, max: TREE_NODE_BUDGET }
+) {
+  if (depth > maxDepth || nodeBudget.count >= nodeBudget.max) return false;
+  nodeBudget.count++;
+
   if (typeof child === 'string' || typeof child === 'number') return isMeaningful(child);
   if (child && typeof child === 'object' && !Array.isArray(child)) {
     if (
@@ -221,8 +239,13 @@ function hasMeaningfulTreeChild(child) {
     ) {
       return true;
     }
-    if (Array.isArray(child.children)) {
-      return child.children.some(hasMeaningfulTreeChild);
+    if (Array.isArray(child.children) && depth < maxDepth) {
+      for (const nested of child.children) {
+        if (nodeBudget.count >= nodeBudget.max) return false;
+        if (hasMeaningfulTreeChild(nested, depth + 1, maxDepth, nodeBudget)) {
+          return true;
+        }
+      }
     }
   }
   return false;
@@ -316,11 +339,14 @@ export function hasPopulatedVisualSpec(visual) {
   ) {
     return true;
   }
-  if (
-    Array.isArray(spec.tree?.children) &&
-    spec.tree.children.some(hasMeaningfulTreeChild)
-  ) {
-    return true;
+  if (Array.isArray(spec.tree?.children)) {
+    const nodeBudget = { count: 0, max: TREE_NODE_BUDGET };
+    for (const child of spec.tree.children) {
+      if (nodeBudget.count >= nodeBudget.max) break;
+      if (hasMeaningfulTreeChild(child, 0, TREE_MAX_DEPTH, nodeBudget)) {
+        return true;
+      }
+    }
   }
   if (
     (Array.isArray(spec.circuit?.components) &&
@@ -684,12 +710,14 @@ function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
 
   let currentSection = null;
   let contentSubfield = null;
-  let bulletsHeaderIndent = 0;
-  let bulletsHeaderIsListItem = false;
+  let listHeaderIndent = 0;
+  let listHeaderIsListItem = false;
   let hasVisualSection = false;
   const visualObj = {};
   const speakerLines = [];
   const sourceLines = [];
+  const definitionLines = [];
+  const rememberLines = [];
   let marginPx = undefined;
 
   for (const rawLine of blockLines) {
@@ -743,13 +771,13 @@ function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
       const isListLine = /^[-*•]\s+/.test(trimmed);
       const subMatch = trimmed.match(CONTENT_SUBFIELD_RE);
       if (subMatch) {
-        const label = subMatch[1].toLowerCase();
+        const label = subMatch[1].toLowerCase().replace(/\s+/g, ' ');
+        const afterColon = (subMatch[2] || '').trim();
         if (label.startsWith('bullets')) {
           contentSubfield = 'bullets';
-          bulletsHeaderIndent = rawIndent;
-          bulletsHeaderIsListItem = isListLine;
+          listHeaderIndent = rawIndent;
+          listHeaderIsListItem = isListLine;
           // Check inline content after colon (skip header-only lines, markdown emphasis markers, and template hints)
-          const afterColon = (subMatch[2] || '').trim();
           if (
             afterColon &&
             !PURE_MARKDOWN_PUNCT_RE.test(afterColon) &&
@@ -758,16 +786,44 @@ function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
           ) {
             slide.bulletsOnSlide.push(afterColon);
           }
+        } else if (label === 'definition box') {
+          contentSubfield = 'definition box';
+          listHeaderIndent = rawIndent;
+          listHeaderIsListItem = isListLine;
+          if (
+            afterColon &&
+            !PURE_MARKDOWN_PUNCT_RE.test(afterColon) &&
+            !/^\[.*\]$/.test(afterColon) &&
+            isMeaningful(afterColon)
+          ) {
+            definitionLines.push(afterColon);
+          }
+        } else if (label === 'remember box') {
+          contentSubfield = 'remember box';
+          listHeaderIndent = rawIndent;
+          listHeaderIsListItem = isListLine;
+          if (
+            afterColon &&
+            !PURE_MARKDOWN_PUNCT_RE.test(afterColon) &&
+            !/^\[.*\]$/.test(afterColon) &&
+            isMeaningful(afterColon)
+          ) {
+            rememberLines.push(afterColon);
+          }
         } else {
           contentSubfield = label;
         }
         continue;
       }
 
-      if (contentSubfield === 'bullets') {
+      if (
+        contentSubfield === 'bullets' ||
+        contentSubfield === 'definition box' ||
+        contentSubfield === 'remember box'
+      ) {
         const isAtSiblingLevel =
-          rawIndent <= bulletsHeaderIndent &&
-          (bulletsHeaderIsListItem || !isListLine);
+          rawIndent <= listHeaderIndent &&
+          (listHeaderIsListItem || !isListLine);
         if (isAtSiblingLevel) {
           const unknownMatch = trimmed.match(UNKNOWN_CONTENT_SUBFIELD_RE);
           if (unknownMatch) {
@@ -777,7 +833,13 @@ function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
         }
         const item = stripBulletPrefix(trimmed);
         if (item && !PURE_MARKDOWN_PUNCT_RE.test(item)) {
-          slide.bulletsOnSlide.push(item);
+          if (contentSubfield === 'bullets') {
+            slide.bulletsOnSlide.push(item);
+          } else if (contentSubfield === 'definition box') {
+            definitionLines.push(item);
+          } else if (contentSubfield === 'remember box') {
+            rememberLines.push(item);
+          }
         }
       }
       continue;
@@ -833,6 +895,17 @@ function parseMarkdownSlideBlock(slideNumber, headingTitle, blockLines) {
         sourceLines.push(cleanedSrc);
       }
     }
+  }
+
+  if (definitionLines.length === 1) {
+    slide.definitionBox = definitionLines[0];
+  } else if (definitionLines.length > 1) {
+    slide.definitionBox = { items: definitionLines };
+  }
+  if (rememberLines.length === 1) {
+    slide.rememberBox = rememberLines[0];
+  } else if (rememberLines.length > 1) {
+    slide.rememberBox = { items: rememberLines };
   }
 
   if (hasVisualSection && Object.keys(visualObj).length > 0) {
@@ -1039,37 +1112,41 @@ export function lintDeck(parsedDeck, options = {}) {
         metrics.altText.status = 'FAIL';
       }
 
-      // Gate 14: distinctRenderDescription (anti-copy-paste visual specs)
-      const normRender = normalizeCompareText(visual.renderDescription);
-      const normDesc = normalizeCompareText(visual.description);
-      const normAlt = normalizeCompareText(visual.altText);
+      const isNonVisualKind = NON_VISUAL_KINDS.has(kind.toLowerCase());
 
-      if (normRender.length > 0) {
-        metrics.distinctRenderDescription.total++;
-        const duplicatedFields = [];
-        if (normDesc.length > 0 && normRender === normDesc) {
-          duplicatedFields.push('visual.description');
-        }
-        if (normAlt.length > 0 && normRender === normAlt) {
-          duplicatedFields.push('visual.altText');
-        }
-        if (duplicatedFields.length > 0) {
-          renderCopyPasteViolations.push({
-            slideNumber: num,
-            message: `visual.renderDescription is verbatim identical to ${duplicatedFields.join(' and ')} — write concrete visual layout/node/axis instructions instead of copy-pasting prose.`,
-          });
-        } else {
-          metrics.distinctRenderDescription.passed++;
-        }
-      } else if (!isMarkdownInput && normDesc.length > 0 && normAlt.length > 0) {
-        metrics.distinctRenderDescription.total++;
-        if (normDesc === normAlt) {
-          renderCopyPasteViolations.push({
-            slideNumber: num,
-            message: `visual.description is verbatim identical to visual.altText (and visual.renderDescription is omitted) — write distinct description, altText, and renderDescription.`,
-          });
-        } else {
-          metrics.distinctRenderDescription.passed++;
+      // Gate 14: distinctRenderDescription (anti-copy-paste visual specs; exempt non-visual 'text'/'none')
+      if (!isNonVisualKind) {
+        const normRender = normalizeCompareText(visual.renderDescription);
+        const normDesc = normalizeCompareText(visual.description);
+        const normAlt = normalizeCompareText(visual.altText);
+
+        if (normRender.length > 0) {
+          metrics.distinctRenderDescription.total++;
+          const duplicatedFields = [];
+          if (normDesc.length > 0 && normRender === normDesc) {
+            duplicatedFields.push('visual.description');
+          }
+          if (normAlt.length > 0 && normRender === normAlt) {
+            duplicatedFields.push('visual.altText');
+          }
+          if (duplicatedFields.length > 0) {
+            renderCopyPasteViolations.push({
+              slideNumber: num,
+              message: `visual.renderDescription is verbatim identical to ${duplicatedFields.join(' and ')} — write concrete visual layout/node/axis instructions instead of copy-pasting prose.`,
+            });
+          } else {
+            metrics.distinctRenderDescription.passed++;
+          }
+        } else if (!isMarkdownInput && normDesc.length > 0 && normAlt.length > 0) {
+          metrics.distinctRenderDescription.total++;
+          if (normDesc === normAlt) {
+            renderCopyPasteViolations.push({
+              slideNumber: num,
+              message: `visual.description is verbatim identical to visual.altText (and visual.renderDescription is omitted) — write distinct description, altText, and renderDescription.`,
+            });
+          } else {
+            metrics.distinctRenderDescription.passed++;
+          }
         }
       }
     }
@@ -1115,8 +1192,12 @@ export function lintDeck(parsedDeck, options = {}) {
     const bullets = Array.isArray(slide?.bulletsOnSlide)
       ? slide.bulletsOnSlide.filter((b) => typeof b === 'string' && b.trim().length > 0)
       : [];
+    const visualKind = typeof visual?.kind === 'string' ? visual.kind.trim() : '';
     const isLevel1 = LEVEL1_SLIDE_TYPES.has(type);
-    const isVisualHeavy = VISUAL_HEAVY_SLIDE_TYPES.has(type);
+    const isVisualHeavy =
+      !isLevel1 &&
+      (VISUAL_HEAVY_SLIDE_TYPES.has(type) ||
+        (Boolean(visualKind) && ACADEMIC_VISUAL_KINDS.has(visualKind)));
 
     metrics.bulletCount.total++;
     if (bullets.length > 10) {
@@ -1400,26 +1481,35 @@ export function lintDeck(parsedDeck, options = {}) {
       }
     };
 
-    // 16a. Callout boxes: require >= 2 slides with non-empty definitionBox or rememberBox
-    metrics.pedagogicalRichness.total++;
-    const calloutCount = slides.filter(hasNonEmptyCalloutBox).length;
-    if (calloutCount >= 2) {
-      metrics.pedagogicalRichness.passed++;
-      if (metrics.pedagogicalRichness.status === 'N/A') {
-        metrics.pedagogicalRichness.status = 'PASS';
+    // 16a. Callout boxes: apply only when (isFullDeck && slides.length >= 6) OR batch has >= 4 Core/Closing slides
+    const coreClosingSlides = slides.filter((s) => {
+      const t = typeof s?.type === 'string' ? s.type.trim() : '';
+      return CORE_CONTENT_SLIDE_TYPES.has(t) || CLOSING_SLIDE_TYPES.has(t);
+    });
+    if ((parsedDeck.isFullDeck && slides.length >= 6) || coreClosingSlides.length >= 4) {
+      metrics.pedagogicalRichness.total++;
+      const calloutCount = slides.filter(hasNonEmptyCalloutBox).length;
+      const requiredCallouts = Math.max(2, Math.ceil(coreClosingSlides.length * 0.25));
+      if (calloutCount >= requiredCallouts) {
+        metrics.pedagogicalRichness.passed++;
+        if (metrics.pedagogicalRichness.status === 'N/A') {
+          metrics.pedagogicalRichness.status = 'PASS';
+        }
+      } else {
+        reportRichnessIssue(
+          'pedagogical-callouts',
+          `Deck has only ${calloutCount}/${slides.length} slide(s) with definitionBox or rememberBox across ${coreClosingSlides.length} core/closing slide(s) — require at least ${requiredCallouts} callout box(es) (max(2, ceil(25% of core/closing))).`
+        );
       }
-    } else {
-      reportRichnessIssue(
-        'pedagogical-callouts',
-        `Deck has only ${calloutCount}/${slides.length} slide(s) with definitionBox or rememberBox — require at least 2 callout boxes on multi-slide decks (≥6 slides).`
-      );
     }
 
-    // 16b. Visual captions: require >= 50% of slides with visuals to have non-empty visual.caption
+    // 16b. Visual captions: require >= 50% of slides with visuals (excluding non-visual 'text'/'none') to have non-empty visual.caption
     // (exempt legacy v4/v5 compat fixtures marked with visualSpec._purpose: "documentation-only" and no defaultStyle)
-    const slidesWithVisual = slides.filter(
-      (s) => s?.visual && typeof s.visual === 'object'
-    );
+    const slidesWithVisual = slides.filter((s) => {
+      if (!s?.visual || typeof s.visual !== 'object') return false;
+      const k = typeof s.visual.kind === 'string' ? s.visual.kind.trim().toLowerCase() : '';
+      return !NON_VISUAL_KINDS.has(k);
+    });
     const isLegacyV4CompatDeck =
       !parsedDeck.defaultStyle &&
       slidesWithVisual.length > 0 &&
@@ -1458,11 +1548,9 @@ export function lintDeck(parsedDeck, options = {}) {
 
       if (contentSlides.length >= 4) {
         const pairCounts = new Map();
-        let resolvedCount = 0;
         for (const s of contentSlides) {
-          const vp = resolveSlideVisualPercent(s, parsedDeck.defaultStyle);
-          if (vp === null) continue;
-          resolvedCount++;
+          const vpRaw = resolveSlideVisualPercent(s, parsedDeck.defaultStyle);
+          const vp = vpRaw === null ? 'default' : vpRaw;
           const bCount = Array.isArray(s?.bulletsOnSlide)
             ? s.bulletsOnSlide.filter((b) => typeof b === 'string' && b.trim().length > 0).length
             : 0;
@@ -1470,29 +1558,27 @@ export function lintDeck(parsedDeck, options = {}) {
           pairCounts.set(key, (pairCounts.get(key) || 0) + 1);
         }
 
-        if (resolvedCount > 0) {
-          metrics.pedagogicalRichness.total++;
-          let maxPairKey = '';
-          let maxPairCount = 0;
-          for (const [k, c] of pairCounts.entries()) {
-            if (c > maxPairCount) {
-              maxPairCount = c;
-              maxPairKey = k;
-            }
+        metrics.pedagogicalRichness.total++;
+        let maxPairKey = '';
+        let maxPairCount = 0;
+        for (const [k, c] of pairCounts.entries()) {
+          if (c > maxPairCount) {
+            maxPairCount = c;
+            maxPairKey = k;
           }
-          const monotonyRatio = maxPairCount / contentSlides.length;
-          if (monotonyRatio >= 0.8) {
-            const [vpStr, bStr] = maxPairKey.split('|');
-            const pct = (monotonyRatio * 100).toFixed(1);
-            reportRichnessIssue(
-              'layout-monotony',
-              `${maxPairCount}/${contentSlides.length} (${pct}%) content slides repeat the identical layout (visualPercent=${vpStr}, bullets=${bStr}) — vary bullet counts and visual proportions across slide types (<80% identical).`
-            );
-          } else {
-            metrics.pedagogicalRichness.passed++;
-            if (metrics.pedagogicalRichness.status === 'N/A') {
-              metrics.pedagogicalRichness.status = 'PASS';
-            }
+        }
+        const monotonyRatio = maxPairCount / contentSlides.length;
+        if (monotonyRatio >= 0.8) {
+          const [vpStr, bStr] = maxPairKey.split('|');
+          const pct = (monotonyRatio * 100).toFixed(1);
+          reportRichnessIssue(
+            'layout-monotony',
+            `${maxPairCount}/${contentSlides.length} (${pct}%) content slides repeat the identical layout (visualPercent=${vpStr}, bullets=${bStr}) — vary bullet counts and visual proportions across slide types (<80% identical).`
+          );
+        } else {
+          metrics.pedagogicalRichness.passed++;
+          if (metrics.pedagogicalRichness.status === 'N/A') {
+            metrics.pedagogicalRichness.status = 'PASS';
           }
         }
       }

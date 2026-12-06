@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtemp, rm, access } from 'fs/promises';
+import { mkdtemp, rm, access, readdir } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join, resolve, sep } from 'path';
 import {
@@ -11,6 +11,7 @@ import { MermaidGenerator } from '../../src/visual/mermaid-generator.js';
 import { CircuitGenerator } from '../../src/visual/circuit-generator.js';
 import { routeVisual } from '../../src/visual/router.js';
 import { normalizeVisual } from '../../src/normalizer.js';
+import { getLayout, resolveEffectiveLayout } from '../../src/slides/layouts.js';
 
 const tempDirs: string[] = [];
 
@@ -271,4 +272,171 @@ describe('visual security & generator fixes', () => {
     // Depth-3 siblings sit horizontally side-by-side (different x coordinates)
     expect(parseFloat(depth3Nodes[0][1])).toBeLessThan(parseFloat(depth3Nodes[1][1]));
   });
+
+  it('caps depth-6000 nested tree without stack overflow and keeps depth-5+ tree <= 442px in 450px viewBox', () => {
+    const gen = new MermaidGenerator();
+
+    // Build depth-6000 singly-linked chain safely iteratively
+    let deepLeaf: Record<string, unknown> = { label: 'N6000', children: [] };
+    for (let i = 5999; i >= 1; i--) {
+      deepLeaf = { label: `N${i}`, children: [deepLeaf] };
+    }
+    const deepSpec = {
+      kind: 'tree',
+      description: 'Deep tree test',
+      tree: {
+        root: 'N0',
+        children: [deepLeaf],
+      },
+    };
+
+    const mmd = gen.buildMermaid(deepSpec, 'tree');
+    expect(mmd).toContain('N8');
+    expect(mmd).not.toContain('N9');
+    expect(mmd).not.toContain('N6000');
+
+    const deepSvg = gen.renderStructuredVectorSvg(deepSpec, 'tree');
+    expect(deepSvg).not.toBeNull();
+    const deepNodeRects = [
+      ...deepSvg!.matchAll(/class="tree-node" data-depth="(\d+)" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g),
+    ];
+    expect(deepNodeRects.length).toBeLessThanOrEqual(64);
+    expect(Math.max(...deepNodeRects.map((m) => parseInt(m[1], 10)))).toBeLessThanOrEqual(8);
+
+    const depth5Bottoms = deepNodeRects.map((m) => parseFloat(m[3]) + parseFloat(m[5]));
+    expect(Math.max(...depth5Bottoms)).toBeLessThanOrEqual(442);
+  });
+
+  it('curves skip-layer edges cleanly outside intermediate nodes and offsets parallel edge pills', () => {
+    const gen = new MermaidGenerator();
+    const spec = {
+      kind: 'diagram',
+      description: 'Skip and parallel edges',
+      diagram: {
+        layoutHint: 'LR',
+        nodes: [
+          { id: 'A', label: 'Khối A' },
+          { id: 'B', label: 'Khối trung gian B' },
+          { id: 'C', label: 'Khối C' },
+        ],
+        edges: [
+          { from: 'A', to: 'B', label: 'Nhánh 1' },
+          { from: 'A', to: 'B', label: 'Nhánh 2' },
+          { from: 'B', to: 'C', label: 'Tiếp nối' },
+          { from: 'A', to: 'C', label: 'Nhảy tầng AC' },
+        ],
+      },
+    };
+
+    const svg = gen.renderStructuredVectorSvg(spec, 'diagram');
+    expect(svg).not.toBeNull();
+    expect(svg!).toContain('class="skip-edge"');
+    expect(svg!).toContain('class="parallel-edge"');
+
+    // Parallel edge pills (Nhánh 1 vs Nhánh 2) must sit at distinct vertical y positions
+    const pillMatches = [
+      ...svg!.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="20" rx="10"/g),
+    ];
+    expect(pillMatches.length).toBeGreaterThanOrEqual(4);
+    const pillYs = pillMatches.map((m) => parseFloat(m[2]));
+    expect(Math.max(...pillYs) - Math.min(...pillYs)).toBeGreaterThanOrEqual(18);
+
+    // Skip edge curve control point must sit outside intermediate node B's vertical interior
+    const skipPath = svg!.match(/class="skip-edge" d="M [\d.]+ ([\d.]+) C [\d.]+ ([\d.]+), [\d.]+ ([\d.]+), [\d.]+ ([\d.]+)"/);
+    expect(skipPath).not.toBeNull();
+    const ctrlY = parseFloat(skipPath![2]);
+    const bRects = [...svg!.matchAll(/<rect x="[\d.]+" y="([\d.]+)" width="[\d.]+" height="([\d.]+)" rx="8"/g)];
+    expect(bRects.length).toBe(3);
+    const midBoxY = parseFloat(bRects[1][1]);
+    const midBoxBottom = midBoxY + parseFloat(bRects[1][2]);
+    expect(ctrlY < midBoxY || ctrlY > midBoxBottom).toBe(true);
+  });
+
+  it('scales timeline pill width dynamically inside colW for 6-event timelines', () => {
+    const gen = new MermaidGenerator();
+    const spec = {
+      kind: 'timeline',
+      description: '6-stage timeline',
+      timeline: {
+        events: [
+          { period: 'Giai đoạn 01 - Khởi tạo', items: ['Bước A'] },
+          { period: 'Giai đoạn 02 - Phân tích', items: ['Bước B'] },
+          { period: 'Giai đoạn 03 - Thiết kế', items: ['Bước C'] },
+          { period: 'Giai đoạn 04 - Lắp mạch', items: ['Bước D'] },
+          { period: 'Giai đoạn 05 - Đo kiểm', items: ['Bước E'] },
+          { period: 'Giai đoạn 06 - Tối ưu', items: ['Bước F'] },
+        ],
+      },
+    };
+
+    const svg = gen.renderStructuredVectorSvg(spec, 'timeline');
+    expect(svg).not.toBeNull();
+    const pills = [
+      ...svg!.matchAll(/<rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)" height="30" rx="15"/g),
+    ].map((m) => ({ x: parseFloat(m[1]), w: parseFloat(m[2]) }));
+    expect(pills.length).toBe(6);
+
+    for (let i = 0; i < pills.length; i++) {
+      expect(pills[i].x).toBeGreaterThanOrEqual(20);
+      expect(pills[i].x + pills[i].w).toBeLessThanOrEqual(780);
+      if (i > 0) {
+        expect(pills[i - 1].x + pills[i - 1].w).toBeLessThan(pills[i].x);
+      }
+    }
+  });
+
+  it('tracks topological isRoot before RL/BT reversal and cleans up temp Mermaid config files', async () => {
+    const gen = new MermaidGenerator();
+    const rlDiagram = {
+      layoutHint: 'RL',
+      nodes: [
+        { id: 'origin', label: 'Khối nguồn' },
+        { id: 'mid', label: 'Khối giữa' },
+        { id: 'sink', label: 'Khối đích' },
+      ],
+      edges: [
+        { from: 'origin', to: 'mid' },
+        { from: 'mid', to: 'sink' },
+      ],
+    };
+    const rlSpec = {
+      kind: 'diagram',
+      description: 'RL Root Test',
+      diagram: rlDiagram,
+    };
+
+    const svg = gen.renderStructuredVectorSvg(rlSpec, 'diagram');
+    expect(svg).not.toBeNull();
+    const nodeRects = [
+      ...svg!.matchAll(/<rect x="([\d.]+)" y="[\d.]+" width="[\d.]+" height="[\d.]+" rx="8" fill="([^"]+)" stroke="([^"]+)"/g),
+    ].map((m) => ({ x: parseFloat(m[1]), fill: m[2], stroke: m[3] }));
+    expect(nodeRects.length).toBe(3);
+
+    // In RL layout, topological root 'origin' sits on the rightmost x and carries root styling
+    nodeRects.sort((a, b) => a.x - b.x);
+    expect(nodeRects[2].fill).toBe('#EDF3F7');
+    expect(nodeRects[2].stroke).toBe('#2E5266');
+    expect(nodeRects[0].fill).toBe('#F1F6F9');
+
+    // generate() must leave no temporary .mmd or _mermaid_config.json behind
+    const workDir = await makeTempDir('j2s-mermaid-clean-');
+    const res = await gen.generate(
+      { kind: 'diagram', description: 'RL Root Test', visualSpec: { diagram: rlDiagram } },
+      workDir,
+      2
+    );
+    expect(res.format).toBe('svg');
+    const files = await readdir(workDir);
+    expect(files.some((f) => f.includes('.mmd') || f.includes('mermaid_config'))).toBe(false);
+  });
+
+  it('normalizes whitespace and case in getLayout() and resolveEffectiveLayout()', () => {
+    expect(getLayout(' TITLE ')).toEqual(getLayout('title'));
+    expect(getLayout(' Comparison ')).toEqual(getLayout('comparison'));
+    const heroLayout = resolveEffectiveLayout(' TITLE ', true);
+    expect(heroLayout.archetype).toBe('hero-cover');
+    expect(heroLayout.visual.w).toBeGreaterThan(0);
+    expect(resolveEffectiveLayout(' COMPARISON ', true).archetype).toBe('comparison-split');
+  });
 });
+

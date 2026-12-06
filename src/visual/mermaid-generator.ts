@@ -14,7 +14,7 @@ import {
   type VisualSpec,
 } from './base-generator.js';
 import { spawn } from 'child_process';
-import { writeFile, mkdir } from 'fs/promises';
+import { writeFile, mkdir, unlink } from 'fs/promises';
 import { resolve } from 'path';
 
 /**
@@ -56,6 +56,8 @@ function execCommand(command: string, args: string[], timeoutMs: number = 25000)
 }
 
 const SVG_FONT_FAMILY = 'DejaVu Sans, Arial, sans-serif';
+const MAX_TREE_DEPTH = 8;
+const MAX_TREE_NODES = 64;
 
 const PALETTE = {
   primary: '#2E5266',
@@ -318,13 +320,30 @@ export class MermaidGenerator extends BaseGenerator {
     await mkdir(resolve(outputDir), { recursive: true });
 
     const mmdFile = resolveSafeOutputPath(outputDir, `temp_${safeSlideNum}.mmd`);
+    const configFile = resolveSafeOutputPath(outputDir, `temp_${safeSlideNum}_mermaid_config.json`);
     const outputFile = resolveSafeOutputPath(outputDir, `${safeKind}_slide${safeSlideNum}.svg`);
 
     await writeFile(mmdFile, mmdContent, 'utf-8');
+    await writeFile(
+      configFile,
+      JSON.stringify({ securityLevel: 'strict', flowchart: { htmlLabels: false } }),
+      'utf-8'
+    );
 
     try {
-      // Try using mermaid-cli (mmdc) - safe spawn, no shell injection
-      await execCommand('mmdc', ['-i', mmdFile, '-o', outputFile, '-t', 'neutral', '-b', 'transparent']);
+      // Try using mermaid-cli (mmdc) - safe spawn, no shell injection, strict securityLevel
+      await execCommand('mmdc', [
+        '-i',
+        mmdFile,
+        '-o',
+        outputFile,
+        '-c',
+        configFile,
+        '-t',
+        'neutral',
+        '-b',
+        'transparent',
+      ]);
       return {
         path: outputFile,
         format: 'svg',
@@ -357,13 +376,9 @@ export class MermaidGenerator extends BaseGenerator {
         isFallback: true,
       };
     } finally {
-      // Cleanup temp file
-      try {
-        const fs = await import('fs/promises');
-        await fs.unlink(mmdFile);
-      } catch {
-        // Ignore cleanup errors
-      }
+      // Cleanup temp files
+      await unlink(mmdFile).catch(() => {});
+      await unlink(configFile).catch(() => {});
     }
   }
 
@@ -525,28 +540,37 @@ export class MermaidGenerator extends BaseGenerator {
     let mmd = 'mindmap\n';
     mmd += `  root((${this.escapeLabel(safeRoot)}))\n`;
 
-    const addChildren = (children: unknown[], indent: number) => {
-      if (!Array.isArray(children)) return;
-      for (const child of children) {
-        const spaces = '  '.repeat(indent);
-        if (typeof child === 'string') {
-          const text = child.trim();
-          if (text) {
-            mmd += `${spaces}${this.escapeLabel(text)}\n`;
-          }
-        } else if (typeof child === 'object' && child !== null) {
-          const c = child as { label?: unknown; name?: unknown; text?: unknown; children?: unknown[] };
-          const childText = this.extractStepText(c, 'Node').trim() || 'Node';
-          mmd += `${spaces}${this.escapeLabel(childText)}\n`;
-          if (c.children) {
-            addChildren(c.children, indent + 1);
+    if (!Array.isArray(tree.children) || tree.children.length === 0) {
+      return mmd;
+    }
+
+    const stack: Array<{ node: unknown; depth: number }> = [];
+    for (let i = tree.children.length - 1; i >= 0; i--) {
+      stack.push({ node: tree.children[i], depth: 1 });
+    }
+
+    let emittedNodes = 1;
+    while (stack.length > 0 && emittedNodes < MAX_TREE_NODES) {
+      const { node: child, depth } = stack.pop()!;
+      if (depth > MAX_TREE_DEPTH) continue;
+      const spaces = '  '.repeat(depth + 1);
+      if (typeof child === 'string') {
+        const text = child.trim();
+        if (text) {
+          mmd += `${spaces}${this.escapeLabel(text)}\n`;
+          emittedNodes++;
+        }
+      } else if (typeof child === 'object' && child !== null) {
+        const c = child as { label?: unknown; name?: unknown; text?: unknown; children?: unknown[] };
+        const childText = this.extractStepText(c, 'Node').trim() || 'Node';
+        mmd += `${spaces}${this.escapeLabel(childText)}\n`;
+        emittedNodes++;
+        if (depth < MAX_TREE_DEPTH && Array.isArray(c.children)) {
+          for (let i = c.children.length - 1; i >= 0; i--) {
+            stack.push({ node: c.children[i], depth: depth + 1 });
           }
         }
       }
-    };
-
-    if (tree.children) {
-      addChildren(tree.children, 2);
     }
 
     return mmd;
@@ -664,21 +688,49 @@ export class MermaidGenerator extends BaseGenerator {
 
   private normalizeTreeChildren(raw: unknown): TreeNodeNormalized[] {
     if (!Array.isArray(raw)) return [];
-    const out: TreeNodeNormalized[] = [];
-    for (const item of raw) {
-      if (typeof item === 'string') {
-        const label = item.trim();
-        if (label) out.push({ label, children: [] });
-      } else if (item && typeof item === 'object') {
-        const obj = item as { label?: unknown; name?: unknown; text?: unknown; title?: unknown; children?: unknown[] };
-        const label = this.extractStepText(obj, '').trim();
-        const nested = this.normalizeTreeChildren(obj.children);
-        if (label || nested.length > 0) {
-          out.push({ label: label || 'Node', children: nested });
+    const rootChildren: TreeNodeNormalized[] = [];
+    let totalNodes = 1; // count root node
+    const queue: Array<{ rawChildren: unknown[]; target: TreeNodeNormalized[]; depth: number }> = [
+      { rawChildren: raw, target: rootChildren, depth: 1 },
+    ];
+    let head = 0;
+
+    while (head < queue.length && totalNodes < MAX_TREE_NODES) {
+      const { rawChildren, target, depth } = queue[head++];
+      if (depth > MAX_TREE_DEPTH) continue;
+
+      for (const item of rawChildren) {
+        if (totalNodes >= MAX_TREE_NODES) break;
+        if (typeof item === 'string') {
+          const label = item.trim();
+          if (label) {
+            target.push({ label, children: [] });
+            totalNodes++;
+          }
+        } else if (item && typeof item === 'object') {
+          const obj = item as {
+            label?: unknown;
+            name?: unknown;
+            text?: unknown;
+            title?: unknown;
+            children?: unknown[];
+          };
+          const label = this.extractStepText(obj, '').trim();
+          const hasNested =
+            depth < MAX_TREE_DEPTH && Array.isArray(obj.children) && obj.children.length > 0;
+          if (label || hasNested) {
+            const node: TreeNodeNormalized = { label: label || 'Node', children: [] };
+            target.push(node);
+            totalNodes++;
+            if (hasNested && obj.children) {
+              queue.push({ rawChildren: obj.children, target: node.children, depth: depth + 1 });
+            }
+          }
         }
       }
     }
-    return out;
+
+    return rootChildren;
   }
 
   private computeHeaderMetrics(headerTitle: string, badgeLabel: string): {
@@ -827,19 +879,27 @@ ${bodySvg}
     });
 
     const state = new Map<string, 0 | 1 | 2>(); // 0=unvisited, 1=on-stack, 2=done
-    const dfs = (nodeId: string) => {
-      state.set(nodeId, 1);
-      for (const eIdx of adj.get(nodeId) ?? []) {
-        const edge = edges[eIdx];
+    const dfsIterative = (startId: string) => {
+      const stack: Array<{ id: string; nextIdx: number }> = [{ id: startId, nextIdx: 0 }];
+      state.set(startId, 1);
+      while (stack.length > 0) {
+        const frame = stack[stack.length - 1];
+        const outgoing = adj.get(frame.id) ?? [];
+        if (frame.nextIdx >= outgoing.length) {
+          state.set(frame.id, 2);
+          stack.pop();
+          continue;
+        }
+        const edge = edges[outgoing[frame.nextIdx++]];
         const target = edge.to;
         const st = state.get(target) ?? 0;
         if (st === 1) {
           edge.isBackEdge = true;
         } else if (st === 0) {
-          dfs(target);
+          state.set(target, 1);
+          stack.push({ id: target, nextIdx: 0 });
         }
       }
-      state.set(nodeId, 2);
     };
 
     // Start DFS from roots (in-degree 0) first in declaration order, then remaining nodes
@@ -850,7 +910,7 @@ ${bodySvg}
     });
     for (const n of sortedStarts) {
       if ((state.get(n.id) ?? 0) === 0) {
-        dfs(n.id);
+        dfsIterative(n.id);
       }
     }
 
@@ -1000,6 +1060,15 @@ ${bodySvg}
     const maxNodeBottom = Math.max(...[...posMap.values()].map((p) => p.y + p.h), areaY + 80);
     const maxNodeRight = Math.max(...[...posMap.values()].map((p) => p.x + p.w), areaX + 200);
     let feedbackIdx = 0;
+    let skipIdx = 0;
+    const allPosList = [...posMap.values()];
+    const forwardPairCounts = new Map<string, number>();
+    for (const e of edges) {
+      if (e.isBackEdge || e.from === e.to) continue;
+      const key = e.from < e.to ? `${e.from}\0${e.to}` : `${e.to}\0${e.from}`;
+      forwardPairCounts.set(key, (forwardPairCounts.get(key) ?? 0) + 1);
+    }
+    const forwardPairSeen = new Map<string, number>();
 
     // 3. Draw forward edges first, then non-colliding curved feedback edges in Feedback Teal (#0F766E)
     for (const edge of edges) {
@@ -1067,65 +1136,152 @@ ${bodySvg}
         continue;
       }
 
-      // Standard forward edge
-      let x1: number;
-      let y1: number;
-      let x2: number;
-      let y2: number;
+      // Parallel forward-edge tracking (between same node pair)
+      const pairKey = src.id < dst.id ? `${src.id}\0${dst.id}` : `${dst.id}\0${src.id}`;
+      const pairTotal = forwardPairCounts.get(pairKey) ?? 1;
+      const pairIdx = forwardPairSeen.get(pairKey) ?? 0;
+      forwardPairSeen.set(pairKey, pairIdx + 1);
+      const pairOffsetIndex = pairIdx - (pairTotal - 1) / 2;
 
-      if (isHorizontal) {
-        if (src.cx <= dst.cx) {
-          x1 = src.x + src.w;
-          y1 = src.cy;
-          x2 = dst.x - 4;
-          y2 = dst.cy;
+      const isSkipLayer = Math.abs(dst.layer - src.layer) > 1;
+      let pillCx: number;
+      let pillCy: number;
+
+      if (isSkipLayer) {
+        const skipOrder = skipIdx++;
+        const minL = Math.min(src.layer, dst.layer);
+        const maxL = Math.max(src.layer, dst.layer);
+        const interNodes = allPosList.filter((p) => p.layer > minL && p.layer < maxL);
+
+        if (isHorizontal) {
+          const interMinY = Math.min(...interNodes.map((n) => n.y), src.y, dst.y);
+          const interMaxY = Math.max(...interNodes.map((n) => n.y + n.h), src.y + src.h, dst.y + dst.h);
+          const spaceAbove = interMinY - areaY;
+          const spaceBelow = areaY + areaH - interMaxY;
+          const goAbove = hasFeedback ? spaceAbove >= 16 : spaceAbove >= spaceBelow;
+          const dirSign = src.cx <= dst.cx ? 1 : -1;
+          const sx = src.cx + dirSign * Math.min(20, src.w * 0.2) + pairOffsetIndex * 10;
+          const dx = dst.cx - dirSign * Math.min(20, dst.w * 0.2) + pairOffsetIndex * 10;
+          const sy = goAbove ? src.y : src.y + src.h;
+          const dy = goAbove ? dst.y - 4 : dst.y + dst.h + 4;
+          const ctrlY = goAbove
+            ? Math.max(areaY + 6, interMinY - 30 - skipOrder * 20)
+            : Math.min(areaY + areaH - 6, interMaxY + 30 + skipOrder * 20);
+
+          parts.push(
+            `  <path class="skip-edge" d="M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${sx.toFixed(1)} ${ctrlY.toFixed(1)}, ${dx.toFixed(1)} ${ctrlY.toFixed(1)}, ${dx.toFixed(1)} ${dy.toFixed(1)}" fill="none" stroke="${PALETTE.primary}" stroke-width="2.2" marker-end="url(#arrow)"/>`
+          );
+          pillCx = (sx + dx) / 2 + pairOffsetIndex * 36;
+          pillCy = Math.max(
+            areaY + 12,
+            Math.min(areaY + areaH - 12, 0.25 * ((sy + dy) / 2) + 0.75 * ctrlY)
+          );
         } else {
-          x1 = src.x;
-          y1 = src.cy;
-          x2 = dst.x + dst.w + 4;
-          y2 = dst.cy;
+          const interMinX = Math.min(...interNodes.map((n) => n.x), src.x, dst.x);
+          const interMaxX = Math.max(...interNodes.map((n) => n.x + n.w), src.x + src.w, dst.x + dst.w);
+          const spaceLeft = interMinX - areaX;
+          const spaceRight = areaX + areaW - interMaxX;
+          const goLeft = hasFeedback ? spaceLeft >= 20 : spaceLeft >= spaceRight;
+          const dirSign = src.cy <= dst.cy ? 1 : -1;
+          const sy = src.cy + dirSign * Math.min(14, src.h * 0.2) + pairOffsetIndex * 8;
+          const dy = dst.cy - dirSign * Math.min(14, dst.h * 0.2) + pairOffsetIndex * 8;
+          const sx = goLeft ? src.x : src.x + src.w;
+          const dx = goLeft ? dst.x - 4 : dst.x + dst.w + 4;
+          const ctrlX = goLeft
+            ? Math.max(areaX + 6, interMinX - 38 - skipOrder * 22)
+            : Math.min(areaX + areaW - 6, interMaxX + 38 + skipOrder * 22);
+
+          parts.push(
+            `  <path class="skip-edge" d="M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${ctrlX.toFixed(1)} ${sy.toFixed(1)}, ${ctrlX.toFixed(1)} ${dy.toFixed(1)}, ${dx.toFixed(1)} ${dy.toFixed(1)}" fill="none" stroke="${PALETTE.primary}" stroke-width="2.2" marker-end="url(#arrow)"/>`
+          );
+          pillCx = 0.25 * ((sx + dx) / 2) + 0.75 * ctrlX;
+          pillCy = (sy + dy) / 2 + pairOffsetIndex * 24;
         }
       } else {
-        if (src.cy <= dst.cy) {
-          x1 = src.cx;
-          y1 = src.y + src.h;
-          x2 = dst.cx;
-          y2 = dst.y - 4;
+        // Adjacent-layer forward edge
+        let x1: number;
+        let y1: number;
+        let x2: number;
+        let y2: number;
+
+        if (isHorizontal) {
+          const shiftY = pairTotal > 1 ? pairOffsetIndex * Math.min(14, Math.min(src.h, dst.h) * 0.28) : 0;
+          if (src.cx <= dst.cx) {
+            x1 = src.x + src.w;
+            y1 = src.cy + shiftY;
+            x2 = dst.x - 4;
+            y2 = dst.cy + shiftY;
+          } else {
+            x1 = src.x;
+            y1 = src.cy + shiftY;
+            x2 = dst.x + dst.w + 4;
+            y2 = dst.cy + shiftY;
+          }
         } else {
-          x1 = src.cx;
-          y1 = src.y;
-          x2 = dst.cx;
-          y2 = dst.y + dst.h + 4;
+          const shiftX = pairTotal > 1 ? pairOffsetIndex * Math.min(28, Math.min(src.w, dst.w) * 0.22) : 0;
+          if (src.cy <= dst.cy) {
+            x1 = src.cx + shiftX;
+            y1 = src.y + src.h;
+            x2 = dst.cx + shiftX;
+            y2 = dst.y - 4;
+          } else {
+            x1 = src.cx + shiftX;
+            y1 = src.y;
+            x2 = dst.cx + shiftX;
+            y2 = dst.y + dst.h + 4;
+          }
         }
-      }
 
-      const midX = (x1 + x2) / 2;
-      const midY = (y1 + y2) / 2;
-      const isStraight = Math.abs(x1 - x2) < 2 || Math.abs(y1 - y2) < 2;
+        const midX = (x1 + x2) / 2;
+        const midY = (y1 + y2) / 2;
 
-      if (isStraight) {
-        parts.push(
-          `  <line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${PALETTE.primary}" stroke-width="2.2" marker-end="url(#arrow)"/>`
-        );
-      } else if (isHorizontal) {
-        parts.push(
-          `  <path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${midX.toFixed(1)} ${y1.toFixed(1)}, ${midX.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${PALETTE.primary}" stroke-width="2.2" marker-end="url(#arrow)"/>`
-        );
-      } else {
-        parts.push(
-          `  <path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${midY.toFixed(1)}, ${x2.toFixed(1)} ${midY.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${PALETTE.primary}" stroke-width="2.2" marker-end="url(#arrow)"/>`
-        );
+        if (pairTotal > 1) {
+          if (isHorizontal) {
+            const ctrlOffset = pairOffsetIndex * 42;
+            parts.push(
+              `  <path class="parallel-edge" d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${midX.toFixed(1)} ${(y1 + ctrlOffset).toFixed(1)}, ${midX.toFixed(1)} ${(y2 + ctrlOffset).toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${PALETTE.primary}" stroke-width="2.2" marker-end="url(#arrow)"/>`
+            );
+            pillCx = midX;
+            pillCy = midY + 0.75 * ctrlOffset;
+          } else {
+            const ctrlOffset = pairOffsetIndex * 54;
+            parts.push(
+              `  <path class="parallel-edge" d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 + ctrlOffset).toFixed(1)} ${midY.toFixed(1)}, ${(x2 + ctrlOffset).toFixed(1)} ${midY.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${PALETTE.primary}" stroke-width="2.2" marker-end="url(#arrow)"/>`
+            );
+            pillCx = midX + 0.75 * ctrlOffset;
+            pillCy = midY + pairOffsetIndex * 24;
+          }
+        } else {
+          const isStraight = Math.abs(x1 - x2) < 2 || Math.abs(y1 - y2) < 2;
+          if (isStraight) {
+            parts.push(
+              `  <line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${PALETTE.primary}" stroke-width="2.2" marker-end="url(#arrow)"/>`
+            );
+          } else if (isHorizontal) {
+            parts.push(
+              `  <path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${midX.toFixed(1)} ${y1.toFixed(1)}, ${midX.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${PALETTE.primary}" stroke-width="2.2" marker-end="url(#arrow)"/>`
+            );
+          } else {
+            parts.push(
+              `  <path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${midY.toFixed(1)}, ${x2.toFixed(1)} ${midY.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${PALETTE.primary}" stroke-width="2.2" marker-end="url(#arrow)"/>`
+            );
+          }
+          pillCx = midX;
+          pillCy = midY;
+        }
       }
 
       if (edge.label) {
         const shortLabel = wrapSvgPlainText(edge.label, 24, 1)[0] || edge.label;
         const pillW = Math.min(160, Math.max(44, shortLabel.length * 6.8 + 16));
         const pillH = 20;
+        const clampedCx = Math.max(areaX + pillW / 2, Math.min(776 - pillW / 2, pillCx));
+        const clampedCy = Math.max(areaY + pillH / 2, Math.min(430 - pillH / 2, pillCy));
         parts.push(
-          `  <rect x="${(midX - pillW / 2).toFixed(1)}" y="${(midY - pillH / 2).toFixed(1)}" width="${pillW.toFixed(1)}" height="${pillH}" rx="10" fill="#FFFFFF" stroke="${PALETTE.borderMuted}" stroke-width="1.3"/>`
+          `  <rect x="${(clampedCx - pillW / 2).toFixed(1)}" y="${(clampedCy - pillH / 2).toFixed(1)}" width="${pillW.toFixed(1)}" height="${pillH}" rx="10" fill="#FFFFFF" stroke="${PALETTE.borderMuted}" stroke-width="1.3"/>`
         );
         parts.push(
-          `  <text x="${midX.toFixed(1)}" y="${(midY + 4).toFixed(1)}" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="10.5" font-weight="bold" fill="${PALETTE.primary}">${escapeXml(shortLabel)}</text>`
+          `  <text x="${clampedCx.toFixed(1)}" y="${(clampedCy + 4).toFixed(1)}" text-anchor="middle" font-family="${SVG_FONT_FAMILY}" font-size="10.5" font-weight="bold" fill="${PALETTE.primary}">${escapeXml(shortLabel)}</text>`
         );
       }
     }
@@ -1136,7 +1292,7 @@ ${bodySvg}
       const charsPerLine = Math.max(10, Math.floor((pos.w - 22) / (fontSize * 0.57)));
       const maxLines = pos.h <= 50 ? 2 : 3;
       const lines = wrapSvgPlainText(pos.label, charsPerLine, maxLines);
-      const isRoot = pos.layer === 0;
+      const isRoot = (layerOf.get(pos.id) ?? 0) === 0;
       const accent = classifyNodeAccent(pos.label, isRoot);
 
       if (pos.shape === 'diamond') {
@@ -1350,8 +1506,10 @@ ${bodySvg}
       const cx = x + colW / 2;
       const accentColor = milestoneColors[idx % milestoneColors.length];
 
-      const periodText = wrapSvgPlainText(ev.period, 22, 1)[0] || ev.period;
-      const pillW = Math.min(colW - 4, Math.max(110, periodText.length * 7.2 + 24));
+      const maxPillW = Math.max(72, colW - 4);
+      const pillChars = Math.max(8, Math.floor((maxPillW - 20) / 6.8));
+      const periodText = wrapSvgPlainText(ev.period, pillChars, 1)[0] || ev.period;
+      const pillW = Math.min(maxPillW, Math.max(Math.min(maxPillW, 110), periodText.length * 6.8 + 20));
       parts.push(
         `  <rect x="${(cx - pillW / 2).toFixed(1)}" y="${pillY}" width="${pillW.toFixed(1)}" height="30" rx="15" fill="${accentColor}"/>`
       );
@@ -1419,15 +1577,22 @@ ${bodySvg}
       children: TreeLayoutNode[];
     }
 
+    let builtNodes = 0;
     const buildLayoutTree = (
       node: TreeNodeNormalized,
       depth: number,
       branchIdx: number
     ): TreeLayoutNode => {
-      const cappedChildren = node.children.slice(0, 6);
-      const childNodes = cappedChildren.map((c, idx) =>
-        buildLayoutTree(c, depth + 1, depth === 0 ? idx : branchIdx)
-      );
+      builtNodes++;
+      const canExpand = depth < MAX_TREE_DEPTH && builtNodes < MAX_TREE_NODES;
+      const cappedChildren = canExpand ? node.children.slice(0, 6) : [];
+      const childNodes: TreeLayoutNode[] = [];
+      for (let idx = 0; idx < cappedChildren.length; idx++) {
+        if (builtNodes >= MAX_TREE_NODES) break;
+        childNodes.push(
+          buildLayoutTree(cappedChildren[idx], depth + 1, depth === 0 ? idx : branchIdx)
+        );
+      }
       // Leaf weight accounts for label length so wide labels like "Không đồng bộ" or "Chính-phụ" fit cleanly
       const selfMinWeight = Math.max(1.0, Math.min(2.6, node.label.length / 7.5));
       const childrenWeight = childNodes.reduce((sum, c) => sum + c.weight, 0);
@@ -1460,8 +1625,19 @@ ${bodySvg}
     const areaY = headerInfo.bodyTopY + 4;
     const areaH = 432 - areaY;
 
-    const gapY = totalLevels >= 4 ? 26 : totalLevels === 3 ? 34 : 44;
-    const boxH = Math.min(58, Math.max(40, (areaH - gapY * Math.max(0, totalLevels - 1)) / totalLevels));
+    const gapY =
+      totalLevels >= 7
+        ? 12
+        : totalLevels >= 5
+          ? 16
+          : totalLevels === 4
+            ? 26
+            : totalLevels === 3
+              ? 34
+              : 44;
+    const maxFitBoxH = (areaH - gapY * Math.max(0, totalLevels - 1)) / totalLevels;
+    const minBoxH = totalLevels <= 4 ? 40 : 18;
+    const boxH = Math.min(58, Math.max(minBoxH, maxFitBoxH), maxFitBoxH);
     const totalTreeH = boxH * totalLevels + gapY * Math.max(0, totalLevels - 1);
     const startY = areaY + Math.max(0, (areaH - totalTreeH) / 2);
 
@@ -1547,13 +1723,14 @@ ${bodySvg}
 
       // Draw this node box with depth-distinct styling & semantic branch accent
       const branchColor = branchAccents[node.branchIdx % branchAccents.length];
+      const maxNodeLines = node.h < 32 ? 1 : 2;
       if (node.depth === 0) {
         nodeParts.push(
           `  <rect class="tree-node" data-depth="0" x="${node.x.toFixed(1)}" y="${node.y.toFixed(1)}" width="${node.w.toFixed(1)}" height="${node.h.toFixed(1)}" rx="10" fill="${PALETTE.primary}" stroke="${PALETTE.primaryDark}" stroke-width="1.8"/>`
         );
-        const fontSize = 13.5;
+        const fontSize = node.h < 34 ? 11 : 13.5;
         const chars = Math.max(10, Math.floor((node.w - 20) / (fontSize * 0.58)));
-        const lines = wrapSvgPlainText(node.label, chars, 2);
+        const lines = wrapSvgPlainText(node.label, chars, maxNodeLines);
         nodeParts.push(this.renderCenteredTextLines(lines, node.cx, node.cy, fontSize, '#FFFFFF', true));
       } else if (node.depth === 1) {
         nodeParts.push(
@@ -1562,9 +1739,9 @@ ${bodySvg}
         nodeParts.push(
           `  <rect x="${node.x.toFixed(1)}" y="${node.y.toFixed(1)}" width="${node.w.toFixed(1)}" height="5" rx="2.5" fill="${branchColor}"/>`
         );
-        const fontSize = node.w < 110 ? 11 : 12.5;
+        const fontSize = node.h < 34 ? 10 : node.w < 110 ? 11 : 12.5;
         const chars = Math.max(8, Math.floor((node.w - 16) / (fontSize * 0.58)));
-        const lines = wrapSvgPlainText(node.label, chars, 2);
+        const lines = wrapSvgPlainText(node.label, chars, maxNodeLines);
         nodeParts.push(this.renderCenteredTextLines(lines, node.cx, node.cy + 2, fontSize, PALETTE.text, true));
       } else {
         const isDeep = node.depth >= 3;
@@ -1576,9 +1753,9 @@ ${bodySvg}
         nodeParts.push(
           `  <rect x="${node.x.toFixed(1)}" y="${node.y.toFixed(1)}" width="4.5" height="${node.h.toFixed(1)}" rx="2" fill="${isDeep ? PALETTE.teal : branchColor}"/>`
         );
-        const fontSize = node.w < 78 ? 10.5 : node.w < 115 ? 11 : 11.8;
+        const fontSize = node.h < 30 ? 9.5 : node.w < 78 ? 10.5 : node.w < 115 ? 11 : 11.8;
         const chars = Math.max(6, Math.floor((node.w - 14) / (fontSize * 0.56)));
-        const lines = wrapSvgPlainText(node.label, chars, 2);
+        const lines = wrapSvgPlainText(node.label, chars, maxNodeLines);
         nodeParts.push(
           this.renderCenteredTextLines(
             lines,

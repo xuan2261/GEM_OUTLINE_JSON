@@ -1,4 +1,4 @@
-# Hướng dẫn 01: Gemini App Skills (`@gmail.com`, v6.1.0)
+# Hướng dẫn 01: Gemini App Skills (`@gmail.com`, v6.1.1)
 
 > Dành cho giảng viên dùng **Google cá nhân (`@gmail.com`, 18+)** — thiết lập **0-code trong < 2 phút**, hỗ trợ **Full Stage / Fast Track 45p**, **5 Luật Anti-Slop** và **2 lối xuất slide không cần cài CLI**.
 
@@ -10,11 +10,11 @@
 
 ## 1. Cài đặt trong 4 bước (< 2 phút)
 
-1. **Tải đúng gói Skill v6.1.0 (không giải nén):**
-   - Tải **`lecture-slide-architect-v6.1.0.zip`** (`SKILL.md` ở gốc ZIP) từ Drive **`GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`** hoặc [GitHub Releases](https://github.com/xuan2261/GEM_OUTLINE_JSON/releases).
-   - *(Không dùng `chatgpt-plugin-lecture-slide-architect-v6.1.0.zip` — gói đó dành riêng cho ChatGPT Web Plugin.)*
+1. **Tải đúng gói Skill v6.1.1 (không giải nén):**
+   - Tải **`lecture-slide-architect-v6.1.1.zip`** (`SKILL.md` ở gốc ZIP) từ thư mục công khai [Google Drive `GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`](https://drive.google.com/drive/folders/10aYFoqF3qHQmeXa4JX196ncnNH54nfXO).
+   - *(Không dùng `chatgpt-plugin-lecture-slide-architect-v6.1.1.zip` — gói đó dành riêng cho ChatGPT Web Plugin.)*
 2. **Upload vào Gemini App Skills (trên trình duyệt máy tính):**
-   - Mở [gemini.google.com](https://gemini.google.com) → **Customize → Skills → Create → Upload** → chọn `lecture-slide-architect-v6.1.0.zip` → Lưu.
+   - Mở [gemini.google.com](https://gemini.google.com) → **Customize → Skills → Create → Upload** → chọn `lecture-slide-architect-v6.1.1.zip` → Lưu.
 3. **Đính kèm giáo trình:** Gắn PDF/DOCX/MD qua **Google Drive** hoặc **Gemini Notebook** (live link).
 4. **Gọi Skill:** Gõ **`/lecture-slide-architect`** (hoặc **`@lecture-slide-architect`**) kèm prompt bên dưới.
 
@@ -35,12 +35,13 @@ Xuất đủ 5 phần Stage 1 (Content Map, KU List, Glossary Draft, Coverage Ma
 
 ### Lối A — 2 bước: Skill → Gemini Canvas *(miễn phí 1-click ra Google Slides / PDF / `.pptx`)*
 1. Gửi trong **chính chat đang chạy Skill**:
-   `Xuất Bảng kiểm tra độ phủ (16 checks) + Design-Ready Deck Brief trọn buổi (xoay vòng >=4 bố cục, 2–4 bullets trên slide hình ảnh / 3–5 trên slide khái niệm, đủ Callout boxes, Technical Visual Blueprints & speakerNotes 80–120 từ, 0 meta-talk).`
+   `Xuất Bảng kiểm tra độ phủ (16 checks) + Design-Ready Deck Brief trọn buổi (<=15 slide/Brief, xoay vòng >=4 bố cục, 2–4 bullets trên slide hình ảnh / 3–5 trên slide khái niệm, đủ Callout boxes, Technical Visual Blueprints & speakerNotes 80–120 từ, 0 meta-talk).`
 2. Copy khối **Design-Ready Deck Brief**, mở **1 cuộc trò chuyện Gemini mới**, **bật chế độ Canvas**, dán vào và chạy → bấm **Export to Google Slides** (hoặc tải **PDF / `.pptx`** miễn phí).
 
 ### Lối B — 1 bước: HTML Offline 0-CDN *(trình chiếu ngay trong 1 chat)*
 - Gửi thẳng trong chat Skill:
-  `Xuất 1 file HTML trình chiếu 16:9 offline 0-CDN trọn buổi (inline CSS/JS, SHA-256 CSP, xoay vòng >=4 bố cục, 3 màu nhấn ngữ nghĩa, SVG/bảng chuẩn tiếng Việt, phím N/F/B/R).`
+  `Xuất 1 file HTML trình chiếu 16:9 offline 0-CDN trọn buổi (inline CSS/JS với CSP 'unsafe-inline' + default-src 'none' hoặc điều hướng thuần CSS, xoay vòng >=4 bố cục, 3 màu nhấn ngữ nghĩa, SVG/bảng chuẩn tiếng Việt, phím N/F/B/R).`
+- *(Lưu ý kỹ thuật: Pure-LLM HTML trên Gemini Web dùng `script-src 'unsafe-inline'` hoặc điều hướng CSS không JS để trình duyệt không chặn nút điều khiển; strict `script-src 'sha256-...'` chỉ dùng cho builder tất định `json2slides` / `build_pptx_mini.py`.)*
 - Lưu mã thành `buoi1.html` → mở trực tiếp bằng trình duyệt không cần mạng (`←`/`→` chuyển slide, **`N`** xem ghi chú giảng viên, **`F`** toàn màn hình, **`B`** blackout, **`R`** hiện đáp án trắc nghiệm, `Ctrl+P` in PDF).
 
 ---
@@ -57,9 +58,9 @@ Xuất đủ 5 phần Stage 1 (Content Map, KU List, Glossary Draft, Coverage Ma
 | Tình huống | Cách xử lý |
 |------------|------------|
 | **Output bị cắt giữa chừng** | Gõ **`RESUME FROM SLIDE X`** để xuất nối tiếp mạch lạc từ Slide X. |
-| **Cần cập nhật skill lên bản mới** | Tải `.zip` mới và **upload lại trên trình duyệt máy tính** tại `Customize → Skills`. |
+| **Cần cập nhật skill lên bản mới** | Tải `.zip` mới từ Google Drive `RELEASES_FOR_LECTURERS/` và **upload lại trên trình duyệt máy tính** tại `Customize → Skills`. |
 | **Stage 2A báo `Pending KU > 0`** | Gõ **`FIX COVERAGE GAP`** trước khi xuất slide. |
 | **Slide tràn chữ hoặc hình lệch sách** | Gõ **`REGENERATE SLIDE X`** hoặc **`EXPAND VISUAL SPEC for Slide X`**. |
-| **Soát lại đủ 16 cổng kiểm định v6.1.0** | Gõ **`CONSISTENCY CHECK`** (Coverage, Essay→MCQ, `visualSpec`, Anti-CopyPaste, Zero Meta-Talk, Callouts/Captions, Layout Rotation, notes, margin 30px). |
+| **Soát lại đủ 16 cổng kiểm định v6.1.1** | Gõ **`CONSISTENCY CHECK`** (Coverage, Essay→MCQ, `visualSpec`, Anti-CopyPaste, Zero Meta-Talk, Callouts/Captions, Layout Rotation, notes, margin 30px). |
 
 **Liên kết nhanh:** [`SKILL.md`](../../skills/lecture-slide-architect/SKILL.md) · [02: ChatGPT Plugins & Projects](02-CHATGPT-PROJECTS-AND-PLUGINS.md) · [03: `.edu.vn` v4.5.1 & Coding Agents](03-GEMINI-EDU-AND-POWER-USERS.md) · [`README.md`](../../README.md)
