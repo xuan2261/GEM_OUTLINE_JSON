@@ -2,7 +2,7 @@
 
 Điều hướng nhanh giữa **hướng dẫn triển khai v6.2** (chuẩn **1 buổi = 1 tiết = 45 phút**, **Full Stage hoặc Fast Track 45p**, **Teaching Moves**, **5 Luật Anti-Slop**, **22 cổng kiểm định**, `slides[].layout`, `visual.svg`/`imageFile`, **Design-Ready Deck Brief** đa plugin, **root `defaultStyle` IR**, xuất song sinh `.pptx` + `.html` offline 0-CDN), **nguồn sự thật chuẩn (SSOT)**, nhánh tương thích **v4.5.1 cho `.edu.vn`**, và tài liệu lịch sử.
 
-## 1. Hướng dẫn Giảng viên & Power Users (v6.2.0 — Bắt đầu tại đây)
+## 1. Hướng dẫn Giảng viên & Power Users (v6.2.1 — Bắt đầu tại đây)
 
 | Hướng dẫn | Đối tượng áp dụng | Ghi chú chính |
 |-----------|-------------------|---------------|

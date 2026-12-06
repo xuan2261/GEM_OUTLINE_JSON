@@ -367,3 +367,158 @@ def test_v62_g14_jaccard_distinct_render_description() -> None:
     )
     rep2 = mod.lint_deck(_make_full_deck([slide_copy, slide_copy_2]), strict=False)
     assert len([e for e in rep2["errors"] if e["rule"] == "distinct-render-description"]) == 2
+
+
+def test_v621_lint_svg_parity_css_escapes_viewbox_use_dag_and_redos() -> None:
+    import time
+
+    mod = _load_lint_module_without_pptx()
+
+    # 1. Quoted fragment url('#g1') and comma-separated viewBox PASS with 1/1 PASS
+    good_svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" aria-label="Vin -> Vout" viewBox="0, 0, 400, 200">'
+        '<defs><linearGradient id="g1"><stop offset="0%" stop-color="#0F766E"/></linearGradient></defs>'
+        '<rect width="380" height="180" fill="url(\'#g1\')" style=\'stroke:url("#g1")\'/>'
+        '<text x="60" y="90" font-size="18">OK</text></svg>'
+    )
+    rep_ok = mod.lint_deck(_make_full_deck([_make_slide(1, visual={"kind": "diagram", "altText": "Sơ đồ", "svg": good_svg})]))
+    assert rep_ok["errorCount"] == 0
+    assert not [w for w in rep_ok["warnings"] if w["rule"].startswith("svg-")]
+    assert rep_ok["metrics"]["svgSafety"]["passed"] == 1
+    assert rep_ok["metrics"]["svgSafety"]["total"] == 1
+    assert rep_ok["metrics"]["svgSafety"]["status"] == "PASS"
+
+    # 2. svg-text-size warning yields 0/1 WARN (matching lint-gem-output.mjs)
+    warn_svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><text x="20" y="40" font-size="10">Nhỏ</text></svg>'
+    rep_warn = mod.lint_deck(_make_full_deck([_make_slide(1, visual={"kind": "diagram", "altText": "Nhỏ", "svg": warn_svg})]))
+    assert rep_warn["errorCount"] == 0
+    assert len([w for w in rep_warn["warnings"] if w["rule"] == "svg-text-size"]) == 1
+    assert rep_warn["metrics"]["svgSafety"]["passed"] == 0
+    assert rep_warn["metrics"]["svgSafety"]["total"] == 1
+    assert rep_warn["metrics"]["svgSafety"]["status"] == "WARN"
+
+    # 3. Invalid viewBox values, CSS /*comment*/ @\69mport, <defs><use>, and >64 <use> FAIL with svg-unsafe
+    bad_cases = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 0 200"><rect width="10" height="10"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 -50"><rect width="10" height="10"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200"><rect width="10" height="10"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 NaN 200"><rect width="10" height="10"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><defs><marker id="m" viewBox="0 0 10 10"/></defs></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><style>/*comment*/ @\\69mport "https://evil.example/a.css";</style></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><defs><use href="#x"/></defs></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><symbol id="s"><use href="#x"/></symbol></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><defs><rect id="r" width="2" height="2"/></defs>'
+        + "".join(f'<use href="#r" x="{i}"/>' for i in range(65))
+        + "</svg>",
+    ]
+    for bad in bad_cases:
+        rep_bad = mod.lint_deck(_make_full_deck([_make_slide(1, visual={"kind": "diagram", "altText": "Bad", "svg": bad})]))
+        assert any(e["rule"] == "svg-unsafe" for e in rep_bad["errors"]), f"Expected svg-unsafe for: {bad[:100]}"
+
+    # 4. 50k unclosed '<' and '<use ' lint in <50ms
+    for adv in ("<" * 50_000, "<use " * 50_000):
+        t0 = time.perf_counter()
+        rep_adv = mod.lint_deck(_make_full_deck([_make_slide(1, visual={"kind": "diagram", "altText": "Adv", "svg": adv})]))
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        assert any(e["rule"] == "svg-unsafe" for e in rep_adv["errors"])
+        assert elapsed_ms < 50.0, f"lint_deck took {elapsed_ms:.2f}ms on 50k adversarial SVG"
+
+
+def test_v621_lint_corrupt_4byte_jpg_and_oversized_png(tmp_path: Path) -> None:
+    import struct
+    import zlib
+
+    mod = _load_lint_module_without_pptx()
+    assets = tmp_path / "assets"
+    assets.mkdir()
+
+    (assets / "corrupt4.jpg").write_bytes(b"\xff\xd8\xff\xe0")
+    (assets / "short.png").write_bytes(b"\x89PNG\r\n\x1a\n1234")
+
+    ihdr_big = struct.pack(">IIBBBBB", 9000, 100, 8, 2, 0, 0, 0)
+    crc_big = zlib.crc32(b"IHDR" + ihdr_big) & 0xFFFFFFFF
+    (assets / "wide9000.png").write_bytes(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr_big + struct.pack(">I", crc_big))
+
+    valid_jpg = assets / "ok.jpg"
+    Image.new("RGB", (80, 60), (20, 80, 120)).save(valid_jpg, format="JPEG")
+
+    for bad_img in ("assets/corrupt4.jpg", "assets/short.png", "assets/wide9000.png"):
+        sl = _make_slide(1, visual={"kind": "image", "altText": "Ảnh kiểm tra", "imageFile": bad_img})
+        rep = mod.lint_deck(_make_full_deck([sl]), base_dir=tmp_path)
+        assert any(e["rule"] == "image-file-unsafe" for e in rep["errors"]), f"Expected image-file-unsafe for {bad_img}"
+
+    sl_ok = _make_slide(1, visual={"kind": "image", "altText": "Ảnh JPEG hợp lệ", "imageFile": "assets/ok.jpg"})
+    rep_ok = mod.lint_deck(_make_full_deck([sl_ok]), base_dir=tmp_path)
+    assert not [d for d in rep_ok["errors"] + rep_ok["warnings"] if d["rule"].startswith("image-file")]
+
+
+def test_v621_lint_minicheck_recursion_defbox_parity_and_depth_guard(tmp_path: Path) -> None:
+    import pytest
+
+    mod = _load_lint_module_without_pptx()
+
+    # _has_mini_check recursive up to depth 4
+    assert mod._has_mini_check({"prompt": "Xác định Q+"}) is True
+    assert mod._has_mini_check({"items": [{"question": "Q1?"}]}) is True
+    assert mod._has_mini_check([{"questions": ["Câu hỏi 1?"]}]) is True
+    assert mod._has_mini_check({"hint": "Chỉ có gợi ý"}) is False
+    too_deep: Any = {"question": "Quá sâu"}
+    for _ in range(5):
+        too_deep = [too_deep]
+    assert mod._has_mini_check(too_deep) is False
+
+    # Gate 16a parity: definitionBox rejects bare list, accepts str/dict; rememberBox accepts str/list/dict
+    slides_bare_def_list = [
+        _make_slide(1, type="title", layout="hero-cover", sources=[]),
+        _make_slide(2, definitionBox=["Mảng trần không phải dict"], visual={**_make_slide(2)["visual"], "caption": "H1"}),
+        _make_slide(3, definitionBox=["Mảng trần 2"], visual={**_make_slide(3)["visual"], "caption": "H2"}),
+        _make_slide(4, visual={**_make_slide(4)["visual"], "caption": "H3"}),
+        _make_slide(5, visual={**_make_slide(5)["visual"], "caption": "H4"}),
+        _make_slide(6, type="summary", layout="cards-grid"),
+    ]
+    rep_bare = mod.lint_deck(_make_full_deck(slides_bare_def_list))
+    assert any(w["rule"] == "pedagogical-callouts" for w in rep_bare["warnings"])
+
+    slides_str_and_rem_list = [
+        _make_slide(1, type="title", layout="hero-cover", sources=[]),
+        _make_slide(2, definitionBox="Định nghĩa dạng chuỗi hợp lệ", visual={**_make_slide(2)["visual"], "caption": "H1"}),
+        _make_slide(3, rememberBox=["Ghi nhớ dạng mảng hợp lệ"], visual={**_make_slide(3)["visual"], "caption": "H2"}),
+        _make_slide(4, visual={**_make_slide(4)["visual"], "caption": "H3"}),
+        _make_slide(5, visual={**_make_slide(5)["visual"], "caption": "H4"}),
+        _make_slide(6, type="summary", layout="cards-grid"),
+    ]
+    rep_valid_boxes = mod.lint_deck(_make_full_deck(slides_str_and_rem_list))
+    assert not any(w["rule"] == "pedagogical-callouts" for w in rep_valid_boxes["warnings"])
+
+    # Depth > 64 rejected in lint_deck (ValueError) and CLI --lint-only (exit 2, no traceback)
+    nested: Any = "x"
+    for _ in range(66):
+        nested = {"k": nested}
+    with pytest.raises(ValueError, match="depth"):
+        mod.lint_deck({"slides": [_make_slide(1, extra=nested)]})
+
+    deep_file = tmp_path / "deep66.json"
+    deep_file.write_text("[" * 70 + "]" * 70, encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), "--lint-only", str(deep_file)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 2
+    assert "Lint failed:" in proc.stderr
+    assert "Traceback" not in proc.stderr
+
+    # Extreme depth triggering json.loads RecursionError is also caught cleanly in run_lint_cli
+    extreme_file = tmp_path / "deep2000.json"
+    extreme_file.write_text("[" * 2000 + "]" * 2000, encoding="utf-8")
+    proc_ext = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), "--lint-only", str(extreme_file)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_ext.returncode == 2
+    assert "Lint failed:" in proc_ext.stderr
+    assert "Traceback" not in proc_ext.stderr
+

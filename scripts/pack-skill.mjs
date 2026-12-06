@@ -162,7 +162,7 @@ export function getDefaultChatGptProjectFilesRelDir() {
 }
 
 const DEFAULT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '6.2.0';
+export const EXPECTED_PLUGIN_VERSION = readPluginVersion(DEFAULT_REPO_ROOT) ?? '6.2.1';
 export const DEFAULT_OUT_REL_ZIP = getDefaultOutRelZip(EXPECTED_PLUGIN_VERSION);
 export const DEFAULT_CHATGPT_PLUGIN_REL_ZIP = getDefaultChatGptPluginRelZip(EXPECTED_PLUGIN_VERSION);
 export const DEFAULT_CHATGPT_PROJECT_FILES_REL_DIR = getDefaultChatGptProjectFilesRelDir();
@@ -871,7 +871,7 @@ export function validateManifests(repoRoot) {
       targetVersion = rootPlugin.version;
     } else {
       errors.push(
-        `plugin.json: "version" must be a valid SemVer string (e.g. "6.2.0"), got "${String(rootPlugin.version ?? '')}"`
+        `plugin.json: "version" must be a valid SemVer string (e.g. "6.2.1"), got "${String(rootPlugin.version ?? '')}"`
       );
     }
     if (typeof rootPlugin.description !== 'string' || rootPlugin.description.trim() === '') {
@@ -1073,7 +1073,7 @@ export function validateManifests(repoRoot) {
       claudeVersion = claudePlugin.version;
     } else {
       errors.push(
-        `.claude-plugin/plugin.json: "version" must be a valid SemVer string (e.g. "6.2.0"), got "${String(claudePlugin.version ?? '')}"`
+        `.claude-plugin/plugin.json: "version" must be a valid SemVer string (e.g. "6.2.1"), got "${String(claudePlugin.version ?? '')}"`
       );
     }
     if (typeof claudePlugin.description !== 'string' || claudePlugin.description.trim() === '') {
@@ -1117,7 +1117,7 @@ export function validateManifests(repoRoot) {
       packageVersion = packageJson.version;
     } else {
       errors.push(
-        `package.json: "version" must be a valid SemVer string (e.g. "6.2.0"), got "${String(packageJson.version ?? '')}"`
+        `package.json: "version" must be a valid SemVer string (e.g. "6.2.1"), got "${String(packageJson.version ?? '')}"`
       );
     }
   }

@@ -393,13 +393,14 @@ describe('OOXML PPTX quality & v5.1.1/v6.0.0/v6.0.1 regressions', () => {
     expect(slide5.tblTexts).toContain('Phương án');
     expect(slide5.tblTexts).toContain('Trên tụ điện C');
 
-    // 4. Bullet text runs use sz >= 2000 (>= 20pt–22pt, NOT 1600)
+    // 4. Bullet text runs use sz >= 2000 on uncompressed slides, and scale smoothly >= 1500 (15pt floor) on visual-dominant + callout (Slide 3)
     const contentSlides = [2, 3, 4, 5, 6];
     for (const num of contentSlides) {
       const slideInfo = ooxml.slides[`ppt/slides/slide${num}.xml`];
       expect(slideInfo.bulletSizes.length).toBeGreaterThan(0);
+      const minExpectedSz = num === 3 ? 1500 : 2000;
       for (const sz of slideInfo.bulletSizes) {
-        expect(sz).toBeGreaterThanOrEqual(2000);
+        expect(sz).toBeGreaterThanOrEqual(minExpectedSz);
       }
     }
 
@@ -1382,8 +1383,13 @@ print("OK")
       for (const fsz of info.footerSizes) {
         expect(fsz).toBeGreaterThanOrEqual(1100);
       }
+      const isCompressedVisualDominant =
+        entry === 'ppt/slides/slide4.xml' ||
+        entry === 'ppt/slides/slide5.xml' ||
+        entry === 'ppt/slides/slide8.xml';
+      const minBulletSz = isCompressedVisualDominant ? 1500 : 2000;
       for (const sz of info.bulletSizes) {
-        expect(sz).toBeGreaterThanOrEqual(2000);
+        expect(sz).toBeGreaterThanOrEqual(minBulletSz);
       }
       for (const bottom of info.tblBottomsIn) {
         expect(bottom).toBeLessThan(7.5);
@@ -2288,5 +2294,157 @@ print(json.dumps({'s2': shapes(sys.argv[1]), 's3': shapes(sys.argv[2])}))
     const s6 = ooxml.slides['ppt/slides/slide6.xml'];
     expect(s6.picCount).toBe(0);
   });
+
+  it('v6.2.1 [C-P1.3 & C-P1.4]: parses comma/signed/scientific SVG viewBox quote-aware, measures JPEG dimensions in addVisual, and eliminates Slide 5 visual-dominant + callout overflow', async () => {
+    const { measureImageDimensions } = await import('../../src/slides/builder.js');
+
+    // 1. C-P1.3 measureImageDimensions quote-aware SVG viewBox (commas, +/- signs, scientific notation, '>' inside quotes)
+    expect(
+      measureImageDimensions(
+        '<svg data-note="x > y" viewBox="0, 0, 400, 800"><rect width="10" height="10"/></svg>',
+        'svg'
+      )
+    ).toEqual({ width: 400, height: 800 });
+    expect(
+      measureImageDimensions(
+        '<?xml version="1.0"?>\n<SVG viewbox="-100, -50, +4e2, 8.0e2"><rect width="10" height="10"/></SVG>',
+        'svg'
+      )
+    ).toEqual({ width: 400, height: 800 });
+
+    // 2. C-P1.3 addVisual JPEG branch uses measureJpegDimensions (not 'png') to preserve true 4:1 aspect ratio
+    const workDir = await makeTempDir('j2s-v621-ooxml-');
+    const jpegPath = join(workDir, 'wide_4x1.jpg');
+    const jpegBuf = Buffer.alloc(24);
+    jpegBuf[0] = 0xff;
+    jpegBuf[1] = 0xd8;
+    jpegBuf[2] = 0xff;
+    jpegBuf[3] = 0xc0;
+    jpegBuf.writeUInt16BE(17, 4);
+    jpegBuf[6] = 8;
+    jpegBuf.writeUInt16BE(200, 7); // height = 200
+    jpegBuf.writeUInt16BE(800, 9); // width = 800 (4:1 aspect ratio!)
+    jpegBuf[11] = 3;
+    jpegBuf[22] = 0xff;
+    jpegBuf[23] = 0xd9;
+    await writeFile(jpegPath, jpegBuf);
+
+    const commaPortraitSvg =
+      '<svg data-check="1 > 0" viewBox="0, 0, 400, 800"><rect width="400" height="800" fill="#2E5266"/></svg>';
+
+    const mediaPptx = join(workDir, 'cp13.pptx');
+    const mediaDeck: SlideData = {
+      deckName: 'C-P1.3 Aspect Ratio',
+      totalSlides: 2,
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'JPEG 4:1 Aspect Ratio',
+          type: 'content',
+          bulletsOnSlide: ['Kiểm tra kích thước JPEG 800x200'],
+          visual: { kind: 'image', description: 'Wide JPEG', altText: 'Wide 4:1 JPEG' },
+          sources: ['Test'],
+        },
+        {
+          slideNumber: 2,
+          title: 'Comma ViewBox Portrait SVG',
+          type: 'content',
+          bulletsOnSlide: ['Kiểm tra viewBox="0, 0, 400, 800"'],
+          visual: {
+            kind: 'diagram',
+            description: 'Portrait SVG',
+            altText: 'Portrait 1:2 SVG',
+            svg: commaPortraitSvg,
+          } as never,
+          sources: ['Test'],
+        },
+      ],
+    };
+
+    const visualMap = new Map([
+      [1, { path: jpegPath, format: 'jpeg' as const }], // deliberately omit width/height so addVisual must measure JPEG bytes!
+    ]);
+    const mediaBuilder = new SlideBuilder({ theme: 'education', skipBrowser: true });
+    await mediaBuilder.build(mediaDeck, visualMap);
+    await mediaBuilder.save(mediaPptx);
+
+    const JSZip = (await import('jszip')).default;
+    const zip = await JSZip.loadAsync(await readFile(mediaPptx));
+    const s1Xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
+    const s2Xml = await zip.file('ppt/slides/slide2.xml')!.async('string');
+
+    const extractPicAspect = (xml: string): number => {
+      const picIdx = xml.indexOf('<p:pic>');
+      expect(picIdx).toBeGreaterThanOrEqual(0);
+      const picBlock = xml.slice(picIdx, xml.indexOf('</p:pic>', picIdx));
+      const extMatch = picBlock.match(/<a:ext\s+cx="(\d+)"\s+cy="(\d+)"/);
+      expect(extMatch).not.toBeNull();
+      const cx = Number(extMatch![1]);
+      const cy = Number(extMatch![2]);
+      const srcMatch = picBlock.match(/<a:srcRect([^/>]*)\/>/);
+      const srcAttrs = srcMatch ? srcMatch[1] : '';
+      const pct = (attr: string): number => {
+        const m = srcAttrs.match(new RegExp(`\\b${attr}="(-?\\d+)"`));
+        return m ? Number(m[1]) / 100000 : 0;
+      };
+      const visW = cx / (1 - pct('l') - pct('r'));
+      const visH = cy / (1 - pct('t') - pct('b'));
+      return visW / visH;
+    };
+
+    // Slide 1 JPEG must preserve ~4.0 aspect ratio (not stretched to ~1.2 container ratio!)
+    expect(extractPicAspect(s1Xml)).toBeGreaterThan(3.8);
+    expect(extractPicAspect(s1Xml)).toBeLessThan(4.2);
+    // Slide 2 comma-separated portrait SVG must preserve ~0.5 (1:2) aspect ratio!
+    expect(extractPicAspect(s2Xml)).toBeGreaterThan(0.45);
+    expect(extractPicAspect(s2Xml)).toBeLessThan(0.55);
+
+    // 3. C-P1.4 Golden v6 Slide 5 (visual-dominant + rememberBox) scales bullets into [15pt, 19pt] with ZERO overflow
+    const goldenOut = join(workDir, 'golden_v6_cp14.pptx');
+    const pipeline = new Pipeline({ strict: true });
+    const res = await pipeline.run(GOLDEN_V6, goldenOut);
+    expect(res.success).toBe(true);
+
+    const goldenOoxml = await inspectPptxOoxml(goldenOut);
+    const slide5Info = goldenOoxml.slides['ppt/slides/slide5.xml'];
+    expect(slide5Info.bulletSizes).toHaveLength(5);
+    expect(slide5Info.bulletSizes.every((sz) => sz >= 1500 && sz < 2000)).toBe(true);
+
+    // Check heuristic overflow formula across all 10 slides of golden v6 (matching inspect_pptx.py)
+    const overflowCheckPy = `
+import json, sys, zipfile, xml.etree.ElementTree as ET
+NS = {'p': 'http://schemas.openxmlformats.org/presentationml/2006/main', 'a': 'http://schemas.openxmlformats.org/drawingml/2006/main'}
+EMU = 914400.0
+overflows = []
+with zipfile.ZipFile(sys.argv[1], 'r') as zf:
+    for idx in range(1, 11):
+        root = ET.fromstring(zf.read(f'ppt/slides/slide{idx}.xml'))
+        for sp in root.findall('.//p:sp', NS):
+            off = sp.find('./p:spPr/a:xfrm/a:off', NS)
+            ext = sp.find('./p:spPr/a:xfrm/a:ext', NS)
+            tx = sp.find('./p:txBody', NS)
+            if off is None or ext is None or tx is None: continue
+            w_in = int(ext.attrib.get('cx', '0')) / EMU
+            h_in = int(ext.attrib.get('cy', '0')) / EMU
+            paras = tx.findall('./a:p', NS)
+            full = ''.join(t.text or '' for t in tx.findall('.//a:t', NS)).strip()
+            if not full: continue
+            total_h = 0.0
+            for p in paras:
+                ptxt = ''.join(t.text or '' for t in p.findall('.//a:t', NS))
+                szs = [int(rpr.attrib['sz'])/100.0 for rpr in p.findall('./a:r/a:rPr', NS) if 'sz' in rpr.attrib]
+                fs = max(szs) if szs else 18.0
+                cpl = max(1.0, (w_in * 72.0 - 14.0) / (0.52 * fs))
+                lines = max(1, -(-len(ptxt) // int(cpl))) if ptxt else 1
+                total_h += lines * fs * 1.2
+            need = total_h / 72.0
+            if need > h_in * 1.25 + 0.1:
+                overflows.append({'slide': idx, 'need': round(need, 2), 'have': round(h_in, 2), 'text': full[:50]})
+print(json.dumps(overflows))
+`;
+    const { stdout: ovOut } = await execFileAsync('python3', ['-c', overflowCheckPy, goldenOut]);
+    expect(JSON.parse(ovOut)).toEqual([]);
+  }, 45000);
 });
+
 

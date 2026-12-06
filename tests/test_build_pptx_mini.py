@@ -2066,7 +2066,7 @@ def test_v62_author_svg_html_and_pptx_svgblip_and_sanitization(tmp_path: Path, c
     assert "An toàn 1" in html_text
 
     prs = Presentation(str(out_pptx))
-    assert prs.core_properties.author == "Lecture Slide Architect v6.2.0"
+    assert prs.core_properties.author == "Lecture Slide Architect v6.2.1"
     assert len(prs.slides) == 2
 
     with zipfile.ZipFile(out_pptx, "r") as zf:
@@ -2251,4 +2251,296 @@ def test_v62_clamp_pt_redos_resilience() -> None:
     assert elapsed < 0.1, f"_clamp_pt took {elapsed:.3f}s on adversarial input"
 
 
+def test_v621_svg_quoted_fragment_urls_and_quote_aware_header() -> None:
+    """[C-P1.2] Verify url('#g1') / style='fill:url(\"#g1\")' pass, external url() fails, and <SVG aria-label='Vin -> Vout'> parses cleanly."""
+    mod = _load_builder_module()
 
+    quoted_frag_svg = (
+        '<SVG aria-label="Vin -> Vout" xmlns = "http://www.w3.org/2000/svg" '
+        'xmlns:xlink = "http://www.w3.org/1999/xlink" viewBox="0 0 240 120">'
+        '<defs><linearGradient id="g1"><stop offset="0%" stop-color="#0F766E"/></linearGradient>'
+        '<g id="pin"><circle cx="12" cy="12" r="4"/></g></defs>'
+        '<rect x="10" y="10" width="220" height="100" fill="url(\'#g1\')" style=\'stroke:url("#g1")\'/>'
+        '<use xlink:href="#pin" x="20" y="20"/>'
+        '<text x="120" y="68" font-size="18">Vin -&gt; Vout</text>'
+        "</SVG>"
+    )
+    errs, warns = mod._svg_check(quoted_frag_svg)
+    assert errs == [] and warns == []
+    sanitized = mod._sanitize_svg(quoted_frag_svg)
+    assert sanitized is not None
+    assert sanitized.startswith("<svg ")
+    assert sanitized.endswith("</svg>")
+    assert sanitized.count("xmlns") == 2  # single xmlns + single xmlns:xlink (no duplicates)
+    ET.fromstring(sanitized)
+
+    no_xmlns_arrow_svg = (
+        '<SVG aria-label="Vin -> Vout" viewBox="0 0 200 100">'
+        '<rect width="180" height="80" fill="url(\'#g1\')"/>'
+        "</SVG>"
+    )
+    sanitized_injected = mod._sanitize_svg(no_xmlns_arrow_svg)
+    assert sanitized_injected is not None
+    ET.fromstring(sanitized_injected)
+
+    for bad_url_svg in (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect fill="url(\'https://evil.example/a.svg#g1\')"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect style="fill: url (https://evil.example/a.png)"/></svg>',
+        '<svg aria-label="Vin -> Vout" onload="alert(1)" viewBox="0 0 100 100"/>',
+    ):
+        b_errs, _ = mod._svg_check(bad_url_svg)
+        assert b_errs, f"Expected _svg_check failure for {bad_url_svg}"
+        assert mod._sanitize_svg(bad_url_svg) is None
+
+
+def test_v621_svg_redos_50k_unclosed_lt_and_use_under_50ms() -> None:
+    """[S-P1.2] Verify 50k unclosed '<' and '<use ' run in <25ms on regexes and <50ms in _svg_check."""
+    mod = _load_builder_module()
+
+    for label, payload in (("50k <", "<" * 50_000), ("50k <use ", "<use " * 50_000)):
+        t0 = time.perf_counter()
+        _ = mod._SVG_TAG_RE.findall(payload)
+        _ = mod._SVG_USE_TAG_RE.findall(payload)
+        dt_re_ms = (time.perf_counter() - t0) * 1000.0
+        assert dt_re_ms < 25.0, f"Regex scan on {label} took {dt_re_ms:.2f}ms"
+
+        t1 = time.perf_counter()
+        errs, _ = mod._svg_check(payload)
+        dt_chk_ms = (time.perf_counter() - t1) * 1000.0
+        assert errs and "bytes" in errs[0]
+        assert dt_chk_ms < 25.0, f"_svg_check on {label} took {dt_chk_ms:.2f}ms"
+
+    # Also test <=16 KiB adversarial unclosed tags inside the byte cap
+    for sub_payload in ("<" * 16_000, "<use " * 3_200):
+        t2 = time.perf_counter()
+        errs_sub, _ = mod._svg_check(sub_payload)
+        dt_sub_ms = (time.perf_counter() - t2) * 1000.0
+        assert errs_sub
+        assert dt_sub_ms < 25.0, f"In-cap _svg_check took {dt_sub_ms:.2f}ms"
+
+
+def test_v621_css_obfuscation_cairosvg_url_fetcher_and_use_dag_amplification(monkeypatch) -> None:
+    """[S-P1.3 & P2-2] Verify CSS comment/escape normalization, style child element ban, cairosvg url_fetcher, and <use> DAG checks."""
+    mod = _load_builder_module()
+
+    assert "import" in mod._normalize_css_for_check(r"/*comment*/ @\69 mport 'https://x';")
+    assert "import" in mod._normalize_css_for_check(r"@i\mport 'https://x';")
+
+    css_bypass_svgs = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><style>/*c*/ @\\69mport "https://evil.example/x.css";</style></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><style><![CDATA[ /*c*/ @\\69 mport url("https://evil.example/x.css"); ]]></style></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect style="background: u\\72 l(/*x*/https://evil.example/p.png)"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect style="fill: im\\61ge-set(url(#a) 1x)"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect style="width: exp\\72 ession(alert(1))"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect style="background: jav\\61 script:alert(1)"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect fill="&#x75;&#x72;&#x6c;(https://evil.example/x.svg)"/></svg>',
+    ]
+    for bad_svg in css_bypass_svgs:
+        errs, _ = mod._svg_check(bad_svg)
+        assert errs, f"Expected _svg_check CSS rejection for: {bad_svg}"
+        assert mod._sanitize_svg(bad_svg) is None
+
+    # Child element inside <style> must be rejected by _sanitize_svg even if text looks benign
+    style_child_svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+        "<style><desc>child</desc>.cls { fill: #0F766E; }</style></svg>"
+    )
+    assert mod._sanitize_svg(style_child_svg) is None
+
+    # <use> amplification vectors: <defs><use>, <symbol><use>, chained <use>, and >64 <use>
+    use_amp_svgs = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><g id="a"><rect width="5" height="5"/></g><g id="b"><use href="#a"/></g></defs><use href="#b"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><symbol id="s"><use href="#a"/></symbol></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g id="g0"><rect width="5" height="5"/></g><g id="g1"><use href="#g0"/></g><use href="#g1"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><rect id="r" width="2" height="2"/></defs>'
+        + "".join(f'<use href="#r" x="{i}"/>' for i in range(65))
+        + "</svg>",
+    ]
+    for amp_svg in use_amp_svgs:
+        errs, _ = mod._svg_check(amp_svg)
+        assert errs, f"Expected _svg_check <use> amplification error for: {amp_svg[:120]}"
+        assert mod._sanitize_svg(amp_svg) is None
+
+    # Legitimate flat <use href="#icon"> outside <defs>/<symbol> still passes
+    ok_use_svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+        '<defs><g id="gate"><rect width="20" height="20"/></g></defs>'
+        '<use href="#gate" x="10" y="10"/><use href="#gate" x="50" y="10"/></svg>'
+    )
+    assert mod._svg_check(ok_use_svg) == ([], [])
+    assert mod._sanitize_svg(ok_use_svg) is not None
+
+    # Verify _deny_svg_fetch and cairosvg url_fetcher wiring + legacy TypeError fallback
+    with pytest.raises(ValueError, match="external fetch blocked"):
+        mod._deny_svg_fetch("https://evil.example/ssrf.png")
+
+    captured_fetchers: list[object] = []
+    sample_png = mod._solid_png(16, 9, (15, 118, 110))
+    pal = mod.resolve_palette({})
+
+    fake_cairo = types.ModuleType("cairosvg")
+
+    def fake_svg2png_modern(*, bytestring: bytes, output_width: int = 1600, url_fetcher: object = None) -> bytes:
+        assert bytestring and output_width == 1600
+        captured_fetchers.append(url_fetcher)
+        assert callable(url_fetcher)
+        with pytest.raises(ValueError, match="external fetch blocked"):
+            url_fetcher("https://evil.example/fetch.svg")
+        return sample_png
+
+    fake_cairo.svg2png = fake_svg2png_modern  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "cairosvg", fake_cairo)
+    png_bytes, is_exact = mod._svg_fallback_png(ok_use_svg, "Cap", pal)
+    assert is_exact is True and png_bytes == sample_png
+    assert captured_fetchers == [mod._deny_svg_fetch]
+
+    # Legacy cairosvg without url_fetcher kwarg falls back on TypeError cleanly
+    def fake_svg2png_legacy(*, bytestring: bytes, output_width: int = 1600) -> bytes:
+        assert bytestring and output_width == 1600
+        return sample_png
+
+    fake_cairo.svg2png = fake_svg2png_legacy  # type: ignore[attr-defined]
+    png_legacy, exact_legacy = mod._svg_fallback_png(ok_use_svg, "Cap", pal)
+    assert exact_legacy is True and png_legacy == sample_png
+
+
+def test_v621_corrupt_and_oversized_images_blank_half_slide_fix_and_depth_guard(
+    tmp_path: Path, capsys
+) -> None:
+    """[P2-3, P2-4 & Sec P2-3/P2-4] Verify 4-byte .jpg & oversized PNG rejection, add_picture try/except, full-width fallback, and depth >64."""
+    import struct as _struct
+    import zlib as _zlib
+
+    mod = _load_builder_module()
+    mod._WARNED.clear()
+
+    corrupt_jpg = tmp_path / "corrupt4.jpg"
+    corrupt_jpg.write_bytes(b"\xff\xd8\xff\xe0")
+
+    def _hdr_only_png(w: int, h: int) -> bytes:
+        ihdr = _struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+        crc = _zlib.crc32(b"IHDR" + ihdr) & 0xFFFFFFFF
+        return b"\x89PNG\r\n\x1a\n" + _struct.pack(">I", 13) + b"IHDR" + ihdr + _struct.pack(">I", crc)
+
+    oversized_dim_png = tmp_path / "oversized_dim.png"
+    oversized_dim_png.write_bytes(_hdr_only_png(10000, 100))
+
+    oversized_mp_png = tmp_path / "oversized_mp.png"
+    oversized_mp_png.write_bytes(_hdr_only_png(6000, 5000))  # 30MP > 25MP
+
+    # IHDR-dimension-valid PNG (64x64) with invalid PNG color_type=99 so sl.shapes.add_picture raises and falls back cleanly
+    bad_idat_png = tmp_path / "corrupt_idat.png"
+    bad_ihdr = _struct.pack(">IIBBBBB", 64, 64, 8, 99, 0, 0, 0)
+    bad_crc = _zlib.crc32(b"IHDR" + bad_ihdr) & 0xFFFFFFFF
+    bad_idat_png.write_bytes(b"\x89PNG\r\n\x1a\n" + _struct.pack(">I", 13) + b"IHDR" + bad_ihdr + _struct.pack(">I", bad_crc))
+
+    for bad_rel in ("corrupt4.jpg", "oversized_dim.png", "oversized_mp.png"):
+        target, errs, warns = mod._check_image_file(bad_rel, tmp_path)
+        assert target is None and errs and not warns, f"Expected rejection for {bad_rel}: {errs}"
+
+    # Deck where S1 has rejected SVG + kind='text', S2 has corrupt 4-byte jpg + kind='', S3 has corrupt_idat.png + kind='image'
+    deck = {
+        "deckName": "Resilience v6.2.1",
+        "slides": [
+            {
+                "slideNumber": 1,
+                "title": "SVG lỗi trên kind=text mở rộng toàn trang",
+                "type": "concept",
+                "bulletsOnSlide": ["Cột chữ không được chừa trống nửa phải khi SVG bị từ chối"],
+                "visual": {"kind": "text", "svg": "<svg><script>alert(1)</script></svg>"},
+            },
+            {
+                "slideNumber": 2,
+                "title": "Ảnh 4 byte hỏng mở rộng toàn trang",
+                "type": "concept",
+                "bulletsOnSlide": ["Cột chữ mở rộng toàn chiều ngang khi ảnh lỗi và không có visualSpec"],
+                "visual": {"imageFile": "corrupt4.jpg"},
+            },
+            {
+                "slideNumber": 3,
+                "title": "Ảnh hỏng IDAT không làm sập add_picture",
+                "type": "diagram",
+                "bulletsOnSlide": ["Bắt ngoại lệ add_picture và fallback an toàn"],
+                "visual": {"kind": "image", "altText": "Ảnh dự phòng an toàn", "imageFile": "corrupt_idat.png"},
+            },
+        ],
+    }
+    out_pptx = tmp_path / "resilience.pptx"
+    out_html = tmp_path / "resilience.html"
+    mod.build_pptx(deck, out_pptx, base_dir=tmp_path)
+    mod.build_html(deck, out_html, base_dir=tmp_path)
+    stderr_out = capsys.readouterr().err
+    assert "corrupt4.jpg" in stderr_out
+    assert "Failed to embed picture into PPTX" in stderr_out
+
+    with zipfile.ZipFile(out_pptx, "r") as zf:
+        assert zf.testzip() is None
+        for slide_idx, needle in ((1, "Cột chữ không được"), (2, "Cột chữ mở rộng")):
+            sr = ET.fromstring(zf.read(f"ppt/slides/slide{slide_idx}.xml"))
+            widths = [
+                int(sp.find(".//p:spPr/a:xfrm/a:ext", NS).attrib["cx"])
+                for sp in sr.findall(".//p:sp", NS)
+                if needle in " ".join(t.text for t in sp.findall(".//a:t", NS) if t.text)
+            ]
+            assert widths and widths[0] > 10_000_000, f"Slide {slide_idx} left half-blank: {widths}"
+        assert "Ảnh dự phòng an toàn" in _all_text(zf.read("ppt/slides/slide3.xml"))
+
+    html_text = out_html.read_text(encoding="utf-8")
+    assert html_text.count("s-body s-single") == 2
+
+    # JSON nesting depth > 64 rejected cleanly in Python API and CLI main()
+    deep: object = "leaf"
+    for _ in range(70):
+        deep = [deep]
+    deep_deck = {"slides": [{"slideNumber": 1, "title": "Deep", "extra": deep}]}
+    with pytest.raises(ValueError, match="depth"):
+        mod.build_pptx(deep_deck, tmp_path / "deep.pptx")
+    deep_json = tmp_path / "deep.json"
+    deep_json.write_text(json.dumps(deep_deck), encoding="utf-8")
+    rc = mod.main([str(deep_json), "-o", str(tmp_path / "deep_cli.pptx")])
+    assert rc == 2
+
+
+def test_v621_tree_and_process_node_label_allowance() -> None:
+    """Verify 22-26 char Vietnamese labels like 'JK-FF (Khử trạng thái)' wrap cleanly without cutting at 18 chars."""
+    mod = _load_builder_module()
+    pal = mod.resolve_palette({})
+    tree_vis = {
+        "kind": "tree",
+        "altText": "Cây phân loại Flip-Flop",
+        "visualSpec": {
+            "tree": {
+                "root": "Phần tử nhớ Flip-Flop",
+                "children": [
+                    {"label": "RS-FF (Cơ bản)"},
+                    {"label": "JK-FF (Khử trạng thái)"},
+                    {"label": "JK-FF (Khử trạng thái cấm)"},
+                    {"label": "D-FF (Trễ dữ liệu)"},
+                    {"label": "T-FF (Đếm lật)"},
+                    {"label": "Chốt đồng bộ mức"},
+                ],
+            }
+        },
+    }
+    svg_tree = mod._svg_tree(tree_vis, pal, 1, wide=False)
+    assert "…" not in svg_tree
+    assert "JK-FF" in svg_tree and "trạng thái)" in svg_tree and "trạng thái cấm)" in svg_tree
+
+    proc_vis = {
+        "kind": "process",
+        "altText": "Quy trình 4 bước",
+        "visualSpec": {
+            "process": {
+                "direction": "LR",
+                "steps": [
+                    "Thiết lập ngõ vào J, K",
+                    "JK-FF (Khử trạng thái)",
+                    "Kích cạnh xung Clock",
+                    "Chốt ngõ ra Q kế tiếp",
+                ],
+            }
+        },
+    }
+    svg_proc = mod._svg_process(proc_vis, pal, 2, wide=False)
+    assert "…" not in svg_proc
+    assert "trạng thái)" in svg_proc

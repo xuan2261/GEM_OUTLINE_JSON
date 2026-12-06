@@ -9,16 +9,26 @@
  *   node scripts/lint-gem-output.mjs <file.json|file.md> [--strict] [--json] [--session-minutes <45|90>]
  */
 
-import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
-import { dirname, extname, resolve } from 'node:path';
+import {
+  closeSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  readlinkSync,
+  readSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
+import { dirname, extname, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 // ---------------------------------------------------------------------------
-// Canonical v6.2.0 Shared Contract constants (45-min default)
+// Canonical v6.2.1 Shared Contract constants (45-min default)
 // ---------------------------------------------------------------------------
 
-export const LINTER_VERSION = 'v6.2.0 (45-min default)';
+export const LINTER_VERSION = 'v6.2.1 (45-min default)';
 
 export const DEFAULT_SESSION_MINUTES = 45;
 
@@ -184,7 +194,12 @@ export const RENDER_JACCARD_THRESHOLD = 0.6;
 export const NOTES_MIN_WORDS_PER_MINUTE = 40;
 export const SVG_MAX_BYTES = 16384;
 export const SVG_MIN_FONT_SIZE = 14;
+export const SVG_MAX_USE_ELEMENTS = 64;
 export const IMAGE_FILE_MAX_BYTES = 5 * 1024 * 1024;
+export const IMAGE_MAX_DIMENSION = 8192;
+export const IMAGE_MAX_PIXELS = 25_000_000;
+export const MAX_JSON_DEPTH = 64;
+export const MINI_CHECK_MAX_DEPTH = 4;
 export const TEACHING_MIN_DECK_MINUTES = 30;
 
 // Kinds whose generic renderer draws exactly the structured spec (no free-form figure) are exempt.
@@ -238,6 +253,33 @@ const CHECKPOINT_TYPES = new Set(['quiz', 'exercise']);
 const PLACEHOLDER_RE = /^(n\/a|none|null|undefined|-|—|tbd|\[\]|\{\})$/i;
 const QUOTE_CHARS = new Set(['"', "'", '“', '”']);
 
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const SVG_BANNED_TAGS = new Set([
+  'script',
+  'foreignobject',
+  'image',
+  'iframe',
+  'embed',
+  'object',
+  'audio',
+  'video',
+  'animate',
+  'animatemotion',
+  'animatetransform',
+  'set',
+  'discard',
+  'handler',
+  'listener',
+]);
+const SVG_EXTRA_URI_ATTRS = new Set([
+  'src',
+  'srcdoc',
+  'action',
+  'formaction',
+  'data',
+  'poster',
+]);
+
 // ---------------------------------------------------------------------------
 // v6.2.0 gate helpers (layout, svg, imageFile, technical figures, Jaccard, teaching)
 // ---------------------------------------------------------------------------
@@ -275,6 +317,184 @@ export function tokenJaccard(a, b) {
   return union === 0 ? 0 : inter / union;
 }
 
+function getLocalXmlName(name) {
+  const idx = name.lastIndexOf(':');
+  return (idx >= 0 ? name.slice(idx + 1) : name).toLowerCase();
+}
+
+function decodeSvgEntities(input) {
+  let out = input;
+  for (let pass = 0; pass < 3; pass++) {
+    const prev = out;
+    out = out
+      .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => {
+        const cp = Number.parseInt(hex, 16);
+        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+      })
+      .replace(/&#(\d+);?/g, (_, dec) => {
+        const cp = Number.parseInt(dec, 10);
+        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+      })
+      .replace(/&(colon|tab|newline|amp|lt|gt|quot|apos);/gi, (full, name) => {
+        switch (name.toLowerCase()) {
+          case 'colon':
+            return ':';
+          case 'tab':
+            return '\t';
+          case 'newline':
+            return '\n';
+          case 'amp':
+            return '&';
+          case 'lt':
+            return '<';
+          case 'gt':
+            return '>';
+          case 'quot':
+            return '"';
+          case 'apos':
+            return "'";
+          default:
+            return full;
+        }
+      });
+    if (out === prev) break;
+  }
+  return out;
+}
+
+function stripCssComments(css) {
+  let out = '';
+  let pos = 0;
+  while (pos < css.length) {
+    const start = css.indexOf('/*', pos);
+    if (start === -1) {
+      out += css.slice(pos);
+      break;
+    }
+    out += css.slice(pos, start);
+    const end = css.indexOf('*/', start + 2);
+    if (end === -1) break;
+    pos = end + 2;
+  }
+  return out;
+}
+
+function normalizeSvgCss(rawCss) {
+  const withoutComments = stripCssComments(decodeSvgEntities(rawCss).replace(/\u0000/g, ''));
+  return withoutComments
+    .replace(/\\(?:\r\n|[\n\r\f])/g, '')
+    .replace(
+      /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f0-9a-f]))/gi,
+      (_, hex, ch) => {
+        if (hex !== undefined) {
+          const cp = Number.parseInt(hex, 16);
+          return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+        }
+        return ch ?? '';
+      }
+    )
+    .replace(/\u0000/g, '');
+}
+
+function inspectSvgCssProblems(rawCss, isCssContext, flags) {
+  const css = normalizeSvgCss(rawCss);
+  if (/@import/i.test(css)) flags.hasImport = true;
+  if (isCssContext && /expression\s*\(/i.test(css)) flags.hasExpression = true;
+  if (/image-set\s*\(/i.test(css)) flags.hasImageSet = true;
+  if (/(?:javascript|vbscript)\s*:/i.test(css)) flags.hasScriptProto = true;
+
+  const urlRe = /url\s*\(([^)]*)\)/gi;
+  let um;
+  while ((um = urlRe.exec(css)) !== null) {
+    const inner = um[1].trim();
+    let target = inner;
+    if (
+      inner.length >= 2 &&
+      ((inner.startsWith('"') && inner.endsWith('"')) ||
+        (inner.startsWith("'") && inner.endsWith("'")))
+    ) {
+      target = inner.slice(1, -1).trim();
+    }
+    if (!/^#[^\s"'()<>]+$/.test(target)) {
+      flags.hasBadUrl = true;
+    }
+  }
+  if (!flags.hasBadUrl && /url\s*\(/i.test(css.replace(/url\s*\([^)]*\)/gi, ''))) {
+    flags.hasBadUrl = true;
+  }
+}
+
+function parseSvgTagAttributes(rawAttrs) {
+  const attrs = [];
+  let i = 0;
+  const len = rawAttrs.length;
+  let selfClosing = false;
+  let malformed = false;
+
+  while (i < len) {
+    while (i < len && (/\s/.test(rawAttrs[i]) || rawAttrs[i] === '/')) {
+      if (rawAttrs[i] === '/') {
+        if (rawAttrs.slice(i + 1).trim().length === 0) {
+          selfClosing = true;
+          i = len;
+          break;
+        }
+        malformed = true;
+      }
+      i++;
+    }
+    if (i >= len) break;
+
+    const start = i;
+    while (i < len && !/[\s=/>"']/.test(rawAttrs[i])) {
+      i++;
+    }
+    const name = rawAttrs.slice(start, i);
+    if (!name) {
+      malformed = true;
+      i++;
+      continue;
+    }
+
+    let j = i;
+    while (j < len && /\s/.test(rawAttrs[j])) j++;
+
+    if (j < len && rawAttrs[j] === '=') {
+      j++;
+      while (j < len && /\s/.test(rawAttrs[j])) j++;
+      let value = '';
+      if (j < len && (rawAttrs[j] === '"' || rawAttrs[j] === "'")) {
+        const quote = rawAttrs[j];
+        j++;
+        const valStart = j;
+        while (j < len && rawAttrs[j] !== quote) j++;
+        value = rawAttrs.slice(valStart, j);
+        if (j < len && rawAttrs[j] === quote) {
+          j++;
+        } else {
+          malformed = true;
+        }
+      } else {
+        const valStart = j;
+        while (j < len && !/[\s>]/.test(rawAttrs[j])) {
+          if (rawAttrs[j] === '/' && rawAttrs.slice(j + 1).trim().length === 0) {
+            break;
+          }
+          j++;
+        }
+        value = rawAttrs.slice(valStart, j);
+      }
+      attrs.push({ name, value, hasValue: true });
+      i = j;
+    } else {
+      attrs.push({ name, value: '', hasValue: false });
+      i = j;
+    }
+  }
+
+  return { attrs, selfClosing, malformed };
+}
+
 /**
  * Validate an author-drawn inline SVG against the v6.2.0 sanitizer contract.
  * @param {unknown} svg
@@ -287,32 +507,270 @@ export function checkVisualSvg(svg) {
     errors.push('visual.svg must be a string');
     return { errors, warnings };
   }
+  const rawBytes = Buffer.byteLength(svg, 'utf8');
+  if (rawBytes > SVG_MAX_BYTES) {
+    const trimmed = svg.trim();
+    const trimmedBytes = Buffer.byteLength(trimmed, 'utf8');
+    if (trimmedBytes > SVG_MAX_BYTES) {
+      errors.push(`is ${trimmedBytes} bytes (> ${SVG_MAX_BYTES} UTF-8 bytes)`);
+      return { errors, warnings };
+    }
+  }
+
   const src = svg.trim();
-  if (!/^<svg[\s>]/i.test(src)) errors.push('must start with "<svg"');
-  if (!/(?:\s|["'])viewBox\s*=\s*["'][^"']+["']/i.test(src)) errors.push('is missing a viewBox attribute');
-  const bytes = Buffer.byteLength(src, 'utf8');
-  if (bytes > SVG_MAX_BYTES) errors.push(`is ${bytes} bytes (> ${SVG_MAX_BYTES} UTF-8 bytes)`);
-  if (/<script\b/i.test(src)) errors.push('contains <script>');
-  if (/<foreignObject\b/i.test(src)) errors.push('contains <foreignObject>');
-  if (/<image\b/i.test(src)) errors.push('contains <image>');
-  if (/<!DOCTYPE/i.test(src)) errors.push('contains <!DOCTYPE>');
-  if (/<!ENTITY/i.test(src)) errors.push('contains <!ENTITY>');
-  const tags = src.match(/<[^>]*>/g) || [];
-  if (tags.some((t) => /[\s"'/]on\w+\s*=/i.test(t))) {
-    errors.push('contains an on* event-handler attribute');
+  if (!/^<svg(?:[\s/>]|$)/i.test(src)) errors.push('must start with "<svg"');
+
+  let seenRootSvg = false;
+  let hasViewBoxAttr = false;
+  let invalidViewBoxValue = null;
+  const bannedTagsFound = new Set();
+  const hasDoctype = /<!DOCTYPE/i.test(src);
+  const hasEntity = /<!ENTITY/i.test(src);
+  let hasXmlDeclOrPi = false;
+  let hasMalformedXml = false;
+  let hasChildInStyle = false;
+  let hasOnAttr = false;
+  let hasBadHref = false;
+  let useCount = 0;
+  let hasUseInDefsOrSymbol = false;
+  const cssFlags = {
+    hasImport: false,
+    hasBadUrl: false,
+    hasImageSet: false,
+    hasScriptProto: false,
+    hasExpression: false,
+  };
+
+  const openStack = [];
+  let defsDepth = 0;
+  let symbolDepth = 0;
+  let styleContentStart = -1;
+
+  let i = 0;
+  const len = src.length;
+  while (i < len) {
+    const lt = src.indexOf('<', i);
+    if (lt === -1) break;
+
+    if (src.startsWith('<!--', lt)) {
+      const end = src.indexOf('-->', lt + 4);
+      if (end === -1) {
+        hasMalformedXml = true;
+        break;
+      }
+      i = end + 3;
+      continue;
+    }
+
+    if (src.startsWith('<![CDATA[', lt)) {
+      const end = src.indexOf(']]>', lt + 9);
+      if (end === -1) {
+        hasMalformedXml = true;
+        break;
+      }
+      i = end + 3;
+      continue;
+    }
+
+    const next = src[lt + 1];
+    if (next === '!') {
+      if (!hasDoctype && !hasEntity) hasXmlDeclOrPi = true;
+      const end = src.indexOf('>', lt + 2);
+      if (end === -1) {
+        hasMalformedXml = true;
+        break;
+      }
+      i = end + 1;
+      continue;
+    }
+
+    if (next === '?') {
+      hasXmlDeclOrPi = true;
+      const end = src.indexOf('?>', lt + 2);
+      if (end === -1) break;
+      i = end + 2;
+      continue;
+    }
+
+    if (next === '/') {
+      let p = lt + 2;
+      while (p < len && /[A-Za-z0-9_.:-]/.test(src[p])) p++;
+      const closeName = src.slice(lt + 2, p);
+      while (p < len && /\s/.test(src[p])) p++;
+      if (!closeName || p >= len || src[p] !== '>') {
+        hasMalformedXml = true;
+        i = p < len ? p + 1 : len;
+        continue;
+      }
+      const localClose = getLocalXmlName(closeName);
+      if (styleContentStart !== -1) {
+        if (localClose === 'style') {
+          const rawStyle = src
+            .slice(styleContentStart, lt)
+            .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+            .replace(/<!--[\s\S]*?-->/g, '');
+          inspectSvgCssProblems(rawStyle, true, cssFlags);
+          styleContentStart = -1;
+        } else {
+          hasChildInStyle = true;
+        }
+      }
+      if (openStack.length > 0 && openStack[openStack.length - 1] === localClose) {
+        openStack.pop();
+        if (localClose === 'defs') defsDepth--;
+        if (localClose === 'symbol') symbolDepth--;
+      } else {
+        hasMalformedXml = true;
+      }
+      i = p + 1;
+      continue;
+    }
+
+    if (!next || !/[A-Za-z_]/.test(next)) {
+      hasMalformedXml = true;
+      i = lt + 1;
+      continue;
+    }
+
+    let nameEnd = lt + 1;
+    while (nameEnd < len && /[A-Za-z0-9_.:-]/.test(src[nameEnd])) nameEnd++;
+    const rawTagName = src.slice(lt + 1, nameEnd);
+    const localTag = getLocalXmlName(rawTagName);
+
+    let tagEnd = nameEnd;
+    let quote = null;
+    while (tagEnd < len) {
+      const ch = src[tagEnd];
+      if (quote) {
+        if (ch === quote) quote = null;
+        else if (ch === '<') hasMalformedXml = true;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        break;
+      } else if (ch === '<') {
+        hasMalformedXml = true;
+        break;
+      }
+      tagEnd++;
+    }
+
+    if (tagEnd >= len || quote !== null || src[tagEnd] !== '>') {
+      hasMalformedXml = true;
+      i = tagEnd < len ? tagEnd : len;
+      continue;
+    }
+
+    if (styleContentStart !== -1) {
+      hasChildInStyle = true;
+    }
+    if (SVG_BANNED_TAGS.has(localTag)) {
+      bannedTagsFound.add(localTag);
+    }
+
+    const { attrs, selfClosing, malformed } = parseSvgTagAttributes(src.slice(nameEnd, tagEnd));
+    if (malformed) hasMalformedXml = true;
+
+    if (!seenRootSvg && localTag === 'svg') {
+      seenRootSvg = true;
+      const vbAttr = attrs.find((a) => a.name.toLowerCase() === 'viewbox');
+      if (vbAttr && vbAttr.hasValue) {
+        hasViewBoxAttr = true;
+        const vbClean = decodeSvgEntities(vbAttr.value).trim();
+        const parts = vbClean.length > 0 ? vbClean.split(/[\s,]+/) : [];
+        const nums = parts.map((tok) =>
+          /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(tok) ? Number(tok) : Number.NaN
+        );
+        if (
+          nums.length !== 4 ||
+          nums.some((n) => !Number.isFinite(n)) ||
+          nums[2] <= 0 ||
+          nums[3] <= 0
+        ) {
+          invalidViewBoxValue = vbAttr.value;
+        }
+      }
+    }
+
+    if (localTag === 'use') {
+      useCount++;
+      if (defsDepth > 0 || symbolDepth > 0) {
+        hasUseInDefsOrSymbol = true;
+      }
+    }
+
+    for (const attr of attrs) {
+      const attrLower = attr.name.toLowerCase();
+      const localAttr = getLocalXmlName(attr.name);
+      if (attrLower.startsWith('on') || localAttr.startsWith('on')) {
+        hasOnAttr = true;
+      }
+      if (localAttr === 'href') {
+        const hv = decodeSvgEntities(attr.value).trim();
+        if (!attr.hasValue || !hv.startsWith('#') || hv === '#' || /[\s\u0000-\u001f\u007f]/.test(hv)) {
+          hasBadHref = true;
+        }
+      } else if (SVG_EXTRA_URI_ATTRS.has(localAttr)) {
+        const uv = decodeSvgEntities(attr.value).trim();
+        if (!attr.hasValue || !uv.startsWith('#') || uv === '#') {
+          hasBadHref = true;
+        }
+      }
+      if (attr.hasValue) {
+        inspectSvgCssProblems(attr.value, localAttr === 'style', cssFlags);
+      }
+    }
+
+    if (!selfClosing) {
+      openStack.push(localTag);
+      if (localTag === 'defs') defsDepth++;
+      if (localTag === 'symbol') symbolDepth++;
+      if (localTag === 'style' && styleContentStart === -1) {
+        styleContentStart = tagEnd + 1;
+      }
+    }
+
+    i = tagEnd + 1;
   }
-  const hrefRe = /(?:^|[\s"'])(?:xlink:)?href\s*=\s*(["'])(.*?)\1/gis;
-  let hm;
-  let badHref = false;
-  while ((hm = hrefRe.exec(src)) !== null) {
-    if (!hm[2].trim().startsWith('#')) badHref = true;
+
+  if (styleContentStart !== -1) {
+    hasMalformedXml = true;
+    inspectSvgCssProblems(src.slice(styleContentStart), true, cssFlags);
   }
-  if (/(?:^|[\s"'])(?:xlink:)?href\s*=\s*[^"'\s]/i.test(src)) badHref = true;
-  if (badHref) errors.push('has href/xlink:href that is not a #fragment (external <use>/links forbidden)');
-  if (/url\(\s*(?!["']?\s*#)/i.test(src)) errors.push('has CSS url(...) that is not url(#...)');
-  if (/@import/i.test(src)) errors.push('contains @import');
-  if (/image-set\(/i.test(src)) errors.push('contains image-set(');
-  if (/javascript:/i.test(src)) errors.push('contains javascript:');
+  if (openStack.length > 0) {
+    hasMalformedXml = true;
+  }
+
+  if (!hasViewBoxAttr) {
+    errors.push('is missing a viewBox attribute');
+  } else if (invalidViewBoxValue !== null) {
+    errors.push(
+      `has invalid viewBox "${invalidViewBoxValue}" (expected 4 finite numbers with width > 0 and height > 0)`
+    );
+  }
+  for (const tag of bannedTagsFound) {
+    errors.push(`contains <${tag}>`);
+  }
+  if (hasDoctype) errors.push('contains <!DOCTYPE>');
+  if (hasEntity) errors.push('contains <!ENTITY>');
+  if (hasXmlDeclOrPi) errors.push('contains disallowed XML declaration or processing instruction');
+  if (hasChildInStyle) errors.push('contains child tags inside <style>');
+  if (hasOnAttr) errors.push('contains an on* event-handler attribute');
+  if (hasBadHref) {
+    errors.push('has href/xlink:href that is not a #fragment (external <use>/links forbidden)');
+  }
+  if (useCount > SVG_MAX_USE_ELEMENTS) {
+    errors.push(`has ${useCount} <use> elements (> ${SVG_MAX_USE_ELEMENTS} max)`);
+  }
+  if (hasUseInDefsOrSymbol) {
+    errors.push('contains <use> inside <defs> or <symbol>');
+  }
+  if (cssFlags.hasBadUrl) errors.push('has CSS url(...) that is not url(#...)');
+  if (cssFlags.hasImport) errors.push('contains @import');
+  if (cssFlags.hasImageSet) errors.push('contains image-set(');
+  if (cssFlags.hasScriptProto) errors.push('contains javascript: or vbscript:');
+  if (cssFlags.hasExpression) errors.push('contains expression(');
+  if (hasMalformedXml) errors.push('contains malformed or unclosed XML tags');
 
   let minFont = Infinity;
   const fontRe = /font-size\s*(?:=\s*["']\s*|:\s*)(\d+(?:\.\d+)?)/gi;
@@ -327,6 +785,57 @@ export function checkVisualSvg(svg) {
     );
   }
   return { errors, warnings };
+}
+
+function parsePngHeaderDimensions(buf) {
+  if (
+    buf.length >= 24 &&
+    buf.subarray(0, 8).equals(PNG_SIGNATURE) &&
+    buf.subarray(12, 16).toString('ascii') === 'IHDR'
+  ) {
+    return {
+      width: buf.readUInt32BE(16),
+      height: buf.readUInt32BE(20),
+    };
+  }
+  return null;
+}
+
+function parseJpegSofDimensions(buf) {
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8 || buf[2] !== 0xff) {
+    return null;
+  }
+  let offset = 2;
+  while (offset + 4 <= buf.length) {
+    if (buf[offset] !== 0xff) {
+      offset++;
+      continue;
+    }
+    while (offset < buf.length && buf[offset] === 0xff) offset++;
+    if (offset >= buf.length) break;
+    const marker = buf[offset];
+    offset++;
+    if (marker === 0xd9 || marker === 0xda) {
+      break;
+    }
+    if (marker === 0xd8 || marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      continue;
+    }
+    if (offset + 2 > buf.length) break;
+    const segLen = buf.readUInt16BE(offset);
+    if (segLen < 2 || offset + segLen > buf.length) break;
+    const isSof =
+      marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+    if (isSof) {
+      if (segLen < 7 || offset + 7 > buf.length) return null;
+      return {
+        height: buf.readUInt16BE(offset + 3),
+        width: buf.readUInt16BE(offset + 5),
+      };
+    }
+    offset += segLen;
+  }
+  return null;
 }
 
 /**
@@ -351,38 +860,145 @@ export function checkVisualImageFile(imageFile, baseDir) {
   if (!/\.(?:png|jpe?g)$/i.test(p)) errors.push(`visual.imageFile "${p}" must end in .png, .jpg or .jpeg`);
   if (errors.length > 0) return { errors, warnings };
 
+  const missingWarning = `visual.imageFile "${p}" not found next to the JSON — builders will fall back.`;
   if (!baseDir) {
-    warnings.push(`visual.imageFile "${p}" not found next to the JSON — builders will fall back.`);
+    warnings.push(missingWarning);
     return { errors, warnings };
   }
-  const full = resolve(baseDir, p);
+
+  let baseReal;
+  try {
+    baseReal = realpathSync(resolve(baseDir));
+  } catch {
+    warnings.push(missingWarning);
+    return { errors, warnings };
+  }
+  const basePrefix = baseReal.endsWith(sep) ? baseReal : baseReal + sep;
+  const full = resolve(baseReal, p);
+  if (full === baseReal || !full.startsWith(basePrefix)) {
+    errors.push(`visual.imageFile "${p}" resolves outside the JSON directory`);
+    return { errors, warnings };
+  }
+
+  let targetReal;
+  try {
+    targetReal = realpathSync(full);
+  } catch (err) {
+    try {
+      const lst = lstatSync(full);
+      if (lst.isSymbolicLink()) {
+        const linkDest = resolve(dirname(full), readlinkSync(full));
+        if (linkDest === baseReal || !linkDest.startsWith(basePrefix)) {
+          errors.push(`visual.imageFile "${p}" resolves outside the JSON directory`);
+          return { errors, warnings };
+        }
+      }
+    } catch {
+      // Ignore secondary lstat/readlink errors
+    }
+    if (err && typeof err === 'object' && 'code' in err && err.code !== 'ENOENT' && err.code !== 'ENOTDIR') {
+      errors.push(`visual.imageFile "${p}" could not be resolved (${err.code})`);
+      return { errors, warnings };
+    }
+    warnings.push(missingWarning);
+    return { errors, warnings };
+  }
+
+  if (targetReal === baseReal || !targetReal.startsWith(basePrefix)) {
+    errors.push(`visual.imageFile "${p}" resolves outside the JSON directory`);
+    return { errors, warnings };
+  }
+
   let st;
   try {
-    st = statSync(full);
-  } catch {
-    st = null;
+    st = statSync(targetReal);
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err && err.code !== 'ENOENT') {
+      errors.push(`visual.imageFile "${p}" could not be stat'd (${err.code})`);
+    } else {
+      warnings.push(missingWarning);
+    }
+    return { errors, warnings };
   }
   if (!st || !st.isFile()) {
-    warnings.push(`visual.imageFile "${p}" not found next to the JSON — builders will fall back.`);
+    warnings.push(missingWarning);
+    return { errors, warnings };
+  }
+  if (st.size <= 0) {
+    errors.push(`visual.imageFile "${p}" is empty (0 bytes)`);
     return { errors, warnings };
   }
   if (st.size > IMAGE_FILE_MAX_BYTES) {
     errors.push(`visual.imageFile "${p}" is ${st.size} bytes (> 5 MiB)`);
     return { errors, warnings };
   }
-  const head = Buffer.alloc(8);
+
+  const wantPng = /\.png$/i.test(p);
+  const maxRead = Math.min(st.size, wantPng ? 64 : IMAGE_FILE_MAX_BYTES);
+  const buf = Buffer.alloc(maxRead);
+  let bytesRead = 0;
   let fd;
   try {
-    fd = openSync(full, 'r');
-    readSync(fd, head, 0, 8, 0);
+    fd = openSync(targetReal, 'r');
+    const fst = fstatSync(fd);
+    if (!fst.isFile() || fst.size <= 0) {
+      errors.push(`visual.imageFile "${p}" is empty or not a regular file`);
+      return { errors, warnings };
+    }
+    if (fst.size > IMAGE_FILE_MAX_BYTES) {
+      errors.push(`visual.imageFile "${p}" is ${fst.size} bytes (> 5 MiB)`);
+      return { errors, warnings };
+    }
+    const targetBytes = Math.min(fst.size, maxRead);
+    while (bytesRead < targetBytes) {
+      const n = readSync(fd, buf, bytesRead, targetBytes - bytesRead, bytesRead);
+      if (n <= 0) break;
+      bytesRead += n;
+    }
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT') {
+      warnings.push(missingWarning);
+    } else {
+      const reason = err && typeof err === 'object' && 'code' in err ? err.code : 'I/O error';
+      errors.push(`visual.imageFile "${p}" could not be read (${reason})`);
+    }
+    return { errors, warnings };
   } finally {
-    if (fd !== undefined) closeSync(fd);
+    if (fd !== undefined) {
+      try {
+        closeSync(fd);
+      } catch {
+        // Ignore close errors
+      }
+    }
   }
-  const isPng = head.equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  const isJpeg = head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
-  const wantPng = /\.png$/i.test(p);
+
+  const data = buf.subarray(0, bytesRead);
+  const isPng = data.length >= 8 && data.subarray(0, 8).equals(PNG_SIGNATURE);
+  const isJpeg = data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
   if ((wantPng && !isPng) || (!wantPng && !isJpeg)) {
     errors.push(`visual.imageFile "${p}" magic bytes do not match its ${wantPng ? 'PNG' : 'JPEG'} extension`);
+    return { errors, warnings };
+  }
+
+  const dims = wantPng ? parsePngHeaderDimensions(data) : parseJpegSofDimensions(data);
+  if (!dims) {
+    errors.push(
+      `visual.imageFile "${p}" is corrupt or missing a valid ${wantPng ? 'PNG IHDR' : 'JPEG SOF'} header`
+    );
+    return { errors, warnings };
+  }
+  const { width, height } = dims;
+  if (
+    width <= 0 ||
+    height <= 0 ||
+    width > IMAGE_MAX_DIMENSION ||
+    height > IMAGE_MAX_DIMENSION ||
+    width * height > IMAGE_MAX_PIXELS
+  ) {
+    errors.push(
+      `visual.imageFile "${p}" dimensions ${width}x${height} exceed safe bounds (1..${IMAGE_MAX_DIMENSION} px, max ${IMAGE_MAX_PIXELS} pixels)`
+    );
   }
   return { errors, warnings };
 }
@@ -431,17 +1047,27 @@ export function slideMinutes(slide) {
   return typeof s === 'number' && Number.isFinite(s) && s > 0 ? s : null;
 }
 
-function hasMiniCheck(mc) {
-  if (!mc) return false;
+function isMeaningfulScalar(value) {
+  return (typeof value === 'string' || typeof value === 'number') && isMeaningful(value);
+}
+
+export function hasMiniCheck(mc, depth = 0) {
+  if (!mc || depth > MINI_CHECK_MAX_DEPTH) return false;
   if (typeof mc === 'string') return isMeaningful(mc);
-  if (Array.isArray(mc)) return mc.some((x) => hasMiniCheck(x));
+  if (Array.isArray(mc)) {
+    return depth < MINI_CHECK_MAX_DEPTH && mc.some((x) => hasMiniCheck(x, depth + 1));
+  }
   if (typeof mc === 'object') {
     return (
-      isMeaningful(mc.question) ||
-      isMeaningful(mc.answer) ||
-      isMeaningful(mc.text) ||
-      (Array.isArray(mc.items) && mc.items.some((x) => hasMiniCheck(x))) ||
-      (Array.isArray(mc.questions) && mc.questions.some((x) => hasMiniCheck(x)))
+      isMeaningfulScalar(mc.question) ||
+      isMeaningfulScalar(mc.answer) ||
+      isMeaningfulScalar(mc.text) ||
+      (depth < MINI_CHECK_MAX_DEPTH &&
+        Array.isArray(mc.items) &&
+        mc.items.some((x) => hasMiniCheck(x, depth + 1))) ||
+      (depth < MINI_CHECK_MAX_DEPTH &&
+        Array.isArray(mc.questions) &&
+        mc.questions.some((x) => hasMiniCheck(x, depth + 1)))
     );
   }
   return false;
@@ -870,8 +1496,35 @@ export function detectFormat(filePath, rawText) {
   return 'markdown';
 }
 
+function assertMaxJsonDepth(jsonText, maxDepth = MAX_JSON_DEPTH) {
+  let depth = 0;
+  let inString = false;
+  for (let i = 0; i < jsonText.length; i++) {
+    const ch = jsonText.charCodeAt(i);
+    if (inString) {
+      if (ch === 0x5c /* \\ */) {
+        i++;
+      } else if (ch === 0x22 /* " */) {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === 0x22 /* " */) {
+      inString = true;
+    } else if (ch === 0x7b /* { */ || ch === 0x5b /* [ */) {
+      depth++;
+      if (depth > maxDepth) {
+        throw new Error(`JSON nesting depth exceeds maximum allowed (${maxDepth}).`);
+      }
+    } else if (ch === 0x7d /* } */ || ch === 0x5d /* ] */) {
+      if (depth > 0) depth--;
+    }
+  }
+}
+
 export function parseJsonDeck(rawText) {
   const cleaned = stripJsonCodeFence(rawText);
+  assertMaxJsonDepth(cleaned, MAX_JSON_DEPTH);
   let parsed;
   try {
     parsed = JSON.parse(cleaned);

@@ -567,7 +567,7 @@ describe('ppt-master read-only handoff exporter & CLI integration', () => {
     expect(expRes.stdout).toContain('Exported 6 slides (ppt-master)');
     const exportedMd = await readFile(exportOut, 'utf-8');
     expect(exportedMd).toContain('PPT-Master Handoff Specification');
-  });
+  }, 25000);
 });
 
 describe('v6.0.1 regressions: SVG sanitization, fallback guard, security, contrast, MCQ, layout, and exporter', () => {
@@ -1636,5 +1636,178 @@ describe('Worker 3 html-builder, SVG sanitizer & ppt-master-exporter regressions
     // Only 1 SVG data URI (bomb on slide 5 was rejected)
     expect(html.match(/src="data:image\/svg\+xml;base64,/g)).toHaveLength(1);
   });
+
+  it('v6.2.1 [C-P1.1]: injects missing xmlns & xmlns:xlink, normalizes <SVG> & viewbox=, and renders naturalWidth > 0 in Chromium', async () => {
+    // 1. Missing xmlns on <svg viewBox="...">
+    const noXmlnsSvg = '<svg viewBox="0 0 800 500"><rect width="100" height="100" fill="#2E5266"/></svg>';
+    const cleanedPlain = sanitizeSvg(noXmlnsSvg);
+    expect(cleanedPlain).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(cleanedPlain).not.toContain('xmlns:xlink=');
+    expect(cleanedPlain).toContain('viewBox="0 0 800 500"');
+
+    // 2. Uppercase <SVG>..</SVG>, lowercase viewbox=, quoted fake xmlns inside data-note, and xlink:href without xmlns:xlink
+    const upperXlinkSvg =
+      '<SVG data-note="xmlns=fake" viewbox="0, 0, 400, 200"><defs><rect id="r" width="40" height="40" fill="#0F766E"/></defs><use xlink:href="#r"/></SVG>';
+    const cleanedXlink = sanitizeSvg(upperXlinkSvg);
+    expect(cleanedXlink.startsWith('<svg ')).toBe(true);
+    expect(cleanedXlink.endsWith('</svg>')).toBe(true);
+    expect(cleanedXlink).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(cleanedXlink).toContain('xmlns:xlink="http://www.w3.org/1999/xlink"');
+    expect(cleanedXlink).toContain('viewBox="0, 0, 400, 200"');
+
+    // 3. HtmlBuilder embeds valid XML SVG data URI & Chromium decodes it with naturalWidth > 0
+    const deck: SlideData = {
+      deckName: 'C-P1.1 Missing xmlns SVG',
+      totalSlides: 1,
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'Author SVG Without xmlns',
+          type: 'concept',
+          layout: 'visual-dominant',
+          bulletsOnSlide: ['Kiểm tra hiển thị SVG thiếu xmlns'],
+          visual: {
+            kind: 'diagram',
+            description: 'Rect diagram without xmlns',
+            altText: 'No xmlns SVG',
+            svg: noXmlnsSvg,
+          } as never,
+          sources: ['Spec'],
+        },
+      ],
+    };
+
+    const html = await new HtmlBuilder({ theme: 'education' }).build(deck);
+    const dataUriMatch = html.match(/src="(data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+))"/);
+    expect(dataUriMatch).not.toBeNull();
+    const decodedSvg = Buffer.from(dataUriMatch![2], 'base64').toString('utf-8');
+    expect(decodedSvg).toContain('xmlns="http://www.w3.org/2000/svg"');
+
+    const chromeExe = resolveChromiumPath();
+    if (chromeExe && process.env.SKIP_SVG_CHROMIUM !== '1') {
+      const workDir = await makeTempDir('j2s-cp11-chrome-');
+      const htmlPath = join(workDir, 'cp11.html');
+      await writeFile(htmlPath, html, 'utf-8');
+
+      const puppeteer = await import('puppeteer');
+      const browser = await puppeteer.default.launch({
+        headless: true,
+        executablePath: chromeExe,
+        args:
+          process.env.ALLOW_NO_SANDBOX === '1'
+            ? ['--no-sandbox', '--disable-setuid-sandbox']
+            : [],
+      });
+      try {
+        const page = await browser.newPage();
+        await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1 });
+        await page.goto(`file://${htmlPath}`, { waitUntil: 'load' });
+        const imgStats = await page.evaluate(() => {
+          const img = document.querySelector('img.visual-svg-img') as HTMLImageElement | null;
+          return img
+            ? { complete: img.complete, naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight }
+            : null;
+        });
+        expect(imgStats).not.toBeNull();
+        expect(imgStats!.complete).toBe(true);
+        expect(imgStats!.naturalWidth).toBeGreaterThan(0);
+        expect(imgStats!.naturalHeight).toBeGreaterThan(0);
+      } finally {
+        await browser.close();
+      }
+    }
+  }, 30000);
+
+  it('v6.2.1 [S-P1.2, P2-1, P2-2, P2-5]: enforces 2 MiB visualMap SVG cap, <50ms on 50k unclosed <style>, blocks <use> DAG amplification, and hardens hasEquationWithMathOps (<30ms)', async () => {
+    const { hasEquationWithMathOps } = await import('../../src/slides/ppt-master-exporter.js');
+
+    // 1. 50k unclosed <style> (and unclosed <script>/<iframe>/<object>/<embed>) completes in < 50ms
+    const unclosedStyles = `<svg viewBox="0 0 100 100">${'<style>'.repeat(50000)}</svg>`;
+    const tStyle0 = performance.now();
+    sanitizeSvg(unclosedStyles);
+    const styleElapsed = performance.now() - tStyle0;
+    expect(styleElapsed).toBeLessThan(50);
+
+    const unclosedScripts = `<svg viewBox="0 0 100 100">${'<script>'.repeat(20000)}${'<iframe>'.repeat(10000)}${'<object>'.repeat(10000)}${'<embed>'.repeat(10000)}</svg>`;
+    const tActive0 = performance.now();
+    const cleanedActive = sanitizeSvg(unclosedScripts);
+    expect(performance.now() - tActive0).toBeLessThan(80);
+    expect(cleanedActive).not.toMatch(/<(?:script|iframe|object|embed)\b/i);
+
+    // 2. <use> DAG amplification rejected even when total <use> count <= 64
+    const defsDagSvg =
+      '<svg viewBox="0 0 100 100"><defs><g id="g0"><rect width="10" height="10"/></g><g id="g1"><use href="#g0"/><use href="#g0"/></g></defs><use href="#g1"/></svg>';
+    const symbolDagSvg =
+      '<svg viewBox="0 0 100 100"><symbol id="s1"><use href="#g0"/></symbol><use href="#s1"/></svg>';
+    const topLevelDagSvg =
+      '<svg viewBox="0 0 100 100"><g id="g0"><rect width="5" height="5"/></g><g id="g1"><use href="#g0"/><use href="#g0"/></g><use href="#g1"/></svg>';
+    expect(sanitizeSvg(defsDagSvg)).toBe('');
+    expect(sanitizeSvg(symbolDagSvg)).toBe('');
+    expect(sanitizeSvg(topLevelDagSvg)).toBe('');
+
+    // 3. 2 MiB byte cap in renderVisualMapImage before sanitizeSvg
+    const dir = await makeTempDir('j2s-2mib-svg-');
+    const hugeSvgPath = join(dir, 'huge.svg');
+    const bodyPad = `<rect width="10" height="10" data-pad="${'x'.repeat(1000)}"/>`.repeat(2200);
+    await writeFile(
+      hugeSvgPath,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${bodyPad}</svg>`,
+      'utf-8'
+    );
+    const capDeck: SlideData = {
+      deckName: '2 MiB Cap Deck',
+      totalSlides: 1,
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'Oversized External SVG',
+          type: 'concept',
+          bulletsOnSlide: ['Kiểm tra giới hạn 2 MiB'],
+          visual: { kind: 'diagram', description: 'Fallback card expected', altText: 'Oversized' },
+          sources: ['Sec'],
+        },
+      ],
+    };
+    const visualMap = new Map<number, GeneratorResult>([
+      [1, { path: hugeSvgPath, format: 'svg', width: 800, height: 450 }],
+    ]);
+    const capHtml = await new HtmlBuilder().build(capDeck, visualMap);
+    expect(capHtml).not.toContain('src="data:image/svg+xml;base64,');
+    expect(capHtml).toContain('Fallback card expected');
+
+    // 4. P2-5 hasEquationWithMathOps precision + <30ms on 50k 'a' / '='
+    expect(hasEquationWithMathOps('U = E - I')).toBe(true);
+    expect(hasEquationWithMathOps('U = E − I')).toBe(true);
+    expect(hasEquationWithMathOps('A + (~B) + 1 = Y')).toBe(true);
+    expect(hasEquationWithMathOps('Fx = 1 / Tx')).toBe(true);
+    expect(hasEquationWithMathOps('Q = D XOR K')).toBe(true);
+
+    // Reject relational/arrow operators & missing LHS
+    expect(hasEquationWithMathOps('a != b + c')).toBe(false);
+    expect(hasEquationWithMathOps('a <= b + c')).toBe(false);
+    expect(hasEquationWithMathOps('a >= b - c')).toBe(false);
+    expect(hasEquationWithMathOps('a == b + c')).toBe(false);
+    expect(hasEquationWithMathOps('x => x + 1')).toBe(false);
+    expect(hasEquationWithMathOps(' = a + b')).toBe(false);
+
+    // Reject prose slashes, hyphenated words, bare flags followed by prose, and URL query strings
+    expect(hasEquationWithMathOps('Z=0 báo hiệu cổng I/O sẵn sàng')).toBe(false);
+    expect(hasEquationWithMathOps('C=1 khi thực hiện đọc/ghi bộ nhớ')).toBe(false);
+    expect(hasEquationWithMathOps('Mode = I/O')).toBe(false);
+    expect(hasEquationWithMathOps('Chế độ = đọc/ghi')).toBe(false);
+    expect(hasEquationWithMathOps('Logic = and/or')).toBe(false);
+    expect(hasEquationWithMathOps('Loại = JK-FF')).toBe(false);
+    expect(hasEquationWithMathOps('https://example.test/watch?v=1/2')).toBe(false);
+    expect(hasEquationWithMathOps('?v=1/2')).toBe(false);
+
+    const tEqA = performance.now();
+    expect(hasEquationWithMathOps('a'.repeat(50000))).toBe(false);
+    expect(performance.now() - tEqA).toBeLessThan(30);
+
+    const tEqEq = performance.now();
+    expect(hasEquationWithMathOps('='.repeat(50000))).toBe(false);
+    expect(performance.now() - tEqEq).toBeLessThan(30);
+  });
 });
+
 

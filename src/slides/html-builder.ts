@@ -6,7 +6,7 @@
  */
 
 import { createHash } from 'crypto';
-import { mkdir, readFile, writeFile } from 'fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'fs/promises';
 import { dirname } from 'path';
 import type { SlideData, SlideItem, SlideVisual } from '../schema-validator.js';
 import type { GeneratorResult } from '../visual/base-generator.js';
@@ -25,11 +25,13 @@ import {
 import {
   MAX_SVG_USE_REFS,
   countSvgUseRefs,
+  hasSvgUseAmplification,
   validateInlineSvgStructure,
   loadValidatedImageFile,
 } from './media-utils.js';
 
 export { MAX_SVG_USE_REFS };
+export const MAX_VISUAL_MAP_SVG_BYTES = 2 * 1024 * 1024;
 
 export interface HtmlBuilderConfig {
   theme?: string;
@@ -110,6 +112,7 @@ function getLocalXmlName(name: string): string {
 }
 
 function decodeXmlEntities(input: string): string {
+  if (!input.includes('&')) return input;
   let out = input;
   for (let pass = 0; pass < 3; pass++) {
     const prev = out;
@@ -149,18 +152,43 @@ function decodeXmlEntities(input: string): string {
   return out;
 }
 
-function isDangerousCss(rawCss: string): boolean {
-  const decoded = decodeXmlEntities(rawCss).replace(/\/\*[\s\S]*?\*\//g, '');
-  const unescaped = decoded.replace(
-    /\\(?:([0-9a-f]{1,6})\s?|([^0-9a-f\r\n]))/gi,
-    (_, hex: string | undefined, nonHex: string | undefined) => {
-      if (hex !== undefined) {
-        const cp = parseInt(hex, 16);
-        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
-      }
-      return nonHex ?? '';
+function stripCssCommentsLinear(css: string): string {
+  if (!css.includes('/*')) return css;
+  let out = '';
+  let i = 0;
+  while (i < css.length) {
+    const open = css.indexOf('/*', i);
+    if (open === -1) {
+      out += css.slice(i);
+      break;
     }
-  );
+    out += css.slice(i, open);
+    const close = css.indexOf('*/', open + 2);
+    if (close === -1) {
+      // Unterminated comment: drop only '/*' so any hidden @import/url() payload after it is still inspected once
+      out += ' ' + css.slice(open + 2);
+      break;
+    }
+    out += ' ';
+    i = close + 2;
+  }
+  return out;
+}
+
+function isDangerousCss(rawCss: string): boolean {
+  const decoded = stripCssCommentsLinear(decodeXmlEntities(rawCss));
+  const unescaped = decoded.includes('\\')
+    ? decoded.replace(
+        /\\(?:([0-9a-f]{1,6})\s?|([^0-9a-f\r\n]))/gi,
+        (_, hex: string | undefined, nonHex: string | undefined) => {
+          if (hex !== undefined) {
+            const cp = parseInt(hex, 16);
+            return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+          }
+          return nonHex ?? '';
+        }
+      )
+    : decoded;
   if (
     /@import\b/i.test(unescaped) ||
     /(?:javascript|vbscript)\s*:/i.test(unescaped) ||
@@ -273,110 +301,256 @@ function parseTagAttributes(rawAttrs: string): { attrs: RawTagAttr[]; selfClosin
   return { attrs, selfClosing };
 }
 
+function isXmlNameStartCode(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+}
+
+function isXmlNameCharCode(code: number): boolean {
+  return (
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    (code >= 48 && code <= 57) ||
+    code === 95 ||
+    code === 46 ||
+    code === 58 ||
+    code === 45
+  );
+}
+
 function transformOpeningTags(
   xml: string,
-  handler: (tagName: string, rawAttrs: string, fullTag: string) => string
+  handler: (tagName: string, rawAttrs: string, fullTag: string) => string,
+  skipBareNonVoidTags: boolean = false
 ): string {
-  let result = '';
+  let out: string | null = null;
+  let lastCopy = 0;
   let i = 0;
   const len = xml.length;
+  let noClosingStyleAfter = false;
 
   while (i < len) {
     const lt = xml.indexOf('<', i);
     if (lt === -1) {
-      result += xml.slice(i);
       break;
     }
-    // Preserve literal text between tags verbatim (never touch text content like "online=1" / "only=2")
-    result += xml.slice(i, lt);
 
-    if (xml.startsWith('<!--', lt)) {
-      const end = xml.indexOf('-->', lt + 4);
-      if (end === -1) {
-        result += xml.slice(lt);
-        break;
+    if (lt + 3 < len && xml.charCodeAt(lt + 1) === 33) {
+      if (xml.startsWith('<!--', lt)) {
+        const end = xml.indexOf('-->', lt + 4);
+        if (end === -1) break;
+        i = end + 3;
+        continue;
       }
-      result += xml.slice(lt, end + 3);
-      i = end + 3;
-      continue;
+      if (xml.startsWith('<![CDATA[', lt)) {
+        const end = xml.indexOf(']]>', lt + 9);
+        if (end === -1) break;
+        i = end + 3;
+        continue;
+      }
     }
 
-    if (xml.startsWith('<![CDATA[', lt)) {
-      const end = xml.indexOf(']]>', lt + 9);
-      if (end === -1) {
-        result += xml.slice(lt);
-        break;
-      }
-      result += xml.slice(lt, end + 3);
-      i = end + 3;
-      continue;
-    }
-
-    const nextChar = xml[lt + 1];
-    if (!nextChar || !/[A-Za-z_]/.test(nextChar)) {
-      if (nextChar === '?' || nextChar === '!' || nextChar === '/') {
-        const closeToken = nextChar === '?' ? '?>' : '>';
+    if (lt + 1 >= len) break;
+    const nextCode = xml.charCodeAt(lt + 1);
+    if (!isXmlNameStartCode(nextCode)) {
+      if (nextCode === 63 || nextCode === 33 || nextCode === 47) {
+        const closeToken = nextCode === 63 ? '?>' : '>';
         const end = xml.indexOf(closeToken, lt + 2);
-        if (end === -1) {
-          result += xml.slice(lt);
-          break;
-        }
-        result += xml.slice(lt, end + closeToken.length);
+        if (end === -1) break;
         i = end + closeToken.length;
       } else {
-        result += '<';
         i = lt + 1;
       }
       continue;
     }
 
-    let nameEnd = lt + 1;
-    while (nameEnd < len && /[A-Za-z0-9_.:-]/.test(xml[nameEnd])) {
+    let nameEnd = lt + 2;
+    while (nameEnd < len && isXmlNameCharCode(xml.charCodeAt(nameEnd))) {
       nameEnd++;
     }
-    const tagName = xml.slice(lt + 1, nameEnd);
 
     let tagEnd = nameEnd;
-    let quote: string | null = null;
+    let quoteCode = 0;
     while (tagEnd < len) {
-      const ch = xml[tagEnd];
-      if (quote) {
-        if (ch === quote) quote = null;
-      } else if (ch === '"' || ch === "'") {
-        quote = ch;
-      } else if (ch === '>') {
+      const code = xml.charCodeAt(tagEnd);
+      if (quoteCode !== 0) {
+        if (code === quoteCode) quoteCode = 0;
+      } else if (code === 34 || code === 39) {
+        quoteCode = code;
+      } else if (code === 62) {
         break;
       }
       tagEnd++;
     }
 
+    // Fast path for bare tags with zero attributes (e.g., `<style>`, `<g>`, `<defs>`)
+    if (skipBareNonVoidTags && nameEnd === tagEnd && tagEnd < len) {
+      let localStart = nameEnd - 1;
+      while (localStart > lt + 1 && xml.charCodeAt(localStart - 1) !== 58) {
+        localStart--;
+      }
+      // If bare tag is neither `br` nor `hr`, it needs zero attribute sanitization
+      const localLen = nameEnd - localStart;
+      const c0 = xml.charCodeAt(localStart) | 32;
+      const c1 = localLen >= 2 ? xml.charCodeAt(localStart + 1) | 32 : 0;
+      const isBrOrHr = localLen === 2 && (c0 === 98 || c0 === 104) && c1 === 114;
+      if (!isBrOrHr) {
+        i = tagEnd + 1;
+        if (
+          !noClosingStyleAfter &&
+          localLen === 5 &&
+          c0 === 115 &&
+          c1 === 116 &&
+          (xml.charCodeAt(localStart + 2) | 32) === 121 &&
+          (xml.charCodeAt(localStart + 3) | 32) === 108 &&
+          (xml.charCodeAt(localStart + 4) | 32) === 101
+        ) {
+          const closeRe = /<\/(?:[A-Za-z_][\w.-]*:)?style\s*>/gi;
+          closeRe.lastIndex = i;
+          const closeMatch = closeRe.exec(xml);
+          if (closeMatch) {
+            i = closeMatch.index + closeMatch[0].length;
+          } else {
+            noClosingStyleAfter = true;
+          }
+        }
+        continue;
+      }
+    }
+
+    const tagName = xml.slice(lt + 1, nameEnd);
+
     if (tagEnd >= len) {
       const rawAttrs = xml.slice(nameEnd);
       const fullTag = xml.slice(lt);
-      result += handler(tagName, rawAttrs, fullTag);
+      const replacement = handler(tagName, rawAttrs, fullTag);
+      if (replacement !== fullTag || out !== null) {
+        if (out === null) out = '';
+        out += xml.slice(lastCopy, lt) + replacement;
+        lastCopy = len;
+      }
       break;
     }
 
     const rawAttrs = xml.slice(nameEnd, tagEnd);
     const fullTag = xml.slice(lt, tagEnd + 1);
     const replacement = handler(tagName, rawAttrs, fullTag);
-    result += replacement;
+    if (replacement !== fullTag) {
+      if (out === null) out = '';
+      out += xml.slice(lastCopy, lt) + replacement;
+      lastCopy = tagEnd + 1;
+    }
     i = tagEnd + 1;
 
     // Skip raw CSS inside preserved <style> blocks so CSS combinators aren't parsed as XML tags
     const localName = getLocalXmlName(tagName);
-    if (localName === 'style' && replacement.length > 0 && !replacement.endsWith('/>')) {
+    if (
+      localName === 'style' &&
+      !noClosingStyleAfter &&
+      replacement.length > 0 &&
+      !replacement.endsWith('/>')
+    ) {
       const closeRe = /<\/(?:[A-Za-z_][\w.-]*:)?style\s*>/gi;
       closeRe.lastIndex = i;
       const closeMatch = closeRe.exec(xml);
       if (closeMatch) {
-        result += xml.slice(i, closeMatch.index + closeMatch[0].length);
         i = closeMatch.index + closeMatch[0].length;
+      } else {
+        noClosingStyleAfter = true;
       }
     }
   }
 
-  return result;
+  if (out === null) {
+    return xml;
+  }
+  if (lastCopy < len) {
+    out += xml.slice(lastCopy);
+  }
+  return out;
+}
+
+/**
+ * Linear O(N) paired-tag block transformer. Once a closing tag `</...:name>` is absent in the
+ * remainder of `xml`, `exhaustedClose` memoizes that fact so 50k unclosed `<style>` / `<script>` /
+ * `<iframe>` / `<object>` / `<embed>` tags never trigger catastrophic O(N^2) rescanning to EOF.
+ */
+function replacePairedBlocksLinear(
+  xml: string,
+  tagPattern: string,
+  targetCount: number,
+  onBlock: (localName: string, rawAttrs: string, inner: string, fullBlock: string) => string,
+  onUnclosedTail?: (localName: string, rawAttrs: string, tailAfterOpen: string) => boolean
+): string {
+  const openRe = new RegExp(
+    `<(?:[A-Za-z_][\\w.-]*:)?(${tagPattern})\\b((?:"[^"]*"|'[^']*'|[^>"'])*)>`,
+    'gi'
+  );
+  const closeRegexes = new Map<string, RegExp>();
+  const exhaustedClose = new Set<string>();
+
+  let out: string | null = null;
+  let cursor = 0;
+  let openMatch: RegExpExecArray | null;
+
+  while ((openMatch = openRe.exec(xml)) !== null) {
+    const openStart = openMatch.index;
+    const openEnd = openStart + openMatch[0].length;
+    const localName = openMatch[1].toLowerCase();
+    const rawAttrs = openMatch[2];
+
+    if (/\s*\/\s*>$/.test(openMatch[0])) {
+      continue;
+    }
+
+    if (exhaustedClose.has(localName)) {
+      if (exhaustedClose.size >= targetCount) {
+        break;
+      }
+      continue;
+    }
+
+    let closeRe = closeRegexes.get(localName);
+    if (!closeRe) {
+      closeRe = new RegExp(`<\\/(?:[A-Za-z_][\\w.-]*:)?${localName}\\s*>`, 'gi');
+      closeRegexes.set(localName, closeRe);
+    }
+    closeRe.lastIndex = openEnd;
+    const closeMatch = closeRe.exec(xml);
+
+    if (!closeMatch) {
+      exhaustedClose.add(localName);
+      if (onUnclosedTail && onUnclosedTail(localName, rawAttrs, xml.slice(openEnd))) {
+        if (out === null) out = '';
+        out += xml.slice(cursor, openStart);
+        cursor = xml.length;
+        break;
+      }
+      if (exhaustedClose.size >= targetCount) {
+        break;
+      }
+      continue;
+    }
+
+    const closeEnd = closeMatch.index + closeMatch[0].length;
+    const inner = xml.slice(openEnd, closeMatch.index);
+    const fullBlock = xml.slice(openStart, closeEnd);
+    const replacement = onBlock(localName, rawAttrs, inner, fullBlock);
+
+    if (replacement !== fullBlock || out !== null) {
+      if (out === null) out = '';
+      out += xml.slice(cursor, openStart) + replacement;
+      cursor = closeEnd;
+    }
+    openRe.lastIndex = closeEnd;
+  }
+
+  if (out === null) {
+    return xml;
+  }
+  if (cursor < xml.length) {
+    out += xml.slice(cursor);
+  }
+  return out;
 }
 
 function isDangerousTagAttribute(localTagName: string, attr: RawTagAttr): boolean {
@@ -429,12 +603,26 @@ function isDangerousForeignObject(block: string): boolean {
     return true;
   }
 
-  const styleRe = /<(?:[A-Za-z_][\w.-]*:)?style\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?style\s*>/gi;
-  let styleMatch: RegExpExecArray | null;
-  while ((styleMatch = styleRe.exec(block)) !== null) {
-    if (isDangerousCss(styleMatch[1])) {
-      return true;
+  let dangerousStyle = false;
+  replacePairedBlocksLinear(
+    block,
+    'style',
+    1,
+    (_local, _attrs, cssBody, full) => {
+      if (!dangerousStyle && isDangerousCss(cssBody)) {
+        dangerousStyle = true;
+      }
+      return full;
+    },
+    (_local, _attrs, tail) => {
+      if (isDangerousCss(tail)) {
+        dangerousStyle = true;
+      }
+      return false;
     }
+  );
+  if (dangerousStyle) {
+    return true;
   }
 
   let dangerous = false;
@@ -455,17 +643,73 @@ function isDangerousForeignObject(block: string): boolean {
 }
 
 /**
+ * Normalize XML-sensitive SVG tag/attribute casing (`<SVG>`..`</SVG>` -> `<svg>`..`</svg>`,
+ * `viewbox=` -> `viewBox=`) and ensure root `<svg>` declares `xmlns` (and `xmlns:xlink` when
+ * `xlink:` attributes appear) so `data:image/svg+xml;base64,...` parses cleanly as strict XML.
+ */
+function normalizeSvgXmlNamespacesAndCase(svg: string): string {
+  if (!svg.trim()) return svg;
+  const needsXlinkNs = /\bxlink:[A-Za-z_][\w.-]*/i.test(svg);
+  let seenRootSvg = false;
+
+  const normalizedOpen = svg.replace(
+    /<svg\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi,
+    (_fullTag, rawAttrs: string) => {
+      const { attrs, selfClosing } = parseTagAttributes(rawAttrs);
+      let hasXmlns = false;
+      let hasXmlnsXlink = false;
+      const rebuiltAttrs: string[] = [];
+
+      for (const attr of attrs) {
+        const lower = attr.name.toLowerCase();
+        if (lower === 'viewbox') {
+          rebuiltAttrs.push(`viewBox${attr.raw.slice(attr.name.length)}`);
+        } else if (lower === 'xmlns') {
+          hasXmlns = true;
+          rebuiltAttrs.push(`xmlns${attr.raw.slice(attr.name.length)}`);
+        } else if (lower === 'xmlns:xlink') {
+          hasXmlnsXlink = true;
+          rebuiltAttrs.push(`xmlns:xlink${attr.raw.slice(attr.name.length)}`);
+        } else {
+          rebuiltAttrs.push(attr.raw);
+        }
+      }
+
+      if (!seenRootSvg) {
+        seenRootSvg = true;
+        const injected: string[] = [];
+        if (!hasXmlns) {
+          injected.push('xmlns="http://www.w3.org/2000/svg"');
+        }
+        if (needsXlinkNs && !hasXmlnsXlink) {
+          injected.push('xmlns:xlink="http://www.w3.org/1999/xlink"');
+        }
+        if (injected.length > 0) {
+          rebuiltAttrs.unshift(...injected);
+        }
+      }
+
+      const attrStr = rebuiltAttrs.length > 0 ? ` ${rebuiltAttrs.join(' ')}` : '';
+      return `<svg${attrStr}${selfClosing ? '/>' : '>'}`;
+    }
+  );
+
+  return normalizedOpen.replace(/<\/svg(\s*)>/gi, '</svg$1>');
+}
+
+/**
  * Sanitize SVG markup before embedding as a base64 image (defense-in-depth).
  * Operates strictly on XML tags/elements (never mangling text nodes like "online=1"),
  * strips DOCTYPE/ENTITY declarations, active scripts, processing instructions (`<?xml-stylesheet?>`),
  * dangerous `<style>` blocks, event handlers (`on*`), non-allowlisted URIs,
  * namespace-prefixed active tags (`meta`, `link`, `base`, `iframe`, `object`, `embed`, `applet`),
- * and normalizes unclosed HTML `<br>` / `<hr>` inside `<foreignObject>` to XML-valid `<br/>` / `<hr/>`.
+ * blocks `<use>` count & DAG amplification bombs, normalizes HTML `<br>` / `<hr>` inside
+ * `<foreignObject>`, and ensures XML-valid `<svg>`, `viewBox`, `xmlns`, and `xmlns:xlink`.
  */
 export function sanitizeSvg(rawSvg: string): string {
   let svg = String(rawSvg ?? '');
 
-  if (countSvgUseRefs(svg) > MAX_SVG_USE_REFS) {
+  if (countSvgUseRefs(svg) > MAX_SVG_USE_REFS || hasSvgUseAmplification(svg)) {
     return '';
   }
 
@@ -473,62 +717,84 @@ export function sanitizeSvg(rawSvg: string): string {
   for (let pass = 0; pass < 5; pass++) {
     const prev = svg;
 
-    // 0. Strip <!ENTITY ...>, <!DOCTYPE ...>, and DTD declarations (before tag checks)
-    svg = svg.replace(/<!(?:ENTITY|ELEMENT|ATTLIST|NOTATION)\b[\s\S]*?>/gi, '');
-    // Linear: the two alternatives are disjoint ('[' vs non-'[') and there is no nested quantifier,
-    // so an unterminated `<!DOCTYPE aaaa…` cannot backtrack exponentially (was a P1 ReDoS).
-    svg = svg.replace(/<!DOCTYPE\b(?:\[[^\]]*\]|[^>[])*>/gi, '');
-    svg = svg.replace(/<!DOCTYPE\b[^>]*>/gi, '');
-    // Unterminated DOCTYPE: drop everything from it to end of input
-    svg = svg.replace(/<!DOCTYPE[\s\S]*$/i, '');
+    // 0. Strip <!ENTITY ...>, <!DOCTYPE ...>, and DTD declarations linearly (before tag checks)
+    if (svg.includes('<!')) {
+      svg = svg.replace(/<!(?:ENTITY|ELEMENT|ATTLIST|NOTATION)\b[^>]*>/gi, '');
+      svg = svg.replace(/<!(?:ENTITY|ELEMENT|ATTLIST|NOTATION)\b[\s\S]*$/i, '');
+      // Linear: disjoint alternatives ('[' vs non-'[') with no nested quantifier
+      svg = svg.replace(/<!DOCTYPE\b(?:\[[^\]]*\]|[^>[])*>/gi, '');
+      svg = svg.replace(/<!DOCTYPE\b[^>]*>/gi, '');
+      svg = svg.replace(/<!DOCTYPE[\s\S]*$/i, '');
+    }
 
-    // 1. Strip <?xml-stylesheet ...?> and other non-<?xml?> processing instructions
-    svg = svg.replace(/<\?xml-stylesheet\b[\s\S]*?\?>/gi, '');
-    svg = svg.replace(/<\?(?!xml(?:\s|\?>))[\s\S]*?\?>/gi, '');
+    // 1. Strip <?xml-stylesheet ...?> and other non-<?xml?> processing instructions linearly
+    if (svg.includes('<?')) {
+      if (svg.includes('?>')) {
+        svg = svg.replace(/<\?xml-stylesheet\b[\s\S]*?\?>/gi, '');
+        svg = svg.replace(/<\?(?!xml(?:\s|\?>))[\s\S]*?\?>/gi, '');
+      }
+      svg = svg.replace(/<\?xml-stylesheet\b[\s\S]*$/i, '');
+      svg = svg.replace(/<\?(?!xml(?:\s|\?>))[\s\S]*$/i, '');
+    }
 
-    // 2. Strip script-bearing or handler-bearing <foreignObject> blocks (inspecting tags only, never text)
-    svg = svg.replace(
-      /<(?:[A-Za-z_][\w.-]*:)?foreignObject\b(?:"[^"]*"|'[^']*'|[^>"'])*>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?foreignObject\s*>/gi,
-      (match) => (isDangerousForeignObject(match) ? '' : match)
-    );
-    svg = svg.replace(
-      /<(?:[A-Za-z_][\w.-]*:)?foreignObject\b(?:"[^"]*"|'[^']*'|[^>"'])*\/?>/gi,
-      (tag) => (isDangerousForeignObject(tag) ? '' : tag)
-    );
+    // 2. Strip script-bearing or handler-bearing <foreignObject> blocks linearly
+    if (/foreignobject/i.test(svg)) {
+      svg = replacePairedBlocksLinear(svg, 'foreignObject', 1, (_local, _attrs, _inner, full) =>
+        isDangerousForeignObject(full) ? '' : full
+      );
+      svg = svg.replace(
+        /<(?:[A-Za-z_][\w.-]*:)?foreignObject\b(?:"[^"]*"|'[^']*'|[^>"'])*\/?>/gi,
+        (tag) => (isDangerousForeignObject(tag) ? '' : tag)
+      );
+    }
 
-    // 3. Strip <script> and namespace-prefixed <*:script> blocks and standalone tags
-    svg = svg.replace(
-      /<(?:[A-Za-z_][\w.-]*:)?script\b(?:"[^"]*"|'[^']*'|[^>"'])*>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?script\s*>/gi,
-      ''
-    );
-    svg = svg.replace(/<(?:[A-Za-z_][\w.-]*:)?script\b(?:"[^"]*"|'[^']*'|[^>"'])*\/?>/gi, '');
+    // 3. Strip <script> and namespace-prefixed <*:script> blocks and standalone tags linearly
+    if (/script/i.test(svg)) {
+      svg = replacePairedBlocksLinear(svg, 'script', 1, () => '');
+      svg = svg.replace(/<(?:[A-Za-z_][\w.-]*:)?script\b(?:"[^"]*"|'[^']*'|[^>"'])*\/?>/gi, '');
+    }
 
-    // 4. Strip active/embedded document and metadata elements (with optional namespace prefix)
-    svg = svg.replace(
-      /<(?:[A-Za-z_][\w.-]*:)?(iframe|object|embed|applet|meta|link|base)\b(?:"[^"]*"|'[^']*'|[^>"'])*>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?\1\s*>/gi,
-      ''
-    );
-    svg = svg.replace(
-      /<(?:[A-Za-z_][\w.-]*:)?(iframe|object|embed|applet|meta|link|base)\b(?:"[^"]*"|'[^']*'|[^>"'])*\/?>/gi,
-      ''
-    );
+    // 4. Strip active/embedded document and metadata elements linearly
+    if (/(?:iframe|object|embed|applet|meta|link|base)\b/i.test(svg)) {
+      svg = replacePairedBlocksLinear(
+        svg,
+        'iframe|object|embed|applet|meta|link|base',
+        7,
+        () => ''
+      );
+      svg = svg.replace(
+        /<(?:[A-Za-z_][\w.-]*:)?(iframe|object|embed|applet|meta|link|base)\b(?:"[^"]*"|'[^']*'|[^>"'])*\/?>/gi,
+        ''
+      );
+    }
 
-    // 5. Strip <style> blocks containing @import, url(http...), javascript:, or expression()
-    svg = svg.replace(
-      /<(?:[A-Za-z_][\w.-]*:)?style\b(?:"[^"]*"|'[^']*'|[^>"'])*>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?style\s*>/gi,
-      (full, cssBody: string) => (isDangerousCss(cssBody) ? '' : full)
-    );
+    // 5. Strip <style> blocks containing @import, url(http...), image-set(), javascript:, or expression()
+    if (/style/i.test(svg)) {
+      svg = replacePairedBlocksLinear(
+        svg,
+        'style',
+        1,
+        (_local, _attrs, cssBody, full) => (isDangerousCss(cssBody) ? '' : full),
+        (_local, _attrs, tail) => isDangerousCss(tail)
+      );
+    }
 
-    // 6. Strip paired <animate>/<set> targeting href or event handlers
-    svg = svg.replace(
-      /<(?:[A-Za-z_][\w.-]*:)?(animate|set)\b((?:"[^"]*"|'[^']*'|[^>"'])*)>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?\1\s*>/gi,
-      (full, _tag: string, rawAttrs: string) => (isDangerousAnimateOrSet(rawAttrs) ? '' : full)
-    );
+    // 6. Strip paired <animate>/<set> targeting href or event handlers linearly
+    if (/(?:animate|set)\b/i.test(svg)) {
+      svg = replacePairedBlocksLinear(svg, 'animate|set', 2, (_local, rawAttrs, _inner, full) =>
+        isDangerousAnimateOrSet(rawAttrs) ? '' : full
+      );
+    }
 
     // 7. Sanitize attributes strictly inside XML opening tags (never text nodes)
     //    and normalize HTML void tags <br> / <hr> to XML-valid <br/> / <hr/>
-    svg = transformOpeningTags(svg, (tagName, rawAttrs) => {
+    svg = transformOpeningTags(svg, (tagName, rawAttrs, fullTag) => {
       const localTag = getLocalXmlName(tagName);
+      const forceSelfClose = localTag === 'br' || localTag === 'hr';
+
+      if (rawAttrs.length === 0 && !forceSelfClose) {
+        return fullTag;
+      }
 
       if ((localTag === 'animate' || localTag === 'set') && isDangerousAnimateOrSet(rawAttrs)) {
         return '';
@@ -536,30 +802,37 @@ export function sanitizeSvg(rawSvg: string): string {
 
       const { attrs, selfClosing } = parseTagAttributes(rawAttrs);
       const safeAttrs: string[] = [];
+      let strippedAny = false;
 
       for (const attr of attrs) {
         if (isDangerousTagAttribute(localTag, attr)) {
+          strippedAny = true;
           continue;
         }
         safeAttrs.push(attr.raw);
       }
 
-      const forceSelfClose = localTag === 'br' || localTag === 'hr';
+      if (!strippedAny && (!forceSelfClose || selfClosing)) {
+        return fullTag;
+      }
+
       const attrStr = safeAttrs.length > 0 ? ` ${safeAttrs.join(' ')}` : '';
       return `<${tagName}${attrStr}${selfClosing || forceSelfClose ? '/>' : '>'}`;
-    });
+    }, true);
 
     // Remove stray </br> or </hr> closing tags left if input used <br></br>
-    svg = svg.replace(/<\/(?:[A-Za-z_][\w.-]*:)?(?:br|hr)\s*>/gi, '');
+    if (/<\/(?:[A-Za-z_][\w.-]*:)?(?:br|hr)\s*>/i.test(svg)) {
+      svg = svg.replace(/<\/(?:[A-Za-z_][\w.-]*:)?(?:br|hr)\s*>/gi, '');
+    }
 
-    if (countSvgUseRefs(svg) > MAX_SVG_USE_REFS) {
+    if (countSvgUseRefs(svg) > MAX_SVG_USE_REFS || hasSvgUseAmplification(svg)) {
       return '';
     }
 
     if (svg === prev) break;
   }
 
-  return svg;
+  return normalizeSvgXmlNamespacesAndCase(svg);
 }
 
 function safeGetTheme(name?: unknown): ColorPalette {
@@ -2729,7 +3002,7 @@ export class HtmlBuilder {
       const checked = validateInlineSvgStructure(visual.svg);
       if (checked.ok) {
         const safeSvg = sanitizeSvg(checked.svg);
-        if (safeSvg.trim().length > 0 && /^<svg(?=[\s>])/i.test(safeSvg.trim())) {
+        if (safeSvg.trim().length > 0 && /^<svg(?=[\s/>])/i.test(safeSvg.trim())) {
           const base64 = Buffer.from(safeSvg, 'utf-8').toString('base64');
           return `<figure class="slide-visual-col" style="margin:0;">
           <div class="visual-frame"><img class="visual-svg-img" src="data:image/svg+xml;base64,${base64}" alt="${escapeHtml(altText)}"></div>
@@ -2853,8 +3126,15 @@ export class HtmlBuilder {
 
     try {
       if (visualResult.format === 'svg') {
+        const st = await stat(visualResult.path);
+        if (!st.isFile() || st.size <= 0 || st.size > MAX_VISUAL_MAP_SVG_BYTES) {
+          return null;
+        }
         const rawSvg = await readFile(visualResult.path, 'utf-8');
-        if (FALLBACK_SVG_MARKER_RE.test(rawSvg)) {
+        if (
+          Buffer.byteLength(rawSvg, 'utf8') > MAX_VISUAL_MAP_SVG_BYTES ||
+          FALLBACK_SVG_MARKER_RE.test(rawSvg)
+        ) {
           return null;
         }
         const safeSvg = sanitizeSvg(rawSvg);

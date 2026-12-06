@@ -2,7 +2,7 @@
 
 > **OUTPUT BRANCH A (MUTUALLY EXCLUSIVE):** Use this reference ONLY for **Stage 4A Universal JSON** targeting `json2slides` (PPTX + zero-CDN offline HTML), `json2slides export --target ppt-master`, `scripts/build_pptx_mini.py` (when verified on disk), or the **ChatGPT render contract** (§6). Uses the **25 canonical §9 slide types** and `assets/slide-schema.json`. **NEVER** mix this schema with legacy Stage 4B Banana JSON (`references/04b-stage4b-banana-google-slides.md`).
 >
-> **ChatGPT Project self-contained set:** `SKILL.md` (Instructions) + `01`, `02`, `03`, `04a` + `build_pptx_mini.py`. This file therefore carries the Honest Runtime (§6) and the Designer Brief essentials (§7); `04b` is only needed for Gemini/Claude Web, Google Slides and legacy 4B.
+> **ChatGPT Project self-contained set:** `SKILL.md` (Instructions) + `01`, `02`, `03`, `04a` + `build_pptx_mini.py`. This file therefore carries the Honest Runtime (§6) and the self-contained Designer Brief (§7); `04b` is absent in ChatGPT Projects and only needed for Gemini/Claude Web, Google Slides and legacy 4B.
 
 ---
 
@@ -312,12 +312,20 @@ Ngay Lượt 1 ghi: *"Không thấy `build_pptx_mini.py` trên disk — builder 
 - **(c)** Design-Ready Deck Brief cho plugin thiết kế ngoài (§7).
 
 **Hợp đồng render `python-pptx` (lối b):**
-1. **Nguồn duy nhất = `deck.json` đã kiểm** (§3.2): ghi file trước, script đọc file; KHÔNG gõ lại hay thêm nội dung trong script.
+1. **Nguồn duy nhất = `deck.json` đã kiểm** (§3.2): khi nhúng nhiều `visual.svg`, ghi thẳng Stage 4A JSON ra file `/mnt/data/deck.json` trong Code Interpreter thay vì in toàn bộ ra chat (hoặc chia lô `3–5` slides khi xuất trên Web chat) để tránh đứt output token; chạy pre-check Python dưới đây trước khi gọi `python-pptx`, KHÔNG gõ lại hay thêm nội dung trong script:
+   ```python
+   import json, re
+   slides = json.load(open("/mnt/data/deck.json", encoding="utf-8"))["slides"]; layouts = [s.get("layout") for s in slides]
+   pending_kus = set(STAGE1_KUS) - {k for s in slides for k in s.get("coveredKUs", [])}  # STAGE1_KUS = tập KU buổi học
+   assert len(pending_kus) == 0 and 10 <= len(slides) <= 18  # Pending KU == 0; 45p: 10–15/cap 18 (90p: <= 35)
+   assert all(len(b.split()) <= 20 for s in slides for b in s.get("bulletsOnSlide", [])) and not any(layouts[i] and layouts[i] == layouts[i+1] == layouts[i+2] for i in range(len(layouts) - 2))
+   assert not any(re.search(r"(theo|trong|dẫn theo)\s+(giáo án|giáo trình|tài liệu)|(giáo án|tài liệu|nguồn)\s+(nêu|ghi|cho biết)|tái dựng theo hình nguồn|minh họa khái niệm|slide này (trình bày|giới thiệu)", " ".join([s.get("title", ""), s.get("speakerNotes", ""), (s.get("visual") or {}).get("caption", ""), *s.get("bulletsOnSlide", [])]), re.I) for s in slides)
+   ```
 2. **16:9** (13.333 × 7.5 in), lề đều 30px (~0.31 in); không tự chế layout engine mới.
 3. **Mỗi slide 1 archetype theo `slides[].layout`** (mô tả 6 archetype ở `03` §1.5) — cấm mặc định "bullet trái / hình phải" cho mọi slide.
 4. **Callout 3 màu nhấn:** `definitionBox` viền Teal `#0F766E`, `rememberBox` viền Amber `#D97706`, `commonMistakes` viền Crimson `#DC2626`; viền khung `>= 3:1`.
 5. **Cỡ chữ:** tiêu đề 40–46pt, bullets `>= 22pt`, nhãn hình/caption `>= 18pt`; không tiêu đề phụ chung chung ("KIẾN THỨC TRỌNG TÂM"), không số trang/logo tự chế.
-6. **Hình:** `visual.imageFile` → `add_picture`; `visual.svg` → raster hóa (cairosvg nếu có; nếu không, vẽ lại đúng hình đó bằng matplotlib → PNG, rồi ghi `imageFile` vào JSON); `visualSpec.table` → `add_table` gốc; còn lại vẽ khối đơn giản từ `visualSpec`.
+6. **Hình:** `visual.imageFile` → `add_picture`; `visual.svg` → raster hóa bằng `cairosvg` nếu có — nếu thiếu `cairosvg` (hoặc khi đích mở là **LibreOffice Impress / các trình nhập Google Slides cũ**), **ưu tiên vẽ PNG bằng `matplotlib`** rồi ghi `visual.imageFile` vào JSON; `visualSpec.table` → `add_table` gốc; còn lại vẽ khối đơn giản từ `visualSpec`.
 7. **Notes:** `speakerNotes` vào khung Notes; `notesElaboration` nối sau dòng `— Ghi chú giảng viên —`.
 8. **Giao hàng:** `deck.json` + `deck.pptx`. `slides.html` chỉ sinh từ builder chính thức — không viết tay HTML deck trong ChatGPT. Ghi rõ "Render theo hợp đồng, không phải builder chính thức".
 
@@ -326,7 +334,7 @@ Chỉ báo PASS/FAIL/số cổng khi có output thật của `lint-gem-output.mj
 
 ---
 
-## 7. Design-Ready Deck Brief (tóm tắt — bản đầy đủ: `04b` §2)
+## 7. Design-Ready Deck Brief (tự chứa cho ChatGPT Projects & External Designer Handoff)
 
 - Chỉ xuất sau khi Stage 2B được duyệt (`Pending KU = 0`); tôn trọng **`full stage` Stop** (`1 → STOP → 2A → STOP → 2B → STOP → Brief`) kể cả khi prompt nhắc plugin thiết kế.
 - `<= 15` slides/Brief (1 buổi 45′). Cùng chat có plugin thiết kế → gọi luôn; copy-paste sang công cụ khác → xuất Brief rồi DỪNG.

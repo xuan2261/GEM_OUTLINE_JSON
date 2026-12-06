@@ -1,4 +1,4 @@
-# Hướng dẫn 01: Gemini App Skills (`@gmail.com`, v6.2.0)
+# Hướng dẫn 01: Gemini App Skills (`@gmail.com`, v6.2.1)
 
 > Dành cho giảng viên dùng **Google cá nhân (`@gmail.com`, 18+)** — thiết lập **0-code trong < 2 phút**, hỗ trợ **Full Stage / Fast Track 45p**, **Teaching Moves**, **5 Luật Anti-Slop (22 cổng)** và **2 lối xuất slide không cần cài CLI**.
 
@@ -11,10 +11,10 @@
 ## 1. Cài đặt (hoặc nâng cấp) trong 4 bước (< 2 phút)
 
 1. **Tải đúng gói Skill mới nhất (không giải nén):**
-   - Tải **`lecture-slide-architect-v6.2.0.zip`** (`SKILL.md` ở gốc ZIP) từ thư mục công khai [Google Drive `GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`](https://drive.google.com/drive/folders/10aYFoqF3qHQmeXa4JX196ncnNH54nfXO).
+   - Tải **`lecture-slide-architect-v6.2.1.zip`** (`SKILL.md` ở gốc ZIP) từ thư mục công khai [Google Drive `GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`](https://drive.google.com/drive/folders/10aYFoqF3qHQmeXa4JX196ncnNH54nfXO).
    - *(Không dùng `chatgpt-plugin-lecture-slide-architect-*.zip` — gói đó dành riêng cho ChatGPT Web Plugin. Nếu bạn đang dùng bản v6.0/v6.1 cũ, hãy **upload lại file ZIP mới** để nhận Teaching Moves, `slides[].layout`, `visual.svg`/`imageFile` và QA trung thực.)*
 2. **Upload vào Gemini App Skills (trên trình duyệt máy tính):**
-   - Mở [gemini.google.com](https://gemini.google.com) → **Customize → Skills → Create → Upload** (hoặc mở skill hiện có để cập nhật ZIP mới) → chọn `lecture-slide-architect-v6.2.0.zip` → Lưu.
+   - Mở [gemini.google.com](https://gemini.google.com) → **Customize → Skills → Create → Upload** (hoặc mở skill hiện có để cập nhật ZIP mới) → chọn `lecture-slide-architect-v6.2.1.zip` → Lưu.
 3. **Đính kèm giáo trình:** Gắn PDF/DOCX/MD qua **Google Drive** hoặc **Gemini Notebook** (live link).
 4. **Gọi Skill:** Gõ **`/lecture-slide-architect`** (hoặc **`@lecture-slide-architect`**) kèm prompt bên dưới.
 
@@ -62,6 +62,6 @@ Xuất đủ 5 phần Stage 1 (Content Map, KU List, Glossary Draft, Coverage Ma
 | **Cần cập nhật skill lên bản mới** | Tải file `.zip` mới nhất từ Google Drive `RELEASES_FOR_LECTURERS/` và **upload lại trên trình duyệt máy tính** tại `Customize → Skills`. |
 | **Stage 2A báo `Pending KU > 0`** | Gõ **`FIX COVERAGE GAP`** trước khi xuất slide. |
 | **Slide tràn chữ hoặc hình kỹ thuật vẽ sai** | Gõ **`REGENERATE SLIDE X`** hoặc **`EXPAND VISUAL SPEC for Slide X`** (yêu cầu vẽ `visual.svg` hoặc PNG rõ nét). |
-| **Soát lại đủ 22 cổng kiểm định v6.2.0** | Gõ **`CONSISTENCY CHECK`** (Coverage, Teaching Moves, `slides[].layout`, `visual.svg`/`imageFile`, Essay→MCQ, `visualSpec`, Anti-CopyPaste, Zero Meta-Talk trong slide & `speakerNotes`, Callouts/Captions, nhịp notes). |
+| **Soát lại đủ 22 cổng kiểm định v6.2.1** | Gõ **`CONSISTENCY CHECK`** (Coverage, Teaching Moves, `slides[].layout`, `visual.svg`/`imageFile`, Essay→MCQ, `visualSpec`, Anti-CopyPaste, Zero Meta-Talk trong slide & `speakerNotes`, Callouts/Captions, nhịp notes). |
 
 **Tham khảo thêm:** `SKILL.md` (trong gói ZIP) · [02: ChatGPT Plugins & Projects](02-CHATGPT-PROJECTS-AND-PLUGINS.md) · [03: `.edu.vn` v4.5.1 & Coding Agents](03-GEMINI-EDU-AND-POWER-USERS.md) · thư mục Drive [`RELEASES_FOR_LECTURERS/`](https://drive.google.com/drive/folders/10aYFoqF3qHQmeXa4JX196ncnNH54nfXO)

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "lecture-slide-architect",
-  "version": "6.2.0",
+  "version": "6.2.1",
   "description": "Coverage-first university lecture slide architect (VI/EN, 45m): Full Stage or Fast Track, Teaching Moves, 6 layout archetypes, visual.svg/imageFile, 22 quality gates (--lint-only, honest QA), Design-Ready Deck Brief, and Universal JSON for json2slides or build_pptx_mini.py.",
   "author": {
     "name": "Xuan2261",

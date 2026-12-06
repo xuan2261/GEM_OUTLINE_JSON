@@ -1593,8 +1593,8 @@ ${bodySvg}
           buildLayoutTree(cappedChildren[idx], depth + 1, depth === 0 ? idx : branchIdx)
         );
       }
-      // Leaf weight accounts for label length so wide labels like "Không đồng bộ" or "Chính-phụ" fit cleanly
-      const selfMinWeight = Math.max(1.0, Math.min(2.6, node.label.length / 7.5));
+      // Leaf weight accounts for label length so wide Vietnamese labels like "JK-FF (Khử bất định)" fit cleanly
+      const selfMinWeight = Math.max(1.0, Math.min(3.2, node.label.length / 7.5));
       const childrenWeight = childNodes.reduce((sum, c) => sum + c.weight, 0);
       const weight = childNodes.length > 0 ? Math.max(selfMinWeight, childrenWeight) : selfMinWeight;
 
@@ -1723,7 +1723,9 @@ ${bodySvg}
 
       // Draw this node box with depth-distinct styling & semantic branch accent
       const branchColor = branchAccents[node.branchIdx % branchAccents.length];
-      const maxNodeLines = node.h < 32 ? 1 : 2;
+      const isLeaf = node.children.length === 0;
+      const maxNodeLines =
+        node.h < 30 ? 1 : isLeaf && node.h >= 46 && node.label.length > 20 ? 3 : 2;
       if (node.depth === 0) {
         nodeParts.push(
           `  <rect class="tree-node" data-depth="0" x="${node.x.toFixed(1)}" y="${node.y.toFixed(1)}" width="${node.w.toFixed(1)}" height="${node.h.toFixed(1)}" rx="10" fill="${PALETTE.primary}" stroke="${PALETTE.primaryDark}" stroke-width="1.8"/>`
@@ -1739,8 +1741,14 @@ ${bodySvg}
         nodeParts.push(
           `  <rect x="${node.x.toFixed(1)}" y="${node.y.toFixed(1)}" width="${node.w.toFixed(1)}" height="5" rx="2.5" fill="${branchColor}"/>`
         );
-        const fontSize = node.h < 34 ? 10 : node.w < 110 ? 11 : 12.5;
-        const chars = Math.max(8, Math.floor((node.w - 16) / (fontSize * 0.58)));
+        const fontSize =
+          node.h < 34
+            ? 10
+            : node.w < 110 || (isLeaf && node.label.length > 22 && node.w < 145)
+              ? 11
+              : 12.5;
+        const charFactor = isLeaf ? 0.52 : 0.58;
+        const chars = Math.max(10, Math.floor((node.w - 14) / (fontSize * charFactor)));
         const lines = wrapSvgPlainText(node.label, chars, maxNodeLines);
         nodeParts.push(this.renderCenteredTextLines(lines, node.cx, node.cy + 2, fontSize, PALETTE.text, true));
       } else {
@@ -1753,8 +1761,16 @@ ${bodySvg}
         nodeParts.push(
           `  <rect x="${node.x.toFixed(1)}" y="${node.y.toFixed(1)}" width="4.5" height="${node.h.toFixed(1)}" rx="2" fill="${isDeep ? PALETTE.teal : branchColor}"/>`
         );
-        const fontSize = node.h < 30 ? 9.5 : node.w < 78 ? 10.5 : node.w < 115 ? 11 : 11.8;
-        const chars = Math.max(6, Math.floor((node.w - 14) / (fontSize * 0.56)));
+        const fontSize =
+          node.h < 30
+            ? 9.5
+            : node.w < 82 || (isLeaf && node.label.length > 18 && node.w < 115)
+              ? 10.2
+              : node.w < 120
+                ? 11
+                : 11.8;
+        const charFactor = isLeaf ? 0.5 : 0.56;
+        const chars = Math.max(10, Math.floor((node.w - 11) / (fontSize * charFactor)));
         const lines = wrapSvgPlainText(node.label, chars, maxNodeLines);
         nodeParts.push(
           this.renderCenteredTextLines(
@@ -1763,7 +1779,7 @@ ${bodySvg}
             node.cy,
             fontSize,
             PALETTE.text,
-            node.children.length > 0
+            !isLeaf
           )
         );
       }

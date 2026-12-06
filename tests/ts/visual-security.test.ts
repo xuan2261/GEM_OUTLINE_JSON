@@ -546,5 +546,153 @@ describe('visual security & generator fixes', () => {
     );
     expect(directSkip).toBeNull();
   });
+
+  it('v6.2.1: wraps Vietnamese tree leaf labels like "JK-FF (Khử bất định)" without truncation, blocks <use> DAGs, and enforces valid JPEG SOF & 8192px/25MP image bounds', async () => {
+    const { writeFile, mkdir } = await import('fs/promises');
+    const {
+      MAX_IMAGE_DIMENSION,
+      MAX_IMAGE_PIXELS,
+      validateInlineSvgStructure,
+      loadValidatedImageFile,
+      isValidImageFile,
+    } = await import('../../src/slides/media-utils.js');
+
+    // 1. Tree leaf label allowance (~26-28 chars / multi-line wrap) keeps "JK-FF (Khử bất định)" intact
+    const gen = new MermaidGenerator();
+    const ffTreeSvg = gen.renderStructuredVectorSvg(
+      {
+        kind: 'tree',
+        description: 'Phân loại Flip-Flop theo chức năng và đồng bộ',
+        tree: {
+          root: 'Các họ Flip-Flop',
+          children: [
+            {
+              label: 'Theo chức năng',
+              children: [
+                { label: 'RS-FF (Đặt/Xóa cơ bản)' },
+                { label: 'JK-FF (Khử bất định)' },
+                { label: 'D-FF (Lưu trễ dữ liệu)' },
+                { label: 'T-FF (Đếm lật trạng thái)' },
+              ],
+            },
+            {
+              label: 'Theo điều khiển xung',
+              children: [
+                { label: 'Không đồng bộ' },
+                { label: 'Đồng bộ sườn xung' },
+              ],
+            },
+          ],
+        },
+      },
+      'tree'
+    );
+    expect(ffTreeSvg).not.toBeNull();
+    // Reconstruct joined text inside each <text> element to verify zero ellipsis truncation on "JK-FF (Khử bất định)"
+    const renderedTextNodes = [...ffTreeSvg!.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map((m) =>
+      m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+    );
+    expect(renderedTextNodes).toContain('JK-FF (Khử bất định)');
+    expect(renderedTextNodes).toContain('RS-FF (Đặt/Xóa cơ bản)');
+    expect(renderedTextNodes).toContain('D-FF (Lưu trễ dữ liệu)');
+    expect(renderedTextNodes).toContain('T-FF (Đếm lật trạng thái)');
+
+    // 2. validateInlineSvgStructure supports comma/signed/scientific viewBox & blocks <use> DAG amplification
+    expect(
+      validateInlineSvgStructure(
+        '<svg data-expr="a > b" viewBox="-10, -20, +4e2, 2.5e2"><rect width="10" height="10"/></svg>'
+      ).ok
+    ).toBe(true);
+    expect(
+      validateInlineSvgStructure(
+        '<svg viewBox="0 0 100 100"><defs><g id="a"><use href="#b"/></g></defs><use href="#a"/></svg>'
+      ).ok
+    ).toBe(false);
+    expect(
+      validateInlineSvgStructure(
+        '<svg viewBox="0 0 100 100"><symbol id="s"><use xlink:href="#b"/></symbol><use xlink:href="#s"/></svg>'
+      ).ok
+    ).toBe(false);
+
+    // 3. Corrupt 4-byte JPEG rejected + PNG/JPEG dimension & pixel caps (8192px, 25MP) enforced
+    expect(MAX_IMAGE_DIMENSION).toBe(8192);
+    expect(MAX_IMAGE_PIXELS).toBe(25_000_000);
+
+    const imgDir = await makeTempDir('j2s-img-bounds-');
+    await mkdir(join(imgDir, 'img'), { recursive: true });
+
+    // Helper to build minimal header-valid JPEG with given SOF0 width x height
+    const makeSofJpeg = (w: number, h: number): Buffer => {
+      const buf = Buffer.alloc(24);
+      // SOI FF D8
+      buf[0] = 0xff;
+      buf[1] = 0xd8;
+      // SOF0 FF C0, length = 17, precision = 8, height, width, 3 components
+      buf[2] = 0xff;
+      buf[3] = 0xc0;
+      buf.writeUInt16BE(17, 4);
+      buf[6] = 8;
+      buf.writeUInt16BE(h, 7);
+      buf.writeUInt16BE(w, 9);
+      buf[11] = 3;
+      // EOI FF D9 at end
+      buf[22] = 0xff;
+      buf[23] = 0xd9;
+      return buf;
+    };
+
+    // Helper to build PNG header buffer with custom IHDR width x height
+    const makeIhdrPng = (w: number, h: number): Buffer => {
+      const buf = Buffer.alloc(33);
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buf, 0);
+      buf.writeUInt32BE(13, 8);
+      buf.write('IHDR', 12, 'ascii');
+      buf.writeUInt32BE(w, 16);
+      buf.writeUInt32BE(h, 20);
+      buf[24] = 8;
+      buf[25] = 2;
+      return buf;
+    };
+
+    // 4-byte corrupt JPEG (FF D8 FF D9) and EOI-before-SOF JPEG
+    await writeFile(join(imgDir, 'img', 'corrupt4.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    const eoiBeforeSof = Buffer.concat([
+      Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+      makeSofJpeg(100, 100).subarray(2),
+    ]);
+    await writeFile(join(imgDir, 'img', 'eoi_first.jpg'), eoiBeforeSof);
+    await writeFile(join(imgDir, 'img', 'valid.jpg'), makeSofJpeg(640, 480));
+    await writeFile(join(imgDir, 'img', 'wide_bomb.jpg'), makeSofJpeg(8193, 100));
+    await writeFile(join(imgDir, 'img', 'pixel_bomb.jpg'), makeSofJpeg(5001, 5000)); // 25,005,000 > 25MP
+    await writeFile(join(imgDir, 'img', 'wide_bomb.png'), makeIhdrPng(100, 8193));
+    await writeFile(join(imgDir, 'img', 'pixel_bomb.png'), makeIhdrPng(5001, 5000));
+    await writeFile(join(imgDir, 'img', 'ok_max.png'), makeIhdrPng(5000, 5000)); // 25,000,000 <= 25MP
+
+    expect((await loadValidatedImageFile('img/corrupt4.jpg', imgDir)).ok).toBe(false);
+    expect(await isValidImageFile('img/corrupt4.jpg', imgDir)).toBe(false);
+    expect((await loadValidatedImageFile('img/eoi_first.jpg', imgDir)).ok).toBe(false);
+    expect(await isValidImageFile('img/eoi_first.jpg', imgDir)).toBe(false);
+
+    const validJpg = await loadValidatedImageFile('img/valid.jpg', imgDir);
+    expect(validJpg.ok).toBe(true);
+    if (validJpg.ok) {
+      expect(validJpg.image.width).toBe(640);
+      expect(validJpg.image.height).toBe(480);
+    }
+    expect(await isValidImageFile('img/valid.jpg', imgDir)).toBe(true);
+
+    expect((await loadValidatedImageFile('img/wide_bomb.jpg', imgDir)).ok).toBe(false);
+    expect(await isValidImageFile('img/wide_bomb.jpg', imgDir)).toBe(false);
+    expect((await loadValidatedImageFile('img/pixel_bomb.jpg', imgDir)).ok).toBe(false);
+    expect(await isValidImageFile('img/pixel_bomb.jpg', imgDir)).toBe(false);
+    expect((await loadValidatedImageFile('img/wide_bomb.png', imgDir)).ok).toBe(false);
+    expect(await isValidImageFile('img/wide_bomb.png', imgDir)).toBe(false);
+    expect((await loadValidatedImageFile('img/pixel_bomb.png', imgDir)).ok).toBe(false);
+    expect(await isValidImageFile('img/pixel_bomb.png', imgDir)).toBe(false);
+
+    expect((await loadValidatedImageFile('img/ok_max.png', imgDir)).ok).toBe(true);
+    expect(await isValidImageFile('img/ok_max.png', imgDir)).toBe(true);
+  });
 });
+
 

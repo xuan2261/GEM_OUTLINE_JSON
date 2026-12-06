@@ -1,7 +1,7 @@
 {
   "name": "lecture-slide-architect",
   "displayName": "Lecture Slide Architect",
-  "version": "6.2.0",
+  "version": "6.2.1",
   "description": "Coverage-first university lecture slide architect (45-min standard, Full Stage or Fast Track): Teaching Moves, 6 layout archetypes, visual.svg/imageFile, 22 quality gates (--lint-only, honest QA), Design-Ready Deck Brief, Universal JSON, PPTX & zero-CDN HTML via json2slides, and ppt-master export.",
   "author": {
     "name": "Xuan2261",

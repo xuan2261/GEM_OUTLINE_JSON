@@ -50,27 +50,369 @@ const MATH_CORE_RE = new RegExp(
 );
 
 const EQUATION_WINDOW_CHARS = 80;
-const EQ_LEFT_ARITH_RE = /[A-Za-z0-9_)\]]\s*[+−*/]\s*[A-Za-z0-9_(~]+$/;
-const EQ_LEFT_IDENT_RE = /[A-Za-z0-9_)\]]$/;
-const EQ_RIGHT_XOR_MOD_RE = /\b(?:XOR|mod)\b/;
-const EQ_RIGHT_ARITH_RE = /[+−*/]\s*[A-Za-z0-9_(]/;
+const PROSE_SLASH_PAIRS = new Set([
+  'i/o',
+  'r/w',
+  's/n',
+  'ac/dc',
+  'tcp/ip',
+  'http/https',
+  'and/or',
+  'or/and',
+  'on/off',
+  'in/out',
+  'yes/no',
+  'true/false',
+  'read/write',
+  'input/output',
+  'set/reset',
+  'high/low',
+  'up/down',
+  'master/slave',
+  'client/server',
+]);
+const COMPACT_SUB_OPERAND_RE = /^(?:\d+(?:\.\d+)?|[A-Za-z](?:_[A-Za-z0-9]+)?)$/;
+const PURE_ALPHA_3PLUS_RE = /^[A-Za-z]{3,}$/;
+const URL_OR_QUERY_LHS_RE = /(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/\S*|[?&/:@][A-Za-z0-9_.-]*)[ \t]*$/;
 
-function hasEquationWithMathOps(text: string): boolean {
+function isAsciiIdentChar(ch: string): boolean {
+  const c = ch.charCodeAt(0);
+  return (
+    (c >= 48 && c <= 57) || // 0-9
+    (c >= 65 && c <= 90) || // A-Z
+    (c >= 97 && c <= 122) || // a-z
+    c === 95 // _
+  );
+}
+
+interface ParsedMathAtom {
+  end: number;
+  atom: string;
+  innerGroup?: string;
+}
+
+function parseMathAtomAt(expr: string, start: number): ParsedMathAtom | null {
+  const len = expr.length;
+  let i = start;
+
+  // Optional unary prefix (+, -, −, ~)
+  let unaryCount = 0;
+  while (
+    i < len &&
+    unaryCount < 2 &&
+    (expr[i] === '+' || expr[i] === '-' || expr[i] === '−' || expr[i] === '~')
+  ) {
+    unaryCount++;
+    i++;
+    while (i < len && (expr[i] === ' ' || expr[i] === '\t')) i++;
+  }
+  if (i >= len) return null;
+
+  // Reject if preceded immediately by a non-ASCII letter (e.g. inside a Vietnamese word)
+  if (start > 0 && expr.charCodeAt(start - 1) > 127 && expr[start - 1] !== '−') {
+    return null;
+  }
+
+  const ch = expr[i];
+  if (ch === '(' || ch === '[') {
+    const closeCh = ch === '(' ? ')' : ']';
+    let depth = 1;
+    let j = i + 1;
+    while (j < len && j - i <= 64) {
+      const cj = expr[j];
+      if (cj === '\n' || cj === '=') return null;
+      if (cj === ch) depth++;
+      else if (cj === closeCh) {
+        depth--;
+        if (depth === 0) {
+          return {
+            end: j + 1,
+            atom: expr.slice(i, j + 1),
+            innerGroup: expr.slice(i + 1, j),
+          };
+        }
+      }
+      j++;
+    }
+    return null;
+  }
+
+  if (!isAsciiIdentChar(ch)) {
+    return null;
+  }
+
+  let j = i;
+  while (j < len && isAsciiIdentChar(expr[j])) j++;
+  if (j < len && expr[j] === '.' && j + 1 < len && expr[j + 1] >= '0' && expr[j + 1] <= '9') {
+    j++;
+    while (j < len && expr[j] >= '0' && expr[j] <= '9') j++;
+  }
+
+  // Reject Vietnamese/Unicode words starting with an ASCII letter (e.g. "báo", "đọc", "khi" followed by diacritics)
+  if (j < len && expr.charCodeAt(j) > 127 && expr[j] !== '−' && expr[j] !== '×' && expr[j] !== '÷' && expr[j] !== '⊕') {
+    return null;
+  }
+
+  // Optional subscript group or function argument `C_(n-1)` / `C_in(MSB)`
+  if (j < len && (expr[j] === '(' || (expr[j - 1] === '_' && expr[j] === '('))) {
+    let depth = 1;
+    let k = j + 1;
+    while (k < len && k - j <= 40) {
+      if (expr[k] === '(') depth++;
+      else if (expr[k] === ')') {
+        depth--;
+        if (depth === 0) {
+          j = k + 1;
+          break;
+        }
+      }
+      k++;
+    }
+  }
+
+  return { end: j, atom: expr.slice(i, j) };
+}
+
+function isValidEquationBinaryOp(
+  op: string,
+  prevAtom: string,
+  nextAtom: string,
+  hadSpaceBefore: boolean,
+  hadSpaceAfter: boolean,
+  charAfterNextAtom: string
+): boolean {
+  if (op === '+' || op === '−' || op === '*') {
+    return true;
+  }
+  if (op === 'XOR' || op === 'mod') {
+    return hadSpaceBefore && hadSpaceAfter;
+  }
+  if (op === '-') {
+    if (hadSpaceBefore && hadSpaceAfter) return true;
+    if (
+      prevAtom.endsWith(')') ||
+      prevAtom.endsWith(']') ||
+      nextAtom.startsWith('(') ||
+      nextAtom.startsWith('[')
+    ) {
+      return true;
+    }
+    return COMPACT_SUB_OPERAND_RE.test(prevAtom) && COMPACT_SUB_OPERAND_RE.test(nextAtom);
+  }
+  if (op === '/') {
+    const pairLower = `${prevAtom}/${nextAtom}`.toLowerCase();
+    if (PROSE_SLASH_PAIRS.has(pairLower)) return false;
+    if (hadSpaceBefore && hadSpaceAfter) return true;
+    if (
+      prevAtom.endsWith(')') ||
+      prevAtom.endsWith(']') ||
+      nextAtom.startsWith('(') ||
+      nextAtom.startsWith('[')
+    ) {
+      return true;
+    }
+    // Reject date/path chains like 12/06/2026 or a/b/c
+    if (charAfterNextAtom === '/') return false;
+    // Reject MIME/path pairs like image/png, text/html, src/slides
+    if (PURE_ALPHA_3PLUS_RE.test(prevAtom) && PURE_ALPHA_3PLUS_RE.test(nextAtom)) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function evalEquationStream(expr: string, requireFullConsumption: boolean, depth: number = 0): boolean {
+  const len = expr.length;
+  let i = 0;
+  while (i < len && (expr[i] === ' ' || expr[i] === '\t')) i++;
+  if (i >= len) return false;
+
+  let prev = parseMathAtomAt(expr, i);
+  if (!prev) return false;
+
+  let foundOp = false;
+  if (depth < 2 && prev.innerGroup && evalEquationStream(prev.innerGroup, false, depth + 1)) {
+    foundOp = true;
+  }
+
+  let cursor = prev.end;
+  while (cursor < len) {
+    let wsStart = cursor;
+    while (wsStart < len && (expr[wsStart] === ' ' || expr[wsStart] === '\t')) wsStart++;
+    const hadSpaceBefore = wsStart > cursor;
+    if (wsStart >= len) {
+      cursor = wsStart;
+      break;
+    }
+
+    let op = '';
+    let afterOp = wsStart;
+    const c = expr[wsStart];
+    if (c === '+' || c === '-' || c === '−' || c === '*' || c === '/') {
+      op = c;
+      afterOp = wsStart + 1;
+    } else if (expr.startsWith('XOR', wsStart) && !isAsciiIdentChar(expr[wsStart + 3] || '')) {
+      op = 'XOR';
+      afterOp = wsStart + 3;
+    } else if (expr.startsWith('mod', wsStart) && !isAsciiIdentChar(expr[wsStart + 3] || '')) {
+      op = 'mod';
+      afterOp = wsStart + 3;
+    } else {
+      break;
+    }
+
+    let nextStart = afterOp;
+    while (nextStart < len && (expr[nextStart] === ' ' || expr[nextStart] === '\t')) nextStart++;
+    const hadSpaceAfter = nextStart > afterOp;
+
+    const next = parseMathAtomAt(expr, nextStart);
+    if (!next) {
+      break;
+    }
+
+    const charAfterNext = next.end < len ? expr[next.end] : '';
+    if (
+      !isValidEquationBinaryOp(
+        op,
+        prev.atom,
+        next.atom,
+        hadSpaceBefore,
+        hadSpaceAfter,
+        charAfterNext
+      )
+    ) {
+      // Stop on prose slash/hyphen token rather than scanning past it
+      cursor = next.end;
+      break;
+    }
+
+    foundOp = true;
+    if (!requireFullConsumption) {
+      return true;
+    }
+    prev = next;
+    cursor = next.end;
+  }
+
+  if (requireFullConsumption) {
+    while (cursor < len && (expr[cursor] === ' ' || expr[cursor] === '\t')) cursor++;
+    return foundOp && cursor === len;
+  }
+
+  return foundOp;
+}
+
+function hasLhsBinaryMathOp(left: string): boolean {
+  // Extract the trailing ASCII math expression slice immediately preceding '='
+  let start = left.length;
+  while (start > 0) {
+    const ch = left[start - 1];
+    const code = ch.charCodeAt(0);
+    const isMathExprChar =
+      isAsciiIdentChar(ch) ||
+      ch === ' ' ||
+      ch === '\t' ||
+      ch === '(' ||
+      ch === ')' ||
+      ch === '[' ||
+      ch === ']' ||
+      ch === '+' ||
+      ch === '-' ||
+      ch === '−' ||
+      ch === '*' ||
+      ch === '/' ||
+      ch === '~' ||
+      ch === '.';
+    if (!isMathExprChar || (code > 127 && ch !== '−')) {
+      // If we stopped mid-word right after a non-ASCII char (e.g. 'h' of "tính"), skip forward past that word
+      while (start < left.length && isAsciiIdentChar(left[start])) {
+        start++;
+      }
+      break;
+    }
+    start--;
+  }
+
+  // Try candidate suffixes starting at token boundaries so leading English prose words ("compute A + B") are skipped
+  let idx = start;
+  const len = left.length;
+  while (idx < len) {
+    while (idx < len && (left[idx] === ' ' || left[idx] === '\t' || left[idx] === '.')) idx++;
+    if (idx >= len) break;
+    if (evalEquationStream(left.slice(idx), true)) {
+      return true;
+    }
+    // Advance past current whitespace-delimited token
+    while (idx < len && left[idx] !== ' ' && left[idx] !== '\t') idx++;
+  }
+  return false;
+}
+
+export function hasEquationWithMathOps(text: string): boolean {
   let pos = 0;
-  while (pos < text.length) {
+  const len = text.length;
+  while (pos < len) {
     const eqIdx = text.indexOf('=', pos);
     if (eqIdx === -1) return false;
 
-    const left = text.slice(Math.max(0, eqIdx - EQUATION_WINDOW_CHARS), eqIdx).trimEnd();
-    const rightRaw = text.slice(eqIdx + 1, Math.min(text.length, eqIdx + 1 + EQUATION_WINDOW_CHARS));
-    const stopIdx = rightRaw.search(/[=\n]/);
+    const prevChar = eqIdx > 0 ? text[eqIdx - 1] : '';
+    const nextChar = eqIdx + 1 < len ? text[eqIdx + 1] : '';
+
+    // Reject !=, <=, >=, ==, ===, => and skip contiguous '=' runs in O(N)
+    if (
+      prevChar === '!' ||
+      prevChar === '<' ||
+      prevChar === '>' ||
+      prevChar === '=' ||
+      nextChar === '=' ||
+      nextChar === '>'
+    ) {
+      pos = eqIdx + 1;
+      while (pos < len && text[pos] === '=') pos++;
+      continue;
+    }
+
+    const leftWindow = text.slice(Math.max(0, eqIdx - EQUATION_WINDOW_CHARS), eqIdx);
+    // Reject URL / query-parameter assignments (?v=1/2, &k=1+2, https://...)
+    if (URL_OR_QUERY_LHS_RE.test(leftWindow)) {
+      pos = eqIdx + 1;
+      continue;
+    }
+
+    const clauseCut = Math.max(
+      leftWindow.lastIndexOf('\n'),
+      leftWindow.lastIndexOf(';'),
+      leftWindow.lastIndexOf(','),
+      leftWindow.lastIndexOf(':'),
+      leftWindow.lastIndexOf('!'),
+      leftWindow.lastIndexOf('?')
+    );
+    const left = (clauseCut >= 0 ? leftWindow.slice(clauseCut + 1) : leftWindow).trimEnd();
+
+    // Require valid LHS identifier or closing bracket immediately before '='
+    if (!left || !/[A-Za-z0-9_)\]]$/.test(left)) {
+      pos = eqIdx + 1;
+      continue;
+    }
+    // Ensure final LHS identifier isn't part of a Vietnamese/non-ASCII word (e.g. "giá_trị=" ending in ASCII? rare, check!)
+    let identStart = left.length - 1;
+    while (identStart >= 0 && isAsciiIdentChar(left[identStart])) identStart--;
+    if (
+      left[left.length - 1] !== ')' &&
+      left[left.length - 1] !== ']' &&
+      identStart >= 0 &&
+      left.charCodeAt(identStart) > 127
+    ) {
+      pos = eqIdx + 1;
+      continue;
+    }
+
+    const rightRaw = text.slice(eqIdx + 1, Math.min(len, eqIdx + 1 + EQUATION_WINDOW_CHARS));
+    const stopIdx = rightRaw.search(/[=\n;,!?]/);
     const right = stopIdx >= 0 ? rightRaw.slice(0, stopIdx) : rightRaw;
 
-    if (
-      (EQ_LEFT_IDENT_RE.test(left) && EQ_RIGHT_XOR_MOD_RE.test(right)) ||
-      EQ_LEFT_ARITH_RE.test(left) ||
-      EQ_RIGHT_ARITH_RE.test(right)
-    ) {
+    if (evalEquationStream(right, false) || hasLhsBinaryMathOp(left)) {
       return true;
     }
 

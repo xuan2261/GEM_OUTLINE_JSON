@@ -1,6 +1,6 @@
-# Hướng dẫn 03: Gemini Education (`.edu.vn` v4.5.1) & Power Users / Coding Agents (v6.2.0)
+# Hướng dẫn 03: Gemini Education (`.edu.vn` v4.5.1) & Power Users / Coding Agents (v6.2.1)
 
-> Chọn đúng phần của bạn: **Phần A** cho giảng viên dùng email trường **`.edu.vn`**; **Phần B** cho Power Users & Coding Agents chạy tự động **End-to-End** với CLI `json2slides` v6.2.0 (22 cổng kiểm định + Teaching Moves + 5 Luật Anti-Slop).
+> Chọn đúng phần của bạn: **Phần A** cho giảng viên dùng email trường **`.edu.vn`**; **Phần B** cho Power Users & Coding Agents chạy tự động **End-to-End** với CLI `json2slides` v6.2.1 (22 cổng kiểm định + Teaching Moves + 5 Luật Anti-Slop).
 
 ---
 
@@ -10,7 +10,7 @@
 > **Ổn định đến ≥ 01/06/2027:** Trên Google Workspace for Education (`.edu.vn`), **Gemini Gems vẫn hoạt động đến ít nhất 01/06/2027** (chưa mở Gemini App Skills). Tiếp tục dùng nhánh tương thích **`v4.5.1`** (chuẩn 45 phút, `visualSpec` bắt buộc cho 9 structured kinds & slim JSON `defaultStyle`).
 
 **Thiết lập nhanh (< 2 phút) từ thư mục công khai Drive:**
-1. Mở thư mục công khai [Google Drive `GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`](https://drive.google.com/drive/folders/10aYFoqF3qHQmeXa4JX196ncnNH54nfXO) → vào thư mục con **`GEM_EDU_KNOWLEDGE/`** (gồm 5 file: `README.md`, `01_MASTER_SPEC.md`, `02_PROMPTS.md`, `03_BANANA_MAPPING.md`, `04_SLIDE_DESIGN_AND_GEM_KB.md`).
+1. Mở thư mục công khai [Google Drive `GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`](https://drive.google.com/drive/folders/10aYFoqF3qHQmeXa4JX196ncnNH54nfXO) → vào thư mục con **`GEM_EDU_KNOWLEDGE/`** (hoặc thư mục `GEM_LECTURE_PACKAGE_V4_OPTIMIZED/` nếu dùng từ Git repo; gồm 5 file: `README.md`, `01_MASTER_SPEC.md`, `02_PROMPTS.md`, `03_BANANA_MAPPING.md`, `04_SLIDE_DESIGN_AND_GEM_KB.md`).
 2. Mở [gemini.google.com](https://gemini.google.com) bằng email **`.edu.vn`** → **Explore Gems → New Gem**.
 3. Dán khối **Instructions rút gọn** lấy từ file `README.md` trong `GEM_EDU_KNOWLEDGE/`.
 4. Upload đúng **4 file Knowledge** theo thứ tự từ `RELEASES_FOR_LECTURERS/GEM_EDU_KNOWLEDGE/`:
@@ -20,7 +20,7 @@
 
 ---
 
-## Phần B: Power Users & Coding Agents (v6.2.0 — End-to-End `.pptx` + `.html` + `ppt-master`)
+## Phần B: Power Users & Coding Agents (v6.2.1 — End-to-End `.pptx` + `.html` + `ppt-master`)
 
 Repo phát hành **Portable Skills-Only Plugin** chuẩn mở (`plugin.json`, `.agents/plugins/marketplace.json`, `.claude-plugin/plugin.json`) cùng CI tự động (`.github/workflows/ci.yml`) — *MCP server hoãn sang 2027, shell agent gọi thẳng linter và CLI*.
 
@@ -39,7 +39,7 @@ Repo phát hành **Portable Skills-Only Plugin** chuẩn mở (`plugin.json`, `.
 npm ci && npm run build
 ```
 
-### Bước 3: Prompt mẫu & Chuỗi lệnh tự động v6.2.0
+### Bước 3: Prompt mẫu & Chuỗi lệnh tự động v6.2.1
 
 ```text
 Dùng skill lecture-slide-architect soạn bài giảng 1 buổi × 45 phút (Full Stage, 10–15 slide, Pending KU = 0, đủ Teaching Moves và 5 Luật Anti-Slop) từ ./giao_trinh.pdf.
@@ -49,7 +49,7 @@ Xuất Stage 4A JSON (root defaultStyle, slides[].layout, visual.svg/imageFile c
 Chuỗi lệnh chuẩn cho Coding Agent (sau `npm run build` có thể dùng `npx json2slides` hoặc `node dist/cli.js`):
 
 ```bash
-# 1. Kiểm định 22 cổng chất lượng (13 cổng cấu trúc + 3 Anti-Slop + 6 cổng v6.2.0; mặc định --session-minutes 45)
+# 1. Kiểm định 22 cổng chất lượng (13 cổng cấu trúc + 3 Anti-Slop + 6 cổng v6.2.1; mặc định --session-minutes 45)
 node scripts/lint-gem-output.mjs deck.json --session-minutes 45 --strict --json
 # (Hoặc không cần Node: python3 skills/lecture-slide-architect/scripts/build_pptx_mini.py deck.json --lint-only --strict)
 
@@ -65,7 +65,7 @@ npx json2slides convert deck.json --format both --strict -o output
 npx json2slides export deck.json --target ppt-master -o ppt-master-outline.md
 ```
 
-> **Đóng gói phát hành v6.2.0:** Chạy `npm run pack:skill` → tạo đồng thời `dist/releases/lecture-slide-architect-v6.2.0.zip` (Gemini App Skills, không kèm script Python), `dist/releases/chatgpt-plugin-lecture-slide-architect-v6.2.0.zip` (ChatGPT Web Plugin, gồm `plugin.json` + `assets/` + `skills/`), và thư mục tự chứa **`dist/releases/ChatGPT-Project-Files/`** (đúng 6 tệp khớp byte với nguồn: `SKILL.md`, `01..04a`, `build_pptx_mini.py`).
+> **Đóng gói phát hành v6.2.1:** Chạy `npm run pack:skill` → tạo đồng thời `dist/releases/lecture-slide-architect-v6.2.1.zip` (Gemini App Skills, không kèm script Python), `dist/releases/chatgpt-plugin-lecture-slide-architect-v6.2.1.zip` (ChatGPT Web Plugin, gồm `plugin.json` + `assets/` + `skills/`), và thư mục tự chứa **`dist/releases/ChatGPT-Project-Files/`** (đúng 6 tệp khớp byte với nguồn: `SKILL.md`, `01..04a`, `build_pptx_mini.py`).
 
 ---
 

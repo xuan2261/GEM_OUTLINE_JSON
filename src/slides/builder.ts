@@ -1,7 +1,7 @@
 /**
  * Slide Builder - Main class for building PowerPoint presentations using PptxGenJS.
  *
- * v6.2.0:
+ * v6.2.1:
  * - Honors explicit `slides[].layout` archetypes (`hero-cover`, `visual-dominant`,
  *   `comparison-split`, `cards-grid`, `quiz-card`, `content-split`) and author-drawn
  *   `visual.svg` / `visual.imageFile` figures ahead of generic visual fallbacks.
@@ -39,6 +39,12 @@ import { sanitizeSvg } from './html-builder.js';
 import {
   MAX_SVG_USE_REFS,
   countSvgUseRefs,
+  hasSvgUseAmplification,
+  extractFirstSvgOpenTag,
+  parseSvgViewBoxValue,
+  parseSvgPositiveLength,
+  measurePngDimensions,
+  measureJpegDimensions,
   validateInlineSvgStructure,
   loadValidatedImageFile,
   type LoadedImageFile,
@@ -499,42 +505,38 @@ function clampPt(value: unknown, min: number, max: number, fallback: number): nu
   return Math.round(Math.min(max, Math.max(min, value)));
 }
 
-function measureImageDimensions(
+export function measureImageDimensions(
   content: Buffer | string,
-  format: 'svg' | 'png',
+  format: 'svg' | 'png' | 'jpeg',
   fallbackW?: number,
   fallbackH?: number
 ): { width: number; height: number } | null {
   if (format === 'png' && Buffer.isBuffer(content)) {
-    if (
-      content.length >= 24 &&
-      content.subarray(0, 8).equals(PNG_SIGNATURE) &&
-      content.subarray(12, 16).toString('ascii') === 'IHDR'
-    ) {
-      const width = content.readUInt32BE(16);
-      const height = content.readUInt32BE(20);
-      if (width > 0 && height > 0) {
-        return { width, height };
-      }
+    const pngDims = measurePngDimensions(content);
+    if (pngDims) {
+      return pngDims;
+    }
+  } else if (format === 'jpeg' && Buffer.isBuffer(content)) {
+    const jpegDims = measureJpegDimensions(content);
+    if (jpegDims) {
+      return jpegDims;
     }
   } else if (format === 'svg' && typeof content === 'string') {
-    const svgTagMatch = content.match(/<svg\b[^>]*>/i);
-    if (svgTagMatch) {
-      const tag = svgTagMatch[0];
-      const viewBoxMatch = tag.match(/\bviewBox\s*=\s*["']\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)\s*["']/i);
-      if (viewBoxMatch) {
-        const vw = Number.parseFloat(viewBoxMatch[1]);
-        const vh = Number.parseFloat(viewBoxMatch[2]);
-        if (Number.isFinite(vw) && Number.isFinite(vh) && vw > 0 && vh > 0) {
-          return { width: vw, height: vh };
+    const openTag = extractFirstSvgOpenTag(content, false);
+    if (openTag) {
+      const vbAttr = openTag.attrs.find((a) => a.name.toLowerCase() === 'viewbox');
+      if (vbAttr) {
+        const vb = parseSvgViewBoxValue(vbAttr.value);
+        if (vb) {
+          return { width: vb.width, height: vb.height };
         }
       }
-      const wMatch = tag.match(/\bwidth\s*=\s*["']\s*([\d.]+)(?:px)?\s*["']/i);
-      const hMatch = tag.match(/\bheight\s*=\s*["']\s*([\d.]+)(?:px)?\s*["']/i);
-      if (wMatch && hMatch) {
-        const sw = Number.parseFloat(wMatch[1]);
-        const sh = Number.parseFloat(hMatch[1]);
-        if (Number.isFinite(sw) && Number.isFinite(sh) && sw > 0 && sh > 0) {
+      const wAttr = openTag.attrs.find((a) => a.name.toLowerCase() === 'width');
+      const hAttr = openTag.attrs.find((a) => a.name.toLowerCase() === 'height');
+      if (wAttr && hAttr) {
+        const sw = parseSvgPositiveLength(wAttr.value);
+        const sh = parseSvgPositiveLength(hAttr.value);
+        if (sw !== null && sh !== null) {
           return { width: sw, height: sh };
         }
       }
@@ -721,13 +723,18 @@ export class SlideBuilder {
     const rawSvgBytes = Buffer.byteLength(svgMarkup, 'utf8');
     if (
       rawSvgBytes > MAX_RASTER_SVG_BYTES ||
-      countSvgUseRefs(svgMarkup) > MAX_SVG_USE_REFS
+      countSvgUseRefs(svgMarkup) > MAX_SVG_USE_REFS ||
+      hasSvgUseAmplification(svgMarkup)
     ) {
       return { png: encodeFallbackCardPng(safeW, safeH), width: safeW, height: safeH };
     }
 
     const safeSvg = sanitizeSvg(svgMarkup);
-    if (!safeSvg.trim() || countSvgUseRefs(safeSvg) > MAX_SVG_USE_REFS) {
+    if (
+      !safeSvg.trim() ||
+      countSvgUseRefs(safeSvg) > MAX_SVG_USE_REFS ||
+      hasSvgUseAmplification(safeSvg)
+    ) {
       return { png: encodeFallbackCardPng(safeW, safeH), width: safeW, height: safeH };
     }
 
@@ -1199,7 +1206,9 @@ export class SlideBuilder {
             bodyBullets,
             typographyPt,
             hasVisual,
-            hasCallouts
+            hasCallouts,
+            paddedBox.w,
+            paddedBox.h
           );
           this.addBullets(slide, bodyBullets, paddedBox, bulletFontSize, slidePalette);
         } else {
@@ -1207,7 +1216,9 @@ export class SlideBuilder {
             bodyBullets,
             typographyPt,
             hasVisual,
-            hasCallouts
+            hasCallouts,
+            bulletsBox.w,
+            bulletsBox.h
           );
           this.addBullets(slide, bodyBullets, bulletsBox, bulletFontSize, slidePalette);
         }
@@ -1850,13 +1861,16 @@ export class SlideBuilder {
   }
 
   /**
-   * Compute lecture-hall bullet font size (22pt default; gently scale down to 20pt when dense).
+   * Compute lecture-hall bullet font size (22pt default; gently scale down to 20pt when dense,
+   * and smoothly down toward a 15pt floor if bullets + paragraph spacing would overflow `boxH`).
    */
   private resolveBulletFontSize(
     bullets: string[],
     typographyPt: Record<string, unknown> | undefined,
     hasVisual: boolean,
-    hasCallouts: boolean
+    hasCallouts: boolean,
+    boxW?: number,
+    boxH?: number
   ): number {
     let fontSize = clampPt(typographyPt?.bullets, 20, 24, 22);
 
@@ -1877,7 +1891,36 @@ export class SlideBuilder {
       fontSize = Math.min(fontSize, 20);
     }
 
-    return Math.max(20, fontSize);
+    fontSize = Math.max(20, fontSize);
+
+    if (
+      typeof boxW === 'number' &&
+      typeof boxH === 'number' &&
+      Number.isFinite(boxW) &&
+      Number.isFinite(boxH) &&
+      boxW > 0 &&
+      boxH > 0 &&
+      bullets.length > 0
+    ) {
+      const minBulletFontSize = 15;
+      const usablePt = Math.max(36, boxW * 72 - 18);
+      for (let fs = fontSize; fs >= minBulletFontSize; fs--) {
+        const cpl = Math.max(8, Math.floor(usablePt / (0.52 * fs)));
+        const paraGapPt = fs < 18 ? 4 : fs < 20 ? 6 : 8;
+        let totalPt = 0;
+        for (let i = 0; i < bullets.length; i++) {
+          const clean = bullets[i].replace(/^(?:-\s+|–\s+)/, '').trim();
+          const lines = Math.max(1, Math.ceil(clean.length / cpl));
+          totalPt += lines * fs * 1.2 + (i < bullets.length - 1 ? paraGapPt : 0);
+        }
+        if (totalPt / 72 <= boxH) {
+          return fs;
+        }
+      }
+      return minBulletFontSize;
+    }
+
+    return fontSize;
   }
 
   /**
@@ -2340,7 +2383,7 @@ export class SlideBuilder {
           color: bulletTextColor,
           fontFace: 'Arial',
           breakLine: true,
-          paraSpaceAfter: 8,
+          paraSpaceAfter: fontSize < 18 ? 4 : fontSize < 20 ? 6 : 8,
         },
       });
     }
@@ -2501,7 +2544,9 @@ export class SlideBuilder {
           }
         } else {
           dataUri = `image/jpeg;base64,${imgData.toString('base64')}`;
-          dims = measureImageDimensions(imgData, 'png', visual.width, visual.height);
+          dims =
+            measureJpegDimensions(imgData) ??
+            measureImageDimensions(imgData, 'jpeg', visual.width, visual.height);
         }
       }
 

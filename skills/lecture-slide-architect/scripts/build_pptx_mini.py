@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-internet PPTX & offline HTML builder + stdlib linter (Lecture Slide Architect v6.2.0).
+"""Zero-internet PPTX & offline HTML builder + stdlib linter (Lecture Slide Architect v6.2.1).
 
 CLI:
   python3 build_pptx_mini.py <deck.json> [-o output.pptx] [--html output.html] [--theme education]
@@ -277,6 +277,8 @@ LAYOUT_ARCHETYPES: tuple[str, ...] = (
 SVG_MAX_BYTES = 16384
 SVG_MIN_FONT = 14.0
 IMAGE_MAX_BYTES = 5 * 1024 * 1024
+IMAGE_MAX_DIM = 8192
+IMAGE_MAX_PIXELS = 25_000_000
 _SVG_NS = "http://www.w3.org/2000/svg"
 _XLINK_NS = "http://www.w3.org/1999/xlink"
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -293,15 +295,28 @@ _SVG_FORBIDDEN_SNIPPETS: tuple[tuple[str, str], ...] = (
     ("image-set(", "contains CSS image-set()"),
     ("javascript:", "contains a javascript: URL"),
 )
-_SVG_TAG_RE = re.compile(r"<[^>]*>")
+_SVG_TAG_RE = re.compile(r"<[^<>]*>")
+_SVG_QUOTE_TAG_RE = re.compile(r"""<(?:[^<>'"]|"[^"<]*"|'[^'<]*')*>""")
+_SVG_QUOTE_VAL_RE = re.compile(r""""[^"]*"|'[^']*'""")
+_SVG_ATTR_TOKEN_RE = re.compile(r"""([A-Za-z_:][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""")
+_SVG_TAG_NAME_RE = re.compile(r"^\s*([A-Za-z_][\w.:-]*)")
 _SVG_ON_ATTR_RE = re.compile(r"[\s\"'/]on[a-z]+\s*=", re.IGNORECASE)
 _SVG_HREF_QUOTED_RE = re.compile(r"(?:^|[\s\"'])(?:xlink:)?href\s*=\s*([\"'])(.*?)\1", re.IGNORECASE | re.DOTALL)
 _SVG_HREF_UNQUOTED_RE = re.compile(r"(?:^|[\s\"'])(?:xlink:)?href\s*=\s*[^\"'\s>]", re.IGNORECASE)
-_SVG_USE_TAG_RE = re.compile(r"<(?:[A-Za-z_][\w.-]*:)?use\b[^>]*>", re.IGNORECASE)
-_SVG_CSS_URL_RE = re.compile(r"url\(\s*[\"']?\s*(?!#)", re.IGNORECASE)
+_SVG_USE_TAG_RE = re.compile(r"<(?:use|[A-Za-z_][\w.-]*:use)\b[^<>]*>", re.IGNORECASE)
+_SVG_CSS_URL_RE = re.compile(r"url\s*\(\s*(?![\"']?\s*#)", re.IGNORECASE)
 _SVG_CSS_DANGER_RE = re.compile(
-    r"(?:@import\b|(?:javascript|vbscript)\s*:|expression\s*\(|(?:image-set|cross-fade)\s*\(|\b(?:image|src)\s*\()",
+    r"(?:@import|(?:javascript|vbscript)\s*:|expression\s*\(|(?:image-set|cross-fade)\s*\(|\b(?:image|src)\s*\()",
     re.IGNORECASE,
+)
+_SVG_STYLE_BLOCK_RE = re.compile(
+    r"<(?:[A-Za-z_][\w.-]*:)?style\b(?:[^<>'\"]|\"[^\"<]*\"|'[^'<]*')*>(.*?)(?:</(?:[A-Za-z_][\w.-]*:)?style\s*>|$)",
+    re.IGNORECASE | re.DOTALL,
+)
+_CSS_COMMENT_RE = re.compile(r"/\*.*?(?:\*/|$)", re.DOTALL)
+_CSS_ESCAPE_RE = re.compile(
+    r"\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\r\n\f])|(.))",
+    re.DOTALL,
 )
 _SVG_FONT_SIZE_RE = re.compile(r"font-size\s*(?:=\s*[\"']\s*|:\s*)(\d+(?:\.\d+)?)", re.IGNORECASE)
 _SVG_MAX_USE_REFS = 64
@@ -334,6 +349,83 @@ def _warn(msg: str) -> None:
         print(f"[build_pptx_mini] WARNING: {msg}", file=sys.stderr)
 
 
+def _decode_css_escape(m: re.Match[str]) -> str:
+    hex_part, nl_part, ch_part = m.group(1), m.group(2), m.group(3)
+    if hex_part is not None:
+        cp = int(hex_part, 16)
+        if cp == 0:
+            return ""
+        if 0xD800 <= cp <= 0xDFFF or cp > 0x10FFFF:
+            return "\ufffd"
+        return chr(cp)
+    if nl_part is not None:
+        return ""
+    return ch_part or ""
+
+
+def _normalize_css_for_check(css: str) -> str:
+    """Decode XML entities, strip CSS /*...*/ comments, and decode CSS backslash escapes."""
+    s = html.unescape(css)
+    s = _CSS_COMMENT_RE.sub("", s)
+    s = _CSS_ESCAPE_RE.sub(_decode_css_escape, s)
+    return s.replace("\x00", "")
+
+
+def _find_tag_end_quote_aware(text: str, start: int = 0) -> int:
+    """Return index of closing '>' for tag starting at `start`, ignoring '>' inside quotes."""
+    n = len(text)
+    if start < 0 or start >= n or text[start] != "<":
+        return -1
+    quote: str | None = None
+    for idx in range(start + 1, n):
+        ch = text[idx]
+        if quote is not None:
+            if ch == quote:
+                quote = None
+            elif ch == "<":
+                return -1
+        else:
+            if ch in ('"', "'"):
+                quote = ch
+            elif ch == ">":
+                return idx
+            elif ch == "<":
+                return -1
+    return -1
+
+
+def _raw_tag_local(fragment: str) -> str:
+    m = _SVG_TAG_NAME_RE.match(fragment)
+    return m.group(1).rsplit(":", 1)[-1].lower() if m else ""
+
+
+def _iter_raw_attrs(tag_text: str) -> list[tuple[str, str]]:
+    inner = tag_text[1 : -2 if tag_text.rstrip().endswith("/>") else -1]
+    name_m = _SVG_TAG_NAME_RE.match(inner)
+    attr_slice = inner[name_m.end() :] if name_m else inner
+    out: list[tuple[str, str]] = []
+    for m in _SVG_ATTR_TOKEN_RE.finditer(attr_slice):
+        val = m.group(2) if m.group(2) is not None else (m.group(3) if m.group(3) is not None else (m.group(4) or ""))
+        out.append((m.group(1), val))
+    return out
+
+
+def _check_css_violations(css: str, check_style_rules: bool) -> list[str]:
+    norm = _normalize_css_for_check(css)
+    errs: list[str] = []
+    if re.search(r"@import", norm, re.IGNORECASE):
+        errs.append("visual.svg contains CSS @import")
+    if _SVG_CSS_URL_RE.search(norm):
+        errs.append("visual.svg uses CSS url() other than url(#...)")
+    if re.search(r"image-set\s*\(", norm, re.IGNORECASE):
+        errs.append("visual.svg contains CSS image-set()")
+    if re.search(r"(?:javascript|vbscript)\s*:", norm, re.IGNORECASE):
+        errs.append("visual.svg contains a javascript: URL")
+    if check_style_rules and (re.search(r"expression\s*\(", norm, re.IGNORECASE) or _SVG_CSS_DANGER_RE.search(norm)):
+        errs.append("visual.svg contains unsafe CSS expression/directive")
+    return errs
+
+
 def _svg_check(svg: Any) -> tuple[list[str], list[str]]:
     """Contract rules for `visual.svg` (shared by --lint-only and the builders).
 
@@ -343,39 +435,128 @@ def _svg_check(svg: Any) -> tuple[list[str], list[str]]:
         return ["visual.svg must be a string"], []
     errors: list[str] = []
     warnings: list[str] = []
+
+    def add_err(msg: str) -> None:
+        if msg not in errors:
+            errors.append(msg)
+
     raw = svg.strip()
-    size = len(raw.encode("utf-8"))
-    if size > SVG_MAX_BYTES:
-        errors.append(f"visual.svg is {size} bytes (> {SVG_MAX_BYTES} UTF-8 bytes)")
-        raw = raw[: SVG_MAX_BYTES * 4]
+    raw_bytes = raw.encode("utf-8")
+    if len(raw_bytes) > SVG_MAX_BYTES:
+        errors.append(f"visual.svg is {len(raw_bytes)} bytes (> {SVG_MAX_BYTES} UTF-8 bytes)")
+        return errors, warnings
+
     low = raw.lower()
+    svg_head = ""
     if not re.match(r"^<svg(?:[\s/>]|$)", raw, re.IGNORECASE):
-        errors.append("visual.svg must start with <svg")
-    if not re.search(r"\bviewBox\s*=\s*[\"'][^\"']+[\"']", raw, re.IGNORECASE):
-        errors.append("visual.svg must declare a viewBox attribute")
+        add_err("visual.svg must start with <svg")
+    else:
+        head_end = _find_tag_end_quote_aware(raw, 0)
+        if head_end < 0:
+            add_err("visual.svg has an unclosed <svg> tag")
+        else:
+            svg_head = raw[: head_end + 1]
+
+    if svg_head:
+        vb_vals = [v for k, v in _iter_raw_attrs(svg_head) if k.lower() == "viewbox"]
+        if not vb_vals:
+            add_err("visual.svg must declare a viewBox attribute")
+        else:
+            vb_str = html.unescape(vb_vals[0]).strip()
+            vb_parts = re.split(r"(?:\s*,\s*|\s+)", vb_str) if vb_str else []
+            vb_ok = False
+            if len(vb_parts) == 4 and not any("_" in p for p in vb_parts):
+                try:
+                    vb_nums = [float(p) for p in vb_parts]
+                    vb_ok = all(math.isfinite(x) for x in vb_nums) and vb_nums[2] > 0 and vb_nums[3] > 0
+                except ValueError:
+                    vb_ok = False
+            if not vb_ok:
+                add_err("visual.svg viewBox must contain 4 finite numbers with width > 0 and height > 0")
+    elif not re.search(r"\bviewBox\s*=\s*[\"'][^\"']+[\"']", raw, re.IGNORECASE):
+        add_err("visual.svg must declare a viewBox attribute")
+
     for needle, reason in _SVG_FORBIDDEN_SNIPPETS:
         if needle in low:
-            errors.append(f"visual.svg {reason}")
-    tags = _SVG_TAG_RE.findall(raw)
-    if any(_SVG_ON_ATTR_RE.search(t) for t in tags):
-        errors.append("visual.svg contains an on* event-handler attribute")
+            add_err(f"visual.svg {reason}")
+
+    tags = _SVG_QUOTE_TAG_RE.findall(raw)
+    if any(_SVG_ON_ATTR_RE.search(_SVG_QUOTE_VAL_RE.sub('""', t)) for t in tags):
+        add_err("visual.svg contains an on* event-handler attribute")
+
     bad_href = False
     for m in _SVG_HREF_QUOTED_RE.finditer(raw):
-        if not m.group(2).strip().startswith("#"):
+        if not html.unescape(m.group(2)).strip().startswith("#"):
             bad_href = True
             break
     if not bad_href and _SVG_HREF_UNQUOTED_RE.search(raw):
         bad_href = True
     if bad_href:
-        errors.append("visual.svg has an href/xlink:href that is not a #fragment")
-    for m in _SVG_USE_TAG_RE.finditer(raw):
-        tag = m.group(0)
-        hm = _SVG_HREF_QUOTED_RE.search(tag)
-        if (hm and not hm.group(2).strip().startswith("#")) or _SVG_HREF_UNQUOTED_RE.search(tag):
-            errors.append("visual.svg has <use> with an external href")
-            break
-    if _SVG_CSS_URL_RE.search(raw):
-        errors.append("visual.svg uses CSS url() other than url(#...)")
+        add_err("visual.svg has an href/xlink:href that is not a #fragment")
+
+    open_stack: list[tuple[str, str | None]] = []
+    use_count = 0
+    use_in_defs = False
+    ids_with_use: set[str] = set()
+    use_targets: set[str] = set()
+
+    for t in tags:
+        if t.startswith(("<!--", "<?", "<!")):
+            continue
+        if t.startswith("</"):
+            cname = _raw_tag_local(t[2:])
+            for s_idx in range(len(open_stack) - 1, -1, -1):
+                if open_stack[s_idx][0] == cname:
+                    del open_stack[s_idx:]
+                    break
+            continue
+
+        tname = _raw_tag_local(t[1:])
+        attrs = _iter_raw_attrs(t)
+        elem_id: str | None = None
+        for ak, av in attrs:
+            ak_local = ak.rsplit(":", 1)[-1].lower()
+            if ak_local == "id":
+                s_id = html.unescape(av).strip()
+                if s_id:
+                    elem_id = s_id
+            for css_err in _check_css_violations(av, check_style_rules=(ak_local == "style")):
+                add_err(css_err)
+
+        if tname == "use":
+            use_count += 1
+            if any(anc in ("defs", "symbol") for anc, _ in open_stack):
+                use_in_defs = True
+            for _, anc_id in open_stack:
+                if anc_id:
+                    ids_with_use.add(anc_id)
+            if elem_id:
+                ids_with_use.add(elem_id)
+            hm = _SVG_HREF_QUOTED_RE.search(t)
+            if hm:
+                hval = html.unescape(hm.group(2)).strip()
+                if not hval.startswith("#"):
+                    add_err("visual.svg has <use> with an external href")
+                elif len(hval) > 1:
+                    use_targets.add(hval[1:])
+            elif _SVG_HREF_UNQUOTED_RE.search(t):
+                add_err("visual.svg has <use> with an external href")
+
+        if not t.rstrip().endswith("/>"):
+            open_stack.append((tname, elem_id))
+
+    if use_count > _SVG_MAX_USE_REFS:
+        add_err(f"visual.svg has {use_count} <use> elements (> {_SVG_MAX_USE_REFS} max)")
+    if use_in_defs:
+        add_err("visual.svg contains <use> inside <defs> or <symbol>")
+    if use_targets & ids_with_use:
+        add_err("visual.svg contains nested <use> referencing an element that contains <use>")
+
+    for sm in _SVG_STYLE_BLOCK_RE.finditer(raw):
+        style_body = sm.group(1).replace("<![CDATA[", "").replace("]]>", "")
+        for css_err in _check_css_violations(style_body, check_style_rules=True):
+            add_err(css_err)
+
     sizes = [float(x) for x in _SVG_FONT_SIZE_RE.findall(raw)]
     small = [s for s in sizes if s < SVG_MIN_FONT]
     if small:
@@ -397,52 +578,81 @@ def _sanitize_svg(svg: Any) -> str | None:
     errors, _ = _svg_check(svg)
     if errors or not isinstance(svg, str):
         return None
-    text = svg.strip()
-    head_end = text.find(">")
+    text = re.sub(r"<(/?)svg(?=[\s/>])", lambda m: f"<{m.group(1)}svg", svg.strip(), flags=re.IGNORECASE)
+    head_end = _find_tag_end_quote_aware(text, 0)
     if head_end < 0:
         return None
     head = text[:head_end]
-    if "xmlns=" not in head:
-        text = "<svg xmlns='http://www.w3.org/2000/svg'" + text[4:]
-        head_end = text.find(">")
-        head = text[:head_end]
-    if "xlink:" in text and "xmlns:xlink" not in head:
-        text = "<svg xmlns:xlink='http://www.w3.org/1999/xlink'" + text[4:]
+    head_unquoted = _SVG_QUOTE_VAL_RE.sub('""', head)
+    inject = ""
+    if not re.search(r"(?<![:\w.-])xmlns\s*=", head_unquoted):
+        inject += " xmlns='http://www.w3.org/2000/svg'"
+    if "xlink:" in text and not re.search(r"\bxmlns:xlink\s*=", head_unquoted):
+        inject += " xmlns:xlink='http://www.w3.org/1999/xlink'"
+    if inject:
+        text = "<svg" + inject + text[4:]
     try:
         root = ET.fromstring(text)
-    except ET.ParseError:
+    except (ET.ParseError, RecursionError):
         return None
     if _svg_local(root.tag) != "svg":
         return None
     count = 0
     use_count = 0
-    for el in root.iter():
+    ids_with_use: set[str] = set()
+    use_targets: set[str] = set()
+    stack: list[tuple[ET.Element, int, bool, tuple[str, ...]]] = [(root, 1, False, ())]
+    while stack:
+        el, depth, in_defs, anc_ids = stack.pop()
+        if depth > 64:
+            return None
         count += 1
         if count > 4000:
             return None
         name = _svg_local(el.tag)
         if not name or name in _SVG_BUILDER_BANNED_TAGS:
             return None
+        el_id = ""
+        for attr, val in el.attrib.items():
+            if _svg_local(attr) == "id" and str(val).strip():
+                el_id = str(val).strip()
+                break
+        cur_ids = anc_ids + ((el_id,) if el_id else ())
         if name == "use":
             use_count += 1
-            if use_count > _SVG_MAX_USE_REFS:
+            if use_count > _SVG_MAX_USE_REFS or in_defs:
                 return None
+            ids_with_use.update(cur_ids)
         for attr, val in el.attrib.items():
             aname = _svg_local(attr)
             sval = str(val).strip()
-            lval = sval.lower()
             if aname.startswith("on"):
                 return None
-            if aname == "href" and not sval.startswith("#"):
-                return None
-            if "javascript:" in lval or _SVG_CSS_URL_RE.search(sval) or (
-                aname == "style" and _SVG_CSS_DANGER_RE.search(sval)
+            if aname == "href":
+                if not sval.startswith("#"):
+                    return None
+                if name == "use" and len(sval) > 1:
+                    use_targets.add(sval[1:])
+            norm_val = _normalize_css_for_check(sval)
+            if (
+                re.search(r"(?:javascript|vbscript)\s*:", norm_val, re.IGNORECASE)
+                or _SVG_CSS_URL_RE.search(sval)
+                or _SVG_CSS_URL_RE.search(norm_val)
+                or re.search(r"image-set\s*\(", norm_val, re.IGNORECASE)
+                or (aname == "style" and _SVG_CSS_DANGER_RE.search(norm_val))
             ):
                 return None
-        if name == "style" and el.text and (
-            _SVG_CSS_URL_RE.search(el.text) or _SVG_CSS_DANGER_RE.search(el.text)
-        ):
-            return None
+        if name == "style":
+            if len(el) > 0:
+                return None
+            style_css = _normalize_css_for_check("".join(el.itertext()))
+            if _SVG_CSS_URL_RE.search(style_css) or _SVG_CSS_DANGER_RE.search(style_css):
+                return None
+        next_in_defs = in_defs or name in ("defs", "symbol")
+        for child in reversed(list(el)):
+            stack.append((child, depth + 1, next_in_defs, cur_ids))
+    if use_targets & ids_with_use:
+        return None
     return text
 
 
@@ -451,7 +661,11 @@ def _svg_data_uri(svg_text: str) -> str:
 
 
 def _svg_viewbox_aspect(svg_text: str) -> float:
-    m = re.search(r"\bviewBox\s*=\s*[\"']\s*([-\d.eE]+)[\s,]+([-\d.eE]+)[\s,]+([\d.eE]+)[\s,]+([\d.eE]+)", svg_text)
+    m = re.search(
+        r"\bviewBox\s*=\s*[\"']\s*([+-]?[\d.eE+-]+)[\s,]+([+-]?[\d.eE+-]+)[\s,]+([+-]?[\d.eE+-]+)[\s,]+([+-]?[\d.eE+-]+)",
+        svg_text,
+        re.IGNORECASE,
+    )
     if m:
         try:
             vw, vh = float(m.group(3)), float(m.group(4))
@@ -468,21 +682,26 @@ def _jpeg_size(data: bytes) -> tuple[int, int] | None:
         return None
     offset = 2
     n = len(data)
-    while offset + 9 < n:
+    while offset + 4 <= n:
         if data[offset] != 0xFF:
-            offset += 1
-            continue
+            return None
         marker = data[offset + 1]
-        if marker == 0xFF:
+        while marker == 0xFF and offset + 2 < n:
             offset += 1
-            continue
-        if marker in (0xD8, 0xD9, 0x01) or (0xD0 <= marker <= 0xD7):
+            marker = data[offset + 1]
+        if marker in (0xD9, 0xDA):
+            return None
+        if marker in (0xD8, 0x01) or (0xD0 <= marker <= 0xD7):
             offset += 2
             continue
+        if offset + 4 > n:
+            return None
         seg_len = struct.unpack(">H", data[offset + 2 : offset + 4])[0]
-        if seg_len < 2:
+        if seg_len < 2 or offset + 2 + seg_len > n:
             return None
         if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            if seg_len < 8 or offset + 9 > n:
+                return None
             ph, pw = struct.unpack(">HH", data[offset + 5 : offset + 9])
             if pw > 0 and ph > 0:
                 return int(pw), int(ph)
@@ -506,14 +725,16 @@ def _image_size(data: bytes) -> tuple[int, int] | None:
     return None
 
 
-def _check_image_file(rel: Any, base_dir: Path | None) -> tuple[Path | None, list[str], list[str]]:
-    """Contract rules for `visual.imageFile` (relative PNG/JPEG next to the JSON, ≤ 5 MiB, magic bytes)."""
+def _read_checked_image_file(
+    rel: Any, base_dir: Path | None
+) -> tuple[Path | None, bytes | None, list[str], list[str]]:
+    """Bounded read + magic & PNG IHDR / JPEG SOF dimension validation for `visual.imageFile`."""
     if not isinstance(rel, str):
-        return None, ["visual.imageFile must be a string"], []
+        return None, None, ["visual.imageFile must be a string"], []
     s = rel.strip()
     errors: list[str] = []
     if not s:
-        return None, ["visual.imageFile must be a non-empty relative path"], []
+        return None, None, ["visual.imageFile must be a non-empty relative path"], []
     if "\x00" in s:
         errors.append("visual.imageFile contains a NUL byte")
     if s.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", s):
@@ -526,32 +747,55 @@ def _check_image_file(rel: Any, base_dir: Path | None) -> tuple[Path | None, lis
     if ext not in ("png", "jpg", "jpeg"):
         errors.append(f'visual.imageFile "{s}" must be a .png, .jpg or .jpeg file')
     if errors:
-        return None, errors, []
+        return None, None, errors, []
     missing = [f'visual.imageFile "{s}" not found next to the JSON — builders will fall back.']
     if base_dir is None:
-        return None, [], missing
+        return None, None, [], missing
     try:
         root = Path(base_dir).resolve()
         target = (root / s).resolve()
     except (OSError, RuntimeError, ValueError):
-        return None, [], missing
+        return None, None, [], missing
     if target != root and root not in target.parents:
-        return None, [f'visual.imageFile "{s}" resolves outside the JSON directory'], []
+        return None, None, [f'visual.imageFile "{s}" resolves outside the JSON directory'], []
     if not target.is_file():
-        return None, [], missing
+        return None, None, [], missing
     try:
         size = target.stat().st_size
+        if size > IMAGE_MAX_BYTES:
+            return None, None, [f'visual.imageFile "{s}" is {size} bytes (> 5 MiB)'], []
         with target.open("rb") as fh:
-            head = fh.read(8)
+            data = fh.read(IMAGE_MAX_BYTES + 1)
     except OSError:
-        return None, [], missing
-    if size > IMAGE_MAX_BYTES:
-        return None, [f'visual.imageFile "{s}" is {size} bytes (> 5 MiB)'], []
-    is_png = head.startswith(_PNG_MAGIC)
-    is_jpeg = head.startswith(_JPEG_MAGIC)
+        return None, None, [], missing
+    if len(data) > IMAGE_MAX_BYTES:
+        return None, None, [f'visual.imageFile "{s}" exceeds 5 MiB limit'], []
+    is_png = data.startswith(_PNG_MAGIC)
+    is_jpeg = data.startswith(_JPEG_MAGIC)
     if (ext == "png" and not is_png) or (ext in ("jpg", "jpeg") and not is_jpeg):
-        return None, [f'visual.imageFile "{s}" magic bytes do not match its .{ext} extension'], []
-    return target, [], []
+        return None, None, [f'visual.imageFile "{s}" magic bytes do not match its .{ext} extension'], []
+    dims = _png_size(data) if ext == "png" else _jpeg_size(data)
+    if dims is None:
+        fmt = "PNG IHDR" if ext == "png" else "JPEG SOF"
+        return None, None, [f'visual.imageFile "{s}" is corrupt or missing valid {fmt} dimensions'], []
+    iw, ih = dims
+    if not (0 < iw <= IMAGE_MAX_DIM and 0 < ih <= IMAGE_MAX_DIM and iw * ih <= IMAGE_MAX_PIXELS):
+        return (
+            None,
+            None,
+            [
+                f'visual.imageFile "{s}" dimensions {iw}x{ih} exceed safe bounds '
+                f"(max {IMAGE_MAX_DIM}x{IMAGE_MAX_DIM}, {IMAGE_MAX_PIXELS} pixels)"
+            ],
+            [],
+        )
+    return target, data, [], []
+
+
+def _check_image_file(rel: Any, base_dir: Path | None) -> tuple[Path | None, list[str], list[str]]:
+    """Contract rules for `visual.imageFile` (relative PNG/JPEG next to the JSON, ≤ 5 MiB, magic & dimensions)."""
+    target, _data, errors, warnings = _read_checked_image_file(rel, base_dir)
+    return target, errors, warnings
 
 
 def _load_image_file(visual: dict[str, Any], base_dir: Path | None) -> tuple[bytes, str] | None:
@@ -559,17 +803,10 @@ def _load_image_file(visual: dict[str, Any], base_dir: Path | None) -> tuple[byt
     rel = visual.get("imageFile")
     if rel is None or (isinstance(rel, str) and not rel.strip()):
         return None
-    path, errors, warnings = _check_image_file(rel, base_dir)
+    path, data, errors, warnings = _read_checked_image_file(rel, base_dir)
     for msg in errors + warnings:
         _warn(msg)
-    if path is None:
-        return None
-    try:
-        data = path.read_bytes()[: IMAGE_MAX_BYTES + 1]
-    except OSError:
-        _warn(f"visual.imageFile {rel!r} could not be read — falling back")
-        return None
-    if len(data) > IMAGE_MAX_BYTES:
+    if path is None or data is None:
         return None
     mime = "image/png" if data.startswith(_PNG_MAGIC) else "image/jpeg"
     return data, mime
@@ -586,6 +823,17 @@ def _resolve_author_svg(visual: dict[str, Any]) -> str | None:
         reason = errs[0] if errs else "visual.svg failed strict sanitization (malformed XML or banned element)"
         _warn(f"{reason} — falling back to visualSpec rendering")
     return clean
+
+
+def _resolve_visual_media(
+    visual: dict[str, Any], base_dir: Path | None
+) -> tuple[str | None, tuple[bytes, str] | None]:
+    """Pre-resolve author SVG / imageFile once per slide so failed figures do not leave blank half-slides."""
+    svg_clean = _resolve_author_svg(visual)
+    if svg_clean is not None:
+        return svg_clean, None
+    img_loaded = _load_image_file(visual, base_dir)
+    return None, img_loaded
 
 
 def _solid_png(width: int, height: int, rgb: tuple[int, int, int]) -> bytes:
@@ -607,6 +855,10 @@ def _hex_rgb(color: str) -> tuple[int, int, int]:
     return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
 
 
+def _deny_svg_fetch(url: Any = None, resource_type: Any = None, *_args: Any, **_kwargs: Any) -> bytes:
+    raise ValueError("external fetch blocked")
+
+
 def _svg_fallback_png(svg_text: str, caption: str, pal: dict[str, Any]) -> tuple[bytes, bool]:
     """Rasterize author SVG for PPTX: cairosvg → exact PNG; else a neutral Pillow/stdlib card.
 
@@ -615,7 +867,16 @@ def _svg_fallback_png(svg_text: str, caption: str, pal: dict[str, Any]) -> tuple
     try:
         import cairosvg  # type: ignore[import-not-found]
 
-        png = cairosvg.svg2png(bytestring=svg_text.encode("utf-8"), output_width=1600)
+        try:
+            png = cairosvg.svg2png(
+                bytestring=svg_text.encode("utf-8"),
+                output_width=1600,
+                url_fetcher=_deny_svg_fetch,
+            )
+        except TypeError as exc:
+            if "url_fetcher" not in str(exc):
+                raise
+            png = cairosvg.svg2png(bytestring=svg_text.encode("utf-8"), output_width=1600)
         if isinstance(png, bytes) and png.startswith(_PNG_MAGIC):
             return png, True
     except Exception:
@@ -2061,12 +2322,15 @@ def _svg_tree(visual: dict[str, Any], pal: dict[str, Any], svg_uid: int, wide: b
             bold = False
 
         base_fs = 20.5 if depth == 0 else (18.5 if bw >= 120 else 17.0)
-        min_fs = 15.0
+        min_fs = 14.5
         font_sz = base_fs
-        lines = _wrap_lines(lbl, max(6, int((bw - 12) / (font_sz * 0.56))), max_lines=2)
-        while len(lines) * font_sz * 1.24 > bh - 6.0 and font_sz > min_fs:
+        lines = _wrap_lines(lbl, max(15, int((bw - 10) / (font_sz * 0.50))), max_lines=2)
+        while (
+            len(lines) * font_sz * 1.24 > bh - 6.0
+            or any(len(ln) * font_sz * 0.50 > bw - 8.0 for ln in lines)
+        ) and font_sz > min_fs:
             font_sz = max(min_fs, font_sz - 1.5)
-            lines = _wrap_lines(lbl, max(6, int((bw - 10) / (font_sz * 0.56))), max_lines=2)
+            lines = _wrap_lines(lbl, max(15, int((bw - 10) / (font_sz * 0.50))), max_lines=2)
         parts.append("<g class='svg-node'>")
         parts.append(f"<title>{_esc(lbl)}</title>")
         parts.append(
@@ -2325,7 +2589,7 @@ def _svg_process(visual: dict[str, Any], pal: dict[str, Any], svg_uid: int, wide
                 f"font-family='Segoe UI,DejaVu Sans,Arial,sans-serif' font-size='16' font-weight='700' fill='{badge_ink}'>{idx + 1}</text>"
             )
             font_sz = 18.5 if (wide or n <= 3) else 17.0
-            lines = _wrap_lines(st, max(8, int((card_w - 18) / (font_sz * 0.56))), max_lines=5)
+            lines = _wrap_lines(st, max(15, int((card_w - 16) / (font_sz * 0.52))), max_lines=5)
             parts.append(_svg_text_block(cx, cy + 8.0, lines, font_sz, tcol, bold=is_first))
             parts.append("</g>")
             if idx < n - 1:
@@ -2363,7 +2627,7 @@ def _svg_process(visual: dict[str, Any], pal: dict[str, Any], svg_uid: int, wide
                 f"font-family='Segoe UI,DejaVu Sans,Arial,sans-serif' font-size='15' font-weight='700' fill='{badge_ink}'>{idx + 1}</text>"
             )
             font_sz = 18.0 if n <= 4 else 16.5
-            lines = _wrap_lines(st, max(24, int((box_w - 60) / (font_sz * 0.54))), max_lines=2)
+            lines = _wrap_lines(st, max(28, int((box_w - 60) / (font_sz * 0.52))), max_lines=2)
             parts.append(_svg_text_block(pad_x + 34 + (box_w - 44) / 2.0, cy, lines, font_sz, tcol, bold=is_first))
             parts.append("</g>")
             if idx < n - 1:
@@ -2464,14 +2728,14 @@ def _render_matplotlib_png(
                         linewidth=1.6,
                     )
                 )
-                wrapped = "\n".join(_wrap_lines(nd["label"], max(8, int(bw * 7.5)), max_lines=2))
+                wrapped = "\n".join(_wrap_lines(nd["label"], max(15, int(bw * 9.5)), max_lines=2))
                 ax.text(
                     cx,
                     cy,
                     wrapped,
                     ha="center",
                     va="center",
-                    fontsize=9.2 if d == 0 else (8.5 if bw >= 1.6 else 7.8),
+                    fontsize=9.2 if d == 0 else (8.4 if (bw >= 1.6 and len(nd["label"]) <= 20) else 7.4),
                     fontweight="bold" if d <= 1 else "normal",
                     color=on_primary if d == 0 else pal["text"],
                     parse_math=False,
@@ -2499,7 +2763,7 @@ def _render_matplotlib_png(
                         linewidth=1.7,
                     )
                 )
-                wrapped = "\n".join(_wrap_lines(label, max(10, int(bw * 8.2)), max_lines=3))
+                wrapped = "\n".join(_wrap_lines(label, max(14, int(bw * 9.0)), max_lines=3))
                 ax.text(
                     cx,
                     cy,
@@ -2837,7 +3101,7 @@ def _place_picture_pptx(
     img_bytes: bytes,
     rect: tuple[float, float, float, float],
     alt_txt: str,
-) -> tuple[Any, float, float]:
+) -> tuple[Any, float, float] | None:
     """Place PNG/JPEG picture centered inside rect while preserving its natural aspect ratio."""
     x, y, w, box_h = rect
     img_size = _image_size(img_bytes)
@@ -2851,13 +3115,17 @@ def _place_picture_pptx(
         draw_h = min(box_h, 4.9)
     draw_x = x + (w - draw_w) / 2.0
     draw_y = y + (box_h - draw_h) / 2.0
-    pic = sl.shapes.add_picture(
-        io.BytesIO(img_bytes),
-        Inches(draw_x),
-        Inches(draw_y),
-        width=Inches(draw_w),
-        height=Inches(draw_h),
-    )
+    try:
+        pic = sl.shapes.add_picture(
+            io.BytesIO(img_bytes),
+            Inches(draw_x),
+            Inches(draw_y),
+            width=Inches(draw_w),
+            height=Inches(draw_h),
+        )
+    except Exception as exc:
+        _warn(f"Failed to embed picture into PPTX ({exc}) — falling back")
+        return None
     _set_shape_alt(pic, alt_txt)
     return pic, draw_y, draw_h
 
@@ -2870,6 +3138,7 @@ def _add_visual_pptx(
     rect: tuple[float, float, float, float],
     caption_color: str | None = None,
     base_dir: Path | None = None,
+    _resolved_media: tuple[str | None, tuple[bytes, str] | None] | None = None,
 ) -> None:
     if not _has_renderable_visual(visual):
         return
@@ -2884,26 +3153,34 @@ def _add_visual_pptx(
     vis_h = max(h - cap_h - cap_gap, 1.6)
     cap_y = y + vis_h + cap_gap
 
+    svg_text, img_loaded = (
+        _resolved_media if _resolved_media is not None else _resolve_visual_media(visual, base_dir)
+    )
+
     # Priority 1: sanitized author visual.svg -> cairosvg exact PNG or PNG fallback + a:svgBlip
-    if svg_text := _resolve_author_svg(visual):
+    if svg_text:
         png_bytes, is_exact = _svg_fallback_png(svg_text, caption_txt or alt_txt, pal)
-        pic, draw_y, draw_h = _place_picture_pptx(sl, png_bytes, (x, y, w, vis_h), alt_txt)
-        if not is_exact:
-            _attach_svg_blip_pptx(pic, sl, svg_text)
-            _warn("cairosvg unavailable — embedded author visual.svg via OOXML a:svgBlip with PNG fallback")
-        _add_caption_pptx(
-            sl, caption_txt, pal, (x, min(draw_y + draw_h + 0.08, cap_y), w, cap_h), typo["caption"], caption_color
-        )
-        return
+        placed = _place_picture_pptx(sl, png_bytes, (x, y, w, vis_h), alt_txt)
+        if placed is not None:
+            pic, draw_y, draw_h = placed
+            if not is_exact:
+                _attach_svg_blip_pptx(pic, sl, svg_text)
+                _warn("cairosvg unavailable — embedded author visual.svg via OOXML a:svgBlip with PNG fallback")
+            _add_caption_pptx(
+                sl, caption_txt, pal, (x, min(draw_y + draw_h + 0.08, cap_y), w, cap_h), typo["caption"], caption_color
+            )
+            return
 
     # Priority 2: safe relative visual.imageFile (PNG/JPEG)
-    if img_loaded := _load_image_file(visual, base_dir):
+    if img_loaded:
         img_bytes, _mime = img_loaded
-        _pic, draw_y, draw_h = _place_picture_pptx(sl, img_bytes, (x, y, w, vis_h), alt_txt)
-        _add_caption_pptx(
-            sl, caption_txt, pal, (x, min(draw_y + draw_h + 0.08, cap_y), w, cap_h), typo["caption"], caption_color
-        )
-        return
+        placed = _place_picture_pptx(sl, img_bytes, (x, y, w, vis_h), alt_txt)
+        if placed is not None:
+            _pic, draw_y, draw_h = placed
+            _add_caption_pptx(
+                sl, caption_txt, pal, (x, min(draw_y + draw_h + 0.08, cap_y), w, cap_h), typo["caption"], caption_color
+            )
+            return
 
     if kind in ("text", "none"):
         return
@@ -3152,11 +3429,13 @@ def _add_visual_pptx(
         if png := _render_matplotlib_png(
             kind, nodes, edges, pal, direction=direction, shapes=shapes, tree_root=tree_root
         ):
-            pic, draw_y, draw_h = _place_picture_pptx(sl, png, (x, y, w, vis_h), alt_txt)
-            _add_caption_pptx(
-                sl, caption_txt, pal, (x, min(draw_y + draw_h + 0.08, cap_y), w, cap_h), typo["caption"], caption_color
-            )
-            return
+            placed = _place_picture_pptx(sl, png, (x, y, w, vis_h), alt_txt)
+            if placed is not None:
+                _pic, draw_y, draw_h = placed
+                _add_caption_pptx(
+                    sl, caption_txt, pal, (x, min(draw_y + draw_h + 0.08, cap_y), w, cap_h), typo["caption"], caption_color
+                )
+                return
 
         # Native pure python-pptx showcase card with real OOXML connectors & <a:tailEnd> arrowheads
         container = _box(
@@ -3222,7 +3501,16 @@ def _add_visual_pptx(
                 card.text_frame.margin_right = Inches(0.04)
                 card.text_frame.margin_top = Inches(0.02)
                 card.text_frame.margin_bottom = Inches(0.02)
-                font_pt = 18.0 if d == 0 else (16.5 if bw >= 1.35 else (16.0 if bw >= 0.95 else 14.0))
+                lbl_len = len(nd["label"])
+                font_pt = (
+                    18.0
+                    if d == 0
+                    else (
+                        16.5
+                        if (bw >= 1.35 and lbl_len <= 20)
+                        else (15.0 if (bw >= 0.95 and lbl_len <= 26) else 13.5)
+                    )
+                )
                 _style_tf(card.text_frame, nd["label"], font_pt, tcol, bold=bold, align=PP_ALIGN.CENTER)
         else:
             g_layout = _layout_layered_graph(nodes, edges, direction, inner_w, inner_h)
@@ -3400,6 +3688,7 @@ def build_pptx(
     cli_theme: str | None = None,
     base_dir: Path | None = None,
 ) -> Path:
+    _check_json_depth(deck)
     deck_dict = _normalize_deck(deck)
     course_meta = _as_dict(deck_dict.get("courseMetadata"))
     raw_slides = [s for s in _as_list(deck_dict.get("slides")) if isinstance(s, dict)][:MAX_SLIDES]
@@ -3417,7 +3706,7 @@ def build_pptx(
         or deck_dict.get("theme")
         or "Lecture Slides"
     ).strip()
-    prs.core_properties.author = "Lecture Slide Architect v6.2.0"
+    prs.core_properties.author = "Lecture Slide Architect v6.2.1"
 
     for idx, s in enumerate(raw_slides, 1):
         pal = resolve_palette(deck_dict, s, cli_theme)
@@ -3432,7 +3721,16 @@ def build_pptx(
             if _clean_text(b).strip()
         ]
         vis = s.get("visual") if isinstance(s.get("visual"), dict) else None
-        has_vis = _has_renderable_visual(vis)
+        resolved_media: tuple[str | None, tuple[bytes, str] | None] | None = None
+        if vis is not None:
+            resolved_media = _resolve_visual_media(vis, base_dir)
+            if resolved_media[0] is not None or resolved_media[1] is not None:
+                has_vis = True
+            else:
+                vkind = _clean_text(vis.get("kind") or "text").strip().lower()
+                has_vis = bool(vkind) and vkind not in ("text", "none")
+        else:
+            has_vis = False
         arch = _resolve_archetype(s, has_vis)
 
         if arch == "hero-cover":
@@ -3483,6 +3781,7 @@ def build_pptx(
                     (6.85, 1.05, 5.98, 5.45),
                     caption_color=pal["heroMuted"],
                     base_dir=base_dir,
+                    _resolved_media=resolved_media,
                 )
             else:
                 _box(sl, MSO_SHAPE.RECTANGLE, (5.75, 1.55, 1.83, 0.10), pal["amber"])
@@ -3887,7 +4186,7 @@ def build_pptx(
                 _add_callouts_pptx(sl, callouts, pal, typo, 0.45, yc, lw, ch)
 
         if has_vis and vis is not None and vis_rect is not None:
-            _add_visual_pptx(sl, vis, pal, typo, vis_rect, base_dir=base_dir)
+            _add_visual_pptx(sl, vis, pal, typo, vis_rect, base_dir=base_dir, _resolved_media=resolved_media)
 
         srcs = [_clean_text(x).strip() for x in _as_list(s.get("sources")) if _clean_text(x).strip()]
         if srcs and stype not in ("title", "session_divider"):
@@ -3923,6 +4222,7 @@ def _visual_html(
     svg_uid: int,
     wide: bool = False,
     base_dir: Path | None = None,
+    _resolved_media: tuple[str | None, tuple[bytes, str] | None] | None = None,
 ) -> str:
     if not _has_renderable_visual(vis) or not isinstance(vis, dict):
         return ""
@@ -3932,13 +4232,17 @@ def _visual_html(
     alt_text = _clean_text(vis.get("altText") or vis.get("description") or caption or kind).strip()
     cap_html = f"<figcaption class='v-cap'>{_esc(caption)}</figcaption>" if caption else ""
 
+    svg_text, img_loaded = (
+        _resolved_media if _resolved_media is not None else _resolve_visual_media(vis, base_dir)
+    )
+
     # Priority 1: sanitized author visual.svg rendered as base64 data:image/svg+xml <img>
-    if svg_text := _resolve_author_svg(vis):
+    if svg_text:
         inner = f"<img class='visual-svg-img' src='{_svg_data_uri(svg_text)}' alt='{_esc(alt_text)}'>"
         return f"<figure class='v-fig' aria-label='{_esc(alt_text)}'>{inner}{cap_html}</figure>"
 
     # Priority 2: safe relative visual.imageFile (PNG/JPEG) embedded as base64 data URI
-    if img_loaded := _load_image_file(vis, base_dir):
+    if img_loaded:
         data, mime = img_loaded
         b64 = base64.b64encode(data).decode("ascii")
         inner = f"<img class='visual-img' src='data:{mime};base64,{b64}' alt='{_esc(alt_text)}'>"
@@ -4023,6 +4327,7 @@ def build_html(
     cli_theme: str | None = None,
     base_dir: Path | None = None,
 ) -> Path:
+    _check_json_depth(deck)
     deck_dict = _normalize_deck(deck)
     course_meta = _as_dict(deck_dict.get("courseMetadata"))
     slides = [s for s in _as_list(deck_dict.get("slides")) if isinstance(s, dict)][:MAX_SLIDES]
@@ -4036,7 +4341,16 @@ def build_html(
         style_attr = f" style='{s_vars}'" if s_vars != deck_vars else ""
 
         vis = s.get("visual") if isinstance(s.get("visual"), dict) else None
-        has_vis = _has_renderable_visual(vis)
+        resolved_media: tuple[str | None, tuple[bytes, str] | None] | None = None
+        if vis is not None:
+            resolved_media = _resolve_visual_media(vis, base_dir)
+            if resolved_media[0] is not None or resolved_media[1] is not None:
+                has_vis = True
+            else:
+                vkind = _clean_text(vis.get("kind") or "text").strip().lower()
+                has_vis = bool(vkind) and vkind not in ("text", "none")
+        else:
+            has_vis = False
         arch = _resolve_archetype(s, has_vis)
         title_txt = _clean_text(s.get("title") or f"Slide {idx}")
         slide_num = _clean_text(s.get("slideNumber", idx))
@@ -4060,7 +4374,9 @@ def build_html(
                     vis_pal["surfacePrimary"] = _pick_readable(
                         [vis_pal["primary"], vis_pal["secondary"], vis_pal["text"]], "#FFFFFF"
                     )
-                hero_vis_html = _visual_html(vis, vis_pal, idx, wide=False, base_dir=base_dir)
+                hero_vis_html = _visual_html(
+                    vis, vis_pal, idx, wide=False, base_dir=base_dir, _resolved_media=resolved_media
+                )
             if hero_vis_html:
                 body_html = (
                     "<div class='hero-grid'>"
@@ -4086,7 +4402,9 @@ def build_html(
             continue
 
         vis_html = (
-            _visual_html(vis, s_pal, idx, wide=(arch == "visual-dominant"), base_dir=base_dir)
+            _visual_html(
+                vis, s_pal, idx, wide=(arch == "visual-dominant"), base_dir=base_dir, _resolved_media=resolved_media
+            )
             if has_vis and vis is not None
             else ""
         )
@@ -4350,7 +4668,7 @@ def build_html(
 # --lint-only: stdlib-only mirror of scripts/lint-gem-output.mjs (v6.2 gate table)
 # ---------------------------------------------------------------------------
 
-LINTER_VERSION = "v6.2.0 (python --lint-only mirror)"
+LINTER_VERSION = "v6.2.1 (python --lint-only mirror)"
 DEFAULT_SESSION_MINUTES = 45
 SESSION_SLIDE_LIMITS: dict[int, tuple[int, int]] = {45: (15, 18), 90: (30, 35)}
 CANONICAL_SLIDE_TYPES = frozenset(
@@ -4576,18 +4894,25 @@ def _student_facing_entries(slide: dict[str, Any]) -> list[tuple[str, str]]:
         for i, b in enumerate(slide["bullets"]):
             push(f"bullets[{i}]", b)
     push("visual.caption", _as_dict(slide.get("visual")).get("caption"))
-    for key in ("definitionBox", "rememberBox"):
-        box = slide.get(key)
-        if isinstance(box, str):
-            push(key, box)
-        elif isinstance(box, list):
-            for i, it in enumerate(box):
-                push(f"{key}[{i}]", it)
-        elif isinstance(box, dict):
-            push(f"{key}.label", box.get("label"))
-            push(f"{key}.text", box.get("text"))
-            for i, it in enumerate(_as_list(box.get("items"))):
-                push(f"{key}.items[{i}]", it)
+    def_box = slide.get("definitionBox")
+    if isinstance(def_box, str):
+        push("definitionBox", def_box)
+    elif isinstance(def_box, dict):
+        push("definitionBox.label", def_box.get("label"))
+        push("definitionBox.text", def_box.get("text"))
+        for i, it in enumerate(_as_list(def_box.get("items"))):
+            push(f"definitionBox.items[{i}]", it)
+    rem_box = slide.get("rememberBox")
+    if isinstance(rem_box, str):
+        push("rememberBox", rem_box)
+    elif isinstance(rem_box, list):
+        for i, it in enumerate(rem_box):
+            push(f"rememberBox[{i}]", it)
+    elif isinstance(rem_box, dict):
+        push("rememberBox.label", rem_box.get("label"))
+        push("rememberBox.text", rem_box.get("text"))
+        for i, it in enumerate(_as_list(rem_box.get("items"))):
+            push(f"rememberBox.items[{i}]", it)
     return out
 
 
@@ -4623,14 +4948,68 @@ def _slide_minutes(slide: dict[str, Any]) -> float | None:
     return None
 
 
-def _has_box(box: Any) -> bool:
+def _has_definition_box(box: Any) -> bool:
+    if isinstance(box, str):
+        return _is_meaningful(box)
+    if isinstance(box, dict):
+        return _is_meaningful(box.get("text")) or any(_is_meaningful(x) for x in _as_list(box.get("items")))
+    return False
+
+
+def _has_remember_box(box: Any) -> bool:
     if isinstance(box, str):
         return _is_meaningful(box)
     if isinstance(box, list):
         return any(_is_meaningful(x) for x in box)
     if isinstance(box, dict):
-        return _is_meaningful(box.get("text")) or any(_is_meaningful(x) for x in _as_list(box.get("items")))
+        return any(_is_meaningful(x) for x in _as_list(box.get("items"))) or _is_meaningful(box.get("text"))
     return False
+
+
+def _has_box(box: Any) -> bool:
+    return _has_remember_box(box)
+
+
+def _has_mini_check(mc: Any, depth: int = 0) -> bool:
+    if mc is None or depth > 4:
+        return False
+    if isinstance(mc, str):
+        return _is_meaningful(mc)
+    if isinstance(mc, list):
+        return depth < 4 and any(_has_mini_check(x, depth + 1) for x in mc)
+    if isinstance(mc, dict):
+        if any(
+            isinstance(mc.get(k), (str, int, float))
+            and not isinstance(mc.get(k), bool)
+            and _is_meaningful(mc.get(k))
+            for k in ("question", "answer", "prompt", "text")
+        ):
+            return True
+        if depth < 4:
+            for arr_key in ("items", "questions"):
+                arr = mc.get(arr_key)
+                if isinstance(arr, list) and any(_has_mini_check(x, depth + 1) for x in arr):
+                    return True
+    return False
+
+
+def _check_json_depth(obj: Any, max_depth: int = 64) -> None:
+    """Iteratively enforce a maximum JSON container nesting depth (avoids RecursionError DoS)."""
+    if not isinstance(obj, (dict, list)):
+        return
+    stack: list[tuple[Any, int]] = [(obj, 1)]
+    while stack:
+        cur, depth = stack.pop()
+        if depth > max_depth:
+            raise ValueError(f"JSON nesting depth exceeds maximum allowed ({max_depth}).")
+        if isinstance(cur, dict):
+            for val in cur.values():
+                if isinstance(val, (dict, list)):
+                    stack.append((val, depth + 1))
+        elif isinstance(cur, list):
+            for val in cur:
+                if isinstance(val, (dict, list)):
+                    stack.append((val, depth + 1))
 
 
 def _visual_percent(slide: dict[str, Any], default_style: dict[str, Any]) -> Any:
@@ -4659,6 +5038,7 @@ def lint_deck(
     session_minutes: int = DEFAULT_SESSION_MINUTES,
 ) -> dict[str, Any]:
     """Lint a Stage 4A Universal JSON deck (stdlib only). Mirrors lint-gem-output.mjs rule IDs."""
+    _check_json_depth(deck)
     if session_minutes not in SESSION_SLIDE_LIMITS:
         raise ValueError(f'Unsupported sessionMinutes "{session_minutes}" — expected 45 or 90.')
     target_max, hard_cap = SESSION_SLIDE_LIMITS[session_minutes]
@@ -4877,12 +5257,11 @@ def lint_deck(
             if "svg" in visual and visual.get("svg") is not None:
                 svg_raw = visual.get("svg")
                 s_err, s_warn = _svg_check(svg_raw)
-                bump("svgSafety", not s_err, "FAIL")
+                bump("svgSafety", not s_err and not s_warn, "FAIL" if s_err else "WARN")
                 for msg in s_err:
                     add("error", num, "svg-unsafe", msg)
                 for msg in s_warn:
                     add("warning", num, "svg-text-size", msg)
-                    mark("svgSafety", "WARN")
 
             # G_imageFile
             if "imageFile" in visual and visual.get("imageFile") is not None:
@@ -5177,7 +5556,11 @@ def lint_deck(
         core_closing = [s for s in slides if tlc_of(s) in CORE_CONTENT_SLIDE_TYPES or tlc_of(s) in CLOSING_SLIDE_TYPES]
         if is_full or len(core_closing) >= 4:
             metrics["pedagogicalRichness"]["total"] += 1
-            callouts = sum(1 for s in slides if _has_box(s.get("definitionBox")) or _has_box(s.get("rememberBox")))
+            callouts = sum(
+                1
+                for s in slides
+                if _has_definition_box(s.get("definitionBox")) or _has_remember_box(s.get("rememberBox"))
+            )
             required = max(2, math.ceil(len(core_closing) * 0.25))
             if callouts >= required:
                 metrics["pedagogicalRichness"]["passed"] += 1
@@ -5285,12 +5668,12 @@ def lint_deck(
         metrics["teachingMoves"]["status"] = "PASS"
 
         def is_checkpoint(s: dict[str, Any]) -> bool:
-            mc = s.get("miniCheck")
-            mc_ok = (isinstance(mc, dict) and any(_is_meaningful(v) for v in mc.values())) or (
-                isinstance(mc, str) and _is_meaningful(mc)
-            )
             title = _nfc(s.get("title")) if isinstance(s.get("title"), str) else ""
-            return tlc_of(s) in ("quiz", "exercise") or mc_ok or bool(_CHECKPOINT_TITLE_RE.search(title))
+            return (
+                tlc_of(s) in ("quiz", "exercise")
+                or _has_mini_check(s.get("miniCheck"))
+                or bool(_CHECKPOINT_TITLE_RE.search(title))
+            )
 
         n = len(slides)
         if all(mins):
@@ -5433,8 +5816,9 @@ def _strip_json_fence(raw: str) -> str:
 def run_lint_cli(path: Path, strict: bool, session_minutes: int, as_json: bool = False) -> int:
     try:
         deck = json.loads(_strip_json_fence(path.read_text(encoding="utf-8")))
+        _check_json_depth(deck)
         report = lint_deck(deck, base_dir=path.resolve().parent, strict=strict, session_minutes=session_minutes)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         print(f"Lint failed: {exc}", file=sys.stderr)
         return 2
     if as_json:
@@ -5471,7 +5855,13 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.lint_only:
         return run_lint_cli(args.input, args.strict, args.session_minutes, args.json)
-    deck = _normalize_deck(json.loads(_strip_json_fence(args.input.read_text(encoding="utf-8"))))
+    try:
+        raw_deck = json.loads(_strip_json_fence(args.input.read_text(encoding="utf-8")))
+        _check_json_depth(raw_deck)
+    except (OSError, ValueError, RecursionError) as exc:
+        print(f"Build failed: {exc}", file=sys.stderr)
+        return 2
+    deck = _normalize_deck(raw_deck)
     base_dir = args.input.resolve().parent
     build_pptx(deck, args.output or args.input.with_suffix(".pptx"), cli_theme=args.theme, base_dir=base_dir)
     if args.html:
@@ -5481,3 +5871,4 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

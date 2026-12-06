@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 // @ts-expect-error ESM script module without companion .d.ts
@@ -10,6 +10,7 @@ import {
   countWords,
   findNotesMetaTalk,
   findSlideMetaTalk,
+  hasMiniCheck,
   hasNonEmptyCalloutBox,
   hasPopulatedVisualSpec,
   isCheckpointSlide,
@@ -24,6 +25,7 @@ import {
   tokenSet,
   LEVEL1_SLIDE_TYPES,
   LEVEL_1_TYPES,
+  MAX_JSON_DEPTH,
   VISUAL_HEAVY_SLIDE_TYPES,
 } from '../../scripts/lint-gem-output.mjs';
 
@@ -36,6 +38,39 @@ async function makeTempDir(prefix: string): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
+}
+
+function makePngHeader(width: number, height: number): Buffer {
+  const buf = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buf, 0);
+  buf.writeUInt32BE(13, 8);
+  buf.write('IHDR', 12, 'ascii');
+  buf.writeUInt32BE(width >>> 0, 16);
+  buf.writeUInt32BE(height >>> 0, 20);
+  buf[24] = 8; // bit depth
+  buf[25] = 6; // RGBA
+  return buf;
+}
+
+function makeJpegHeader(width: number, height: number): Buffer {
+  const buf = Buffer.alloc(41);
+  // SOI + JFIF APP0 (16 bytes)
+  Buffer.from([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00,
+    0x01, 0x00, 0x01, 0x00, 0x00,
+  ]).copy(buf, 0);
+  // SOF0 marker (17-byte segment)
+  buf[20] = 0xff;
+  buf[21] = 0xc0;
+  buf.writeUInt16BE(17, 22);
+  buf[24] = 8;
+  buf.writeUInt16BE(height & 0xffff, 25);
+  buf.writeUInt16BE(width & 0xffff, 27);
+  buf[29] = 3;
+  // EOI
+  buf[39] = 0xff;
+  buf[40] = 0xd9;
+  return buf;
 }
 
 const VALID_SPEAKER_NOTES =
@@ -159,7 +194,7 @@ afterEach(async () => {
 describe('lint-gem-output Metric #13 (session-slide-cap)', () => {
   it('passes a 45-min session with 12 slides (Buổi 1)', () => {
     const report = lintDeck(buildParsedDeck(12, 'Buổi 1'));
-    expect(report.version).toBe('v6.2.0 (45-min default)');
+    expect(report.version).toBe('v6.2.1 (45-min default)');
     expect(report.sessionMinutes).toBe(45);
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
@@ -495,7 +530,7 @@ describe('lint-gem-output v6.0.0 defaultStyle & visualSpec hardening', () => {
     expect(parsed.defaultStyle?.layout?.marginPx).toBe(30);
 
     const report = lintDeck(parsed);
-    expect(report.version).toBe('v6.2.0 (45-min default)');
+    expect(report.version).toBe('v6.2.1 (45-min default)');
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
     expect(report.metrics.safeMargin).toEqual({
@@ -584,7 +619,7 @@ describe('lint-gem-output v6.1.0 golden fixtures & hardening', () => {
     const goldenV6Path = join(REPO_ROOT, 'evals', 'golden', 'he_thong_so_dem_45m_v6.stage4a.json');
     const report = runLinterCliJson([goldenV6Path, '--strict']);
 
-    expect(report.version).toBe('v6.2.0 (45-min default)');
+    expect(report.version).toBe('v6.2.1 (45-min default)');
     expect(report.passed).toBe(true);
     expect(report.slideCount).toBe(10);
     expect(report.errorCount).toBe(0);
@@ -2039,8 +2074,8 @@ describe('lint-gem-output v6.2.0 22-gate suite', () => {
     const fakePng = join(dir, 'fake.png');
     const hugePng = join(dir, 'huge.png');
 
-    await writeFile(validPng, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]));
-    await writeFile(validJpg, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]));
+    await writeFile(validPng, makePngHeader(960, 540));
+    await writeFile(validJpg, makeJpegHeader(960, 540));
     await writeFile(fakePng, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])); // JPEG disguised as .png
     await writeFile(hugePng, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(5 * 1024 * 1024 + 10)]));
 
@@ -2288,6 +2323,320 @@ describe('lint-gem-output v6.2.0 22-gate suite', () => {
     expect(caseRes.metrics.visualSpec).toMatchObject({ passed: 1, total: 1, status: 'PASS' });
   });
 });
+
+describe('lint-gem-output v6.2.1 security, SVG gate accuracy & recursion hardening', () => {
+  it('[S-P1.1] rejects symlinks escaping baseDir, 0-byte images, and unreadable files without crashing', async () => {
+    const baseDir = await makeTempDir('lint-symlink-base-');
+    const outsideDir = await makeTempDir('lint-symlink-outside-');
+
+    const outsidePng = join(outsideDir, 'secret.png');
+    await writeFile(outsidePng, makePngHeader(400, 300));
+
+    const insidePng = join(baseDir, 'local.png');
+    await writeFile(insidePng, makePngHeader(400, 300));
+
+    const escapeLink = join(baseDir, 'escape.png');
+    await symlink(outsidePng, escapeLink);
+
+    const danglingEscapeLink = join(baseDir, 'dangling-escape.png');
+    await symlink(join(outsideDir, 'missing-secret.png'), danglingEscapeLink);
+
+    const safeInsideLink = join(baseDir, 'alias-local.png');
+    await symlink(insidePng, safeInsideLink);
+
+    const emptyPng = join(baseDir, 'empty.png');
+    await writeFile(emptyPng, Buffer.alloc(0));
+
+    const unreadablePng = join(baseDir, 'unreadable.png');
+    await writeFile(unreadablePng, makePngHeader(400, 300));
+    await chmod(unreadablePng, 0o000);
+
+    try {
+      const escapeRes = checkVisualImageFile('escape.png', baseDir);
+      expect(escapeRes.errors[0]).toContain('resolves outside the JSON directory');
+
+      const danglingEscapeRes = checkVisualImageFile('dangling-escape.png', baseDir);
+      expect(danglingEscapeRes.errors[0]).toContain('resolves outside the JSON directory');
+
+      const safeLinkRes = checkVisualImageFile('alias-local.png', baseDir);
+      expect(safeLinkRes).toEqual({ errors: [], warnings: [] });
+
+      const emptyRes = checkVisualImageFile('empty.png', baseDir);
+      expect(emptyRes.errors[0]).toContain('empty');
+
+      // Unreadable file must never throw an uncaught EACCES exception
+      expect(() => checkVisualImageFile('unreadable.png', baseDir)).not.toThrow();
+      if (process.getuid && process.getuid() !== 0) {
+        expect(checkVisualImageFile('unreadable.png', baseDir).errors.length).toBeGreaterThan(0);
+      }
+
+      // Deck-level rule ID check for symlink escape -> image-file-unsafe
+      const slide = makeValidSlide(1, 'Buổi 1');
+      (slide.visual as Record<string, unknown>).imageFile = 'escape.png';
+      const deckReport = lintDeck(
+        {
+          formatLabel: 'JSON (Stage 4A batch)',
+          isFullDeck: false,
+          totalSlidesDeclared: null,
+          deckName: null,
+          defaultStyle: null,
+          theme: null,
+          slides: [slide],
+        },
+        { baseDir }
+      );
+      expect(deckReport.errors.some((e: { rule: string }) => e.rule === 'image-file-unsafe')).toBe(true);
+      expect(
+        deckReport.errors.find((e: { rule: string }) => e.rule === 'image-file-unsafe')?.message
+      ).toContain('resolves outside the JSON directory');
+      expect(deckReport.metrics.imageFile.status).toBe('FAIL');
+    } finally {
+      await chmod(unreadablePng, 0o644).catch(() => {});
+    }
+  });
+
+  it('[S-P1.1] rejects corrupt 4-byte JPEGs, truncated PNGs, >8192px dimensions, and >25MP decompression bombs with image-file-unsafe', async () => {
+    const dir = await makeTempDir('lint-img-bounds-');
+
+    const corrupt4ByteJpg = join(dir, 'corrupt4.jpg');
+    const truncatedPng = join(dir, 'truncated.png');
+    const widePng = join(dir, 'wide-9000.png');
+    const bombJpg = join(dir, 'bomb-65535.jpg');
+    const megaPixelPng = join(dir, 'megapixel-26m.png');
+    const maxAllowedPng = join(dir, 'valid-4000x4000.png');
+
+    await writeFile(corrupt4ByteJpg, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    await writeFile(truncatedPng, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]));
+    await writeFile(widePng, makePngHeader(8193, 100));
+    await writeFile(bombJpg, makeJpegHeader(65535, 65535));
+    await writeFile(megaPixelPng, makePngHeader(5100, 5100)); // 26,010,000 > 25,000,000
+    await writeFile(maxAllowedPng, makePngHeader(4000, 4000)); // 16,000,000 <= 25,000,000
+
+    expect(checkVisualImageFile('valid-4000x4000.png', dir)).toEqual({ errors: [], warnings: [] });
+
+    for (const badFile of [
+      'corrupt4.jpg',
+      'truncated.png',
+      'wide-9000.png',
+      'bomb-65535.jpg',
+      'megapixel-26m.png',
+    ]) {
+      const slide = makeValidSlide(1, 'Buổi 1');
+      (slide.visual as Record<string, unknown>).imageFile = badFile;
+      const report = lintDeck(
+        {
+          formatLabel: 'JSON (Stage 4A batch)',
+          isFullDeck: false,
+          totalSlidesDeclared: null,
+          deckName: null,
+          defaultStyle: null,
+          theme: null,
+          slides: [slide],
+        },
+        { baseDir: dir }
+      );
+      expect(
+        report.errors.some((e: { rule: string }) => e.rule === 'image-file-unsafe'),
+        `Expected image-file-unsafe for ${badFile}`
+      ).toBe(true);
+      expect(report.metrics.imageFile.status).toBe('FAIL');
+    }
+  });
+
+  it('[S-P1.2] avoids quadratic ReDoS on 50,000 unclosed "<" in visual.svg (< 50 ms)', () => {
+    const fiftyKUnclosed = '<svg viewBox="0 0 960 540">' + '<'.repeat(50_000);
+    const underCapUnclosed = '<svg viewBox="0 0 960 540">' + '<'.repeat(16_000) + '</svg>';
+
+    const t0 = performance.now();
+    const res50k = checkVisualSvg(fiftyKUnclosed);
+    const elapsed50k = performance.now() - t0;
+
+    expect(res50k.errors.length).toBeGreaterThan(0);
+    expect(res50k.errors[0]).toContain('16384');
+    expect(elapsed50k).toBeLessThan(25);
+
+    const t1 = performance.now();
+    const res16k = checkVisualSvg(underCapUnclosed);
+    const elapsed16k = performance.now() - t1;
+
+    expect(res16k.errors.length).toBeGreaterThan(0);
+    expect(elapsed16k).toBeLessThan(25);
+
+    const slide = makeValidSlide(1, 'Buổi 1');
+    (slide.visual as Record<string, unknown>).svg = fiftyKUnclosed;
+    const tDeck = performance.now();
+    const report = lintDeck({
+      formatLabel: 'JSON (Stage 4A batch)',
+      isFullDeck: false,
+      totalSlidesDeclared: null,
+      deckName: null,
+      defaultStyle: null,
+      theme: null,
+      slides: [slide],
+    });
+    const deckElapsed = performance.now() - tDeck;
+
+    expect(report.errors.some((e: { rule: string }) => e.rule === 'svg-unsafe')).toBe(true);
+    expect(deckElapsed).toBeLessThan(50);
+  });
+
+  it('[P2-1] catches CSS comment/escape obfuscation and child tags in <style>, while allowing url(\'#g1\') and url("#g1")', () => {
+    const safeQuotedUrlSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">' +
+      '<defs><linearGradient id="g1"><stop offset="0%" stop-color="#2E5266"/></linearGradient></defs>' +
+      '<style>.panel { fill: url(\'#g1\'); stroke: url("#g1"); }</style>' +
+      '<rect class="panel" width="400" height="200" fill="url(\'#g1\')" style="fill: url(\'#g1\')"/>' +
+      '<text x="100" y="100" font-size="18">Clean</text>' +
+      '</svg>';
+    expect(checkVisualSvg(safeQuotedUrlSvg)).toEqual({ errors: [], warnings: [] });
+
+    const safeSlide = makeValidSlide(1, 'Buổi 1');
+    (safeSlide.visual as Record<string, unknown>).svg = safeQuotedUrlSvg;
+    const passReport = lintDeck(
+      {
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: [safeSlide],
+      },
+      { strict: true }
+    );
+    expect(passReport.errorCount).toBe(0);
+    expect(passReport.warningCount).toBe(0);
+
+    const obfuscatedCssPayloads = [
+      '<svg viewBox="0 0 960 540"><style>/*comment*/ @\\69mport "https://evil.test/x.css";</style></svg>',
+      '<svg viewBox="0 0 960 540"><style>@/*split*/\\000069 mport url("https://evil.test/x.css");</style></svg>',
+      '<svg viewBox="0 0 960 540"><rect style="background: u/*c*/\\72l(https://evil.test/a.png)"/></svg>',
+      '<svg viewBox="0 0 960 540"><rect style="width: expr&#x65;ssion(alert(1))"/></svg>',
+      '<svg viewBox="0 0 960 540"><rect style="background: \\76 bscript:msgbox(1)"/></svg>',
+      '<svg viewBox="0 0 960 540"><rect style="background: \\000076bscript:msgbox(1)"/></svg>',
+      '<svg viewBox="0 0 960 540"><style><g id="nested"/></style></svg>',
+    ];
+
+    for (const payload of obfuscatedCssPayloads) {
+      const slide = makeValidSlide(1, 'Buổi 1');
+      (slide.visual as Record<string, unknown>).svg = payload;
+      const r = lintDeck({
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: [slide],
+      });
+      expect(
+        r.errors.some((e: { rule: string }) => e.rule === 'svg-unsafe'),
+        `Expected svg-unsafe for: ${payload}`
+      ).toBe(true);
+    }
+  });
+
+  it('[P2-2, P2-3] blocks quote-paired href smuggling, *:href namespaces, banned SMIL/embed tags, >64 <use>, <use> in <defs>/<symbol>, and invalid viewBox', () => {
+    // 64 <use> outside <defs>/<symbol> is allowed
+    const uses64 = Array.from({ length: 64 }, (_, i) => `<use href="#b" x="${i}"/>`).join('');
+    const valid64Svg = `<svg viewBox="0 0 960 540"><defs><rect id="b" width="5" height="5"/></defs>${uses64}</svg>`;
+    expect(checkVisualSvg(valid64Svg)).toEqual({ errors: [], warnings: [] });
+
+    const uses65 = Array.from({ length: 65 }, (_, i) => `<use href="#b" x="${i}"/>`).join('');
+    const overCap65Svg = `<svg viewBox="0 0 960 540"><defs><rect id="b" width="5" height="5"/></defs>${uses65}</svg>`;
+
+    const unsafePayloads = [
+      '<svg viewBox="0 0 100 100"><use data-a=\' href="#\' href="https://evil.test/s.svg#a"/></svg>',
+      '<svg viewBox="0 0 100 100"><use data-a=" href=\'#\" href="https://evil.test/s.svg#a\'"/></svg>',
+      '<svg xmlns:xl="http://www.w3.org/1999/xlink" viewBox="0 0 100 100"><use xl:href="https://evil.test/s.svg#a"/></svg>',
+      overCap65Svg,
+      '<svg viewBox="0 0 100 100"><defs><rect id="a" width="10" height="10"/><use href="#a"/></defs></svg>',
+      '<svg viewBox="0 0 100 100"><symbol id="s"><use href="#a"/></symbol></svg>',
+      '<svg viewBox="0 0 0 100"><rect width="10" height="10"/></svg>',
+      '<svg viewBox="0 0 100 -20"><rect width="10" height="10"/></svg>',
+      '<svg viewBox="0 0 100"><rect width="10" height="10"/></svg>',
+      '<svg viewBox="0 0 NaN 100"><rect width="10" height="10"/></svg>',
+      '<svg viewBox="0 0 100 100"><animate attributeName="href" to="https://evil"/></svg>',
+      '<svg viewBox="0 0 100 100"><set attributeName="onload" to="alert(1)"/></svg>',
+      '<svg viewBox="0 0 100 100"><iframe/></svg>',
+      '<svg viewBox="0 0 100 100"><embed/></svg>',
+      '<svg viewBox="0 0 100 100"><object/></svg>',
+      '<svg viewBox="0 0 100 100"><discard/></svg>',
+    ];
+
+    for (const payload of unsafePayloads) {
+      const slide = makeValidSlide(1, 'Buổi 1');
+      (slide.visual as Record<string, unknown>).svg = payload;
+      const r = lintDeck({
+        formatLabel: 'JSON (Stage 4A batch)',
+        isFullDeck: false,
+        totalSlidesDeclared: null,
+        deckName: null,
+        defaultStyle: null,
+        theme: null,
+        slides: [slide],
+      });
+      expect(
+        r.errors.some((e: { rule: string }) => e.rule === 'svg-unsafe'),
+        `Expected svg-unsafe for: ${payload.slice(0, 120)}`
+      ).toBe(true);
+    }
+  });
+
+  it('[P2-4] enforces iterative MAX_JSON_DEPTH = 64 in parseJsonDeck and caps hasMiniCheck recursion at depth <= 4', async () => {
+    expect(MAX_JSON_DEPTH).toBe(64);
+
+    // 1. 2,000-deep JSON throws clean depth Error (never RangeError)
+    const deep2000 = '{"a":'.repeat(2000) + '1' + '}'.repeat(2000);
+    let caughtErr: unknown = null;
+    try {
+      parseJsonDeck(deep2000);
+    } catch (err) {
+      caughtErr = err;
+    }
+    expect(caughtErr).toBeInstanceOf(Error);
+    expect(caughtErr).not.toBeInstanceOf(RangeError);
+    expect((caughtErr as Error).message).toContain('depth');
+
+    // Depth 65 array also fails cleanly
+    const deep65 = '['.repeat(65) + ']'.repeat(65);
+    expect(() => parseJsonDeck(deep65)).toThrow(/depth/i);
+
+    // Brackets inside JSON string values do NOT count toward JSON nesting depth
+    const slideWithManyBracketsInString = makeValidSlide(1, 'Buổi 1');
+    slideWithManyBracketsInString.speakerNotes = `${VALID_SPEAKER_NOTES} ${'['.repeat(200)}${']'.repeat(200)}`;
+    expect(() =>
+      parseJsonDeck(JSON.stringify({ slides: [slideWithManyBracketsInString] }))
+    ).not.toThrow();
+
+    // CLI exits cleanly with Parse Error on 2,000-deep JSON file
+    const dir = await makeTempDir('lint-deep-json-');
+    const deepPath = join(dir, 'deep2000.json');
+    await writeFile(deepPath, deep2000, 'utf-8');
+    const proc = spawnSync('node', [LINTER_SCRIPT, deepPath, '--json'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf-8',
+    });
+    expect(proc.status).toBe(1);
+    const cliOut = JSON.parse(proc.stdout);
+    expect(cliOut.passed).toBe(false);
+    expect(cliOut.parseError).toMatch(/depth/i);
+
+    // 2. hasMiniCheck caps recursion at depth <= 4 without RangeError on 5,000-deep object
+    let deepMc: Record<string, unknown> = { question: 'Deep Q?' };
+    for (let i = 0; i < 5000; i++) {
+      deepMc = { items: [deepMc] };
+    }
+    expect(() => hasMiniCheck(deepMc)).not.toThrow();
+    expect(hasMiniCheck(deepMc)).toBe(false);
+    expect(isCheckpointSlide({ type: 'concept', title: 'Khái niệm', miniCheck: deepMc })).toBe(false);
+
+    // Valid shallow miniCheck structures at depth <= 4 still return true
+    expect(hasMiniCheck({ question: 'Câu hỏi kiểm tra nhanh?' })).toBe(true);
+    expect(hasMiniCheck({ items: [{ questions: [{ text: 'Mini check hợp lệ?' }] }] })).toBe(true);
+  });
+});
+
 
 
 

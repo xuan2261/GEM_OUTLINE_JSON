@@ -134,14 +134,14 @@ afterEach(async () => {
 });
 
 describe('validateManifests', () => {
-  it('passes against the real repository v6.2.0 manifests', () => {
+  it('passes against the real repository v6.2.1 manifests', () => {
     const result = validateManifests(REPO_ROOT);
     expect(result.errors).toEqual([]);
     expect(result.valid).toBe(true);
-    expect(result.version).toBe('6.2.0');
+    expect(result.version).toBe('6.2.1');
     expect(result.manifests.plugin?.name).toBe('lecture-slide-architect');
-    expect(result.manifests.plugin?.version).toBe('6.2.0');
-    expect(result.manifests.packageJson?.version).toBe('6.2.0');
+    expect(result.manifests.plugin?.version).toBe('6.2.1');
+    expect(result.manifests.packageJson?.version).toBe('6.2.1');
     const iface = result.manifests.plugin?.extensions?.['com.openai']?.interface;
     expect(iface?.category).toBe('Education & Research');
     expect(iface?.shortDescription).toBe('Soạn slide 45p: PPTX & HTML');
@@ -153,7 +153,7 @@ describe('validateManifests', () => {
     for (const p of iface?.defaultPrompt ?? []) {
       expect(p.length).toBeLessThanOrEqual(128);
     }
-    expect(result.manifests.claudePlugin?.version).toBe('6.2.0');
+    expect(result.manifests.claudePlugin?.version).toBe('6.2.1');
     expect(result.manifests.claudePlugin?.skills).toContain('./skills/');
     expect(result.manifests.marketplace?.plugins?.[0]?.source?.path).toBe('./');
     expect(result.manifests.marketplace?.plugins?.[0]?.category).toBe('Education & Research');
@@ -757,8 +757,8 @@ describe('packSkillZip and runPack', () => {
 
   it('real repo dual-ZIP and ChatGPT-Project-Files: exact 6 byte-identical files, Gemini excludes scripts/, ChatGPT Plugin includes build_pptx_mini.py', async () => {
     const outDir = await makeTempDir('pack-v6-real-repo-');
-    const geminiZipPath = join(outDir, 'lecture-slide-architect-v6.2.0.zip');
-    const pluginZipPath = join(outDir, 'chatgpt-plugin-lecture-slide-architect-v6.2.0.zip');
+    const geminiZipPath = join(outDir, 'lecture-slide-architect-v6.2.1.zip');
+    const pluginZipPath = join(outDir, 'chatgpt-plugin-lecture-slide-architect-v6.2.1.zip');
     const projectFilesDir = join(outDir, 'ChatGPT-Project-Files');
 
     // Verify skill directory passes strict budget (<= 7500 total chars, <= 7000 body chars, <= 2750 est. tokens / <= 8800 chars)

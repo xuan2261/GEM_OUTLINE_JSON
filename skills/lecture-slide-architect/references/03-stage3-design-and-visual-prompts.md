@@ -8,7 +8,7 @@
 
 Mục tiêu: slide **nghiêm túc – học thuật – trực quan**, đọc rõ từ cuối giảng đường.
 
-### 1.1 Color Palettes & 3 Semantic Accents (Projector-Safe v6.2.0)
+### 1.1 Color Palettes & 3 Semantic Accents (Projector-Safe v6.2.1)
 
 #### Palette mặc định: Education/Learning
 ```json
@@ -69,7 +69,7 @@ Chỉ dùng cho biểu đồ/sơ đồ nhiều chuỗi dữ liệu — **Okabe-I
 - **Uniform Safe Margin (Bắt buộc):** **30px** đều cả 4 cạnh (`Top 30px | Bottom 30px | Left 30px | Right 30px`). Toàn bộ text, visual, callout box, caption nằm trọn trong vùng an toàn 30px.
 - **Signature Overlay (Tùy chọn — Opt-in):** Mặc định `signatureOverlay.enabled: false`. Chỉ bật khi giảng viên yêu cầu branding: vị trí `bottom-right` trong dải 30px dưới cùng, `heightPx: 24` (`20–24px`, 1 dòng), `overlayOnly: true` (overlay sau export, không đẩy layout chính).
 
-### 1.5 Approved Academic Layout Archetypes & Anti-Monotony Rotation (v6.2.0)
+### 1.5 Approved Academic Layout Archetypes & Anti-Monotony Rotation (v6.2.1)
 | Layout Archetype | Phân bổ 16:9 | Áp dụng cho slide type |
 |---|---|---|
 | `hero-cover` | Hero header đậm (`#2E5266`) + tiêu đề lớn + `0–3` dòng ngữ cảnh + visual tối giản | `title`, `session_divider`, `section`, `hook` |

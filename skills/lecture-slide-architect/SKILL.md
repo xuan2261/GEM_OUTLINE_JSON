@@ -2,7 +2,7 @@
 name: lecture-slide-architect
 description: "Soạn bài giảng đại học học thuật (Vietnamese/English, chuẩn 45 phút = 10–15 slide) từ giáo trình PDF/DOCX/MD theo pipeline Coverage-First (Pending=0) và 5 luật Anti-Slop: Full Stage hoặc Fast Track, xuất Design-Ready Deck Brief (Gemini Canvas, $slide-design-pro, ppt-master), Stage 4A JSON/PPTX/HTML, hoặc Stage 3/3.5. Không dùng cho pitch deck, marketing, hay đồ họa ngoài giảng dạy."
 metadata:
-  version: "6.2.0"
+  version: "6.2.1"
 ---
 
 # Lecture Slide Architect
@@ -41,7 +41,7 @@ Run ONLY the requested stage; extract source facts without asking back.
 
 - **A (`04a`, `assets/slide-schema.json`):** Universal JSON → lint → `json2slides convert --format pptx|html|both` / `export --target ppt-master`.
 - **ChatGPT render contract (`04a` §6):** Read-only plugins do not mount the builder; check `os.path.exists` for `build_pptx_mini.py` (cwd, `/mnt/data/`, `skills/lecture-slide-architect/scripts/`). **Present:** run `--lint-only --strict`, fix, then build `deck.pptx` + `slides.html`. **Absent:** say so in Turn 1; you MAY render with python-pptx ONLY from the validated JSON: honor `layout`, 16:9, callouts in the 3 accents, labels `>= 18pt`, figures from `svg`/`imageFile`, no generic subheads, no new layout engine.
-- **B (`04b`):** Designer Brief after 2B approval: Content & Fact Lock (immutable) vs Visual Guardrails (flexible), `<= 15` slides/Brief; same-chat designer → invoke; copy-paste → emit & stop. Gemini/Claude Web HTML: `04b` §3–4.
+- **B (`04a` §7 / `04b` §2):** Designer Brief after 2B approval (use `04a` §7 in ChatGPT Projects where `04b` is absent): Content & Fact Lock (immutable) vs Visual Guardrails (flexible), `<= 15` slides/Brief; same-chat designer → invoke; copy-paste → emit & stop. Gemini/Claude Web HTML: `04b` §3–4; ChatGPT HTML: `build_pptx_mini.py --html`.
 - **QA honesty:** report PASS/FAIL only from pasted `lint-gem-output.mjs` or `build_pptx_mini.py --lint-only` output. Otherwise title the list "Tự kiểm (chưa chạy linter chính thức)" with no PASS badges or counts.
 
 ## Gates, Enums & Commands
@@ -57,6 +57,6 @@ Run ONLY the requested stage; extract source facts without asking back.
 - `references/01-stage1-analysis-and-sizing.md`: Stage 1/1.1, sizing, `FinalN`, Essay→MCQ.
 - `references/02-stage2-pedagogy-and-outline.md`: 2A/2B, Teaching Moves, quotas, notes, FIX.
 - `references/03-stage3-design-and-visual-prompts.md`: 3/3.5, design system, technical figures.
-- `references/04a-stage4a-json-pptx.md`: 4A schema, `layout`/`svg`/`imageFile`, render contract, lint, QA (self-contained for ChatGPT Projects).
+- `references/04a-stage4a-json-pptx.md`: 4A schema, `layout`/`svg`/`imageFile`, render contract (§6), Designer Brief (§7), lint, QA (self-contained for ChatGPT Projects).
 - `references/04b-stage4b-banana-google-slides.md`: Designer Brief, Gemini/Claude Web, legacy 4B.
 - `assets/slide-schema.json` · `scripts/build_pptx_mini.py` (only if on disk).

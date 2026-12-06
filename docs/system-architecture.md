@@ -1,6 +1,6 @@
 # GEM_OUTLINE_JSON - System Architecture
 
-> **SSOT:** Canonical Agent Skill **v6.2.0** tại [`../skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) (đóng gói qua [`../scripts/pack-skill.mjs`](../scripts/pack-skill.mjs) thành `lecture-slide-architect-v6.2.0.zip` cho Gemini App Skills, `chatgpt-plugin-lecture-slide-architect-v6.2.0.zip` cho ChatGPT Web Plugin với `plugin.json`, `assets/`, `skills/`, và thư mục tự chứa 6 file `dist/releases/ChatGPT-Project-Files/`; OpenAI category `"Education & Research"`, `shortDescription` ≤ 30 chars, `defaultPrompt` ≤ 3 × 128 chars); nhánh tương thích `.edu.vn` **v4.5.1** tại [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md); runtime chuẩn tại [`../src/cli.ts`](../src/cli.ts) (TypeScript — bản Python `src/*.py` maintenance/frozen); CI tự động tại [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml). Xem [`README.md`](README.md).
+> **SSOT:** Canonical Agent Skill **v6.2.1** tại [`../skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md) (đóng gói qua [`../scripts/pack-skill.mjs`](../scripts/pack-skill.mjs) thành `lecture-slide-architect-v6.2.1.zip` cho Gemini App Skills, `chatgpt-plugin-lecture-slide-architect-v6.2.1.zip` cho ChatGPT Web Plugin với `plugin.json`, `assets/`, `skills/`, và thư mục tự chứa 6 file `dist/releases/ChatGPT-Project-Files/`; OpenAI category `"Education & Research"`, `shortDescription` ≤ 30 chars, `defaultPrompt` ≤ 3 × 128 chars); nhánh tương thích `.edu.vn` **v4.5.1** tại [`../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md`](../GEM_LECTURE_PACKAGE_V4_OPTIMIZED/01_MASTER_SPEC.md); runtime chuẩn tại [`../src/cli.ts`](../src/cli.ts) (TypeScript — bản Python `src/*.py` maintenance/frozen); CI tự động tại [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml). Xem [`README.md`](README.md).
 
 ## 1. Tong Quan Kien Truc
 
@@ -17,13 +17,13 @@
                                     │
                                     ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│         PROCESSING LAYER (Agent Skill v6.2.0 / .edu.vn Gem v4.5.1)      │
+│         PROCESSING LAYER (Agent Skill v6.2.1 / .edu.vn Gem v4.5.1)      │
 ├─────────────────────────────────────────────────────────────────────────┤
 │  FULL PIPELINE (Recommended, Hard Stop on `full stage`):                │
 │                 Stage 1 -> STOP -> 2A -> STOP -> 2B -> STOP -> 3/4A/04b │
 │  FAST TRACK 45p (Optional <= 15 slides): Stage 1+2A -> 1-shot export    │
 │                                                                          │
-│  Canonical Skill (v6.2.0): skills/lecture-slide-architect/              │
+│  Canonical Skill (v6.2.1): skills/lecture-slide-architect/              │
 │    (SKILL.md <= 7.5k chars + references/01..04b + assets/slide-schema   │
 │     + scripts/build_pptx_mini.py [--lint-only --strict + PPTX/HTML])    │
 │  Compat Track .edu.vn (v4.5.1): GEM_LECTURE_PACKAGE_V4_OPTIMIZED/       │
@@ -134,7 +134,7 @@ INPUT: Verified Stage 2A/2B Outline (Coverage Gate PASSED)
            │
            ▼
     ┌──────────────────────────────────────────────────────────┐
-    │ SLIM v6.2.0 UNIVERSAL JSON IR (src/schemas/slide-schema) │
+    │ SLIM v6.2.1 UNIVERSAL JSON IR (src/schemas/slide-schema) │
     │ - Root: deckName, totalSlides, theme, colorPalette,      │
     │         defaultStyle { layout: { ratio: "16:9",          │
     │           marginPx: 30, signatureOverlay: {enabled:false}│
@@ -164,10 +164,10 @@ INPUT: Verified Stage 2A/2B Outline (Coverage Gate PASSED)
 
 ## 3. Component Relationships
 
-### 3.1 Spec & Packaging Dependencies (Canonical Skill v6.2.0 & `.edu.vn` Compat v4.5.1)
+### 3.1 Spec & Packaging Dependencies (Canonical Skill v6.2.1 & `.edu.vn` Compat v4.5.1)
 
 ```
-Canonical Skill v6.2.0 (skills/lecture-slide-architect/):
+Canonical Skill v6.2.1 (skills/lecture-slide-architect/):
   SKILL.md (Router <= 7,500 chars + Full Stage Hard Stop + Teaching Moves + Honest Contract + 22 Gates)
     ├── Canonical 6 Archetypes (`slides[].layout`): hero-cover, visual-dominant,
     │                          content-split, comparison-split, cards-grid, quiz-card
@@ -185,8 +185,8 @@ Portable Skills-Only Plugin & Packager (`scripts/pack-skill.mjs`):
   .agents/plugins/marketplace.json  |  .claude-plugin/plugin.json
   assets/icon.png  |  assets/logo.png
   scripts/pack-skill.mjs (npm run pack:skill)
-    ├── dist/releases/lecture-slide-architect-v6.2.0.zip                (Gemini App Skills)
-    ├── dist/releases/chatgpt-plugin-lecture-slide-architect-v6.2.0.zip (ChatGPT Web Plugin)
+    ├── dist/releases/lecture-slide-architect-v6.2.1.zip                (Gemini App Skills)
+    ├── dist/releases/chatgpt-plugin-lecture-slide-architect-v6.2.1.zip (ChatGPT Web Plugin)
     └── dist/releases/ChatGPT-Project-Files/ (6 file byte-identical: SKILL.md, 01..04a, build_pptx_mini.py)
 
 Compat Track .edu.vn v4.5.1 (GEM_LECTURE_PACKAGE_V4_OPTIMIZED/):
@@ -304,7 +304,7 @@ Slim Universal JSON (root defaultStyle + theme + slides[].layout + slides[])
 
 ### 4.3 ChatGPT Code Interpreter Zero-Internet Builder (`scripts/build_pptx_mini.py`) & `python-pptx` Contract
 
-- Shipped inside `chatgpt-plugin-lecture-slide-architect-v6.2.0.zip` (at `scripts/build_pptx_mini.py`, excluded from Gemini Skill ZIP) and inside `dist/releases/ChatGPT-Project-Files/` (upload vào ChatGPT Projects hoặc `/mnt/data/build_pptx_mini.py`).
+- Shipped inside `chatgpt-plugin-lecture-slide-architect-v6.2.1.zip` (at `scripts/build_pptx_mini.py`, excluded from Gemini Skill ZIP) and inside `dist/releases/ChatGPT-Project-Files/` (upload vào ChatGPT Projects hoặc `/mnt/data/build_pptx_mini.py`).
 - **Honest Runtime Check & `--lint-only --strict`:** Trước hết kiểm tra thực tế trên disk (`os.path.exists("scripts/build_pptx_mini.py")` hoặc `os.path.exists("/mnt/data/build_pptx_mini.py")`).
   - **Nếu CÓ `build_pptx_mini.py`:** bắt buộc chạy `python3 <path> <deck.json> --lint-only --strict` (22 cổng) trước, sửa mọi lỗi nếu fail, rồi chạy offline (`python3 <path> deck.json -o deck.pptx --html slides.html`) để xuất `deck.json`, `deck.pptx` (native `add_table` + SVG/PNG + Vietnamese speaker notes) và `slides.html` (strict SHA-256 CSP `default-src 'none'`).
   - **Nếu VẮNG MẶT `build_pptx_mini.py`:** báo trung thực ở Lượt 1 rằng `build_pptx_mini.py` không có trong sandbox, sau đó chạy **Hợp đồng `python-pptx` chuẩn hóa (`04a` §6.3)** trực tiếp từ Universal JSON đã kiểm lỗi (ưu tiên 6 archetype layout, `visual.svg`/`matplotlib` PNG, tránh tràn chữ) rồi kiểm hình ảnh thực tế bằng LibreOffice (`soffice --headless --convert-to pdf`) + `pdftoppm -png` kèm **QA trung thực** (hoặc xuất Stage 4A JSON + Design-Ready Deck Brief `<= 15` slides/Brief).
@@ -425,12 +425,12 @@ BUOI 1                    BUOI 2                    BUOI N
 └─────────────────┘   └─────────────────┘
 ```
 
-### 6.2 Automated GEM Linter & CLI Validation (v6.2.0: 22 Quality Gates | Compat v4.5.1: 13 Structural Checks)
+### 6.2 Automated GEM Linter & CLI Validation (v6.2.1: 22 Quality Gates | Compat v4.5.1: 13 Structural Checks)
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │  scripts/lint-gem-output.mjs & build_pptx_mini.py --lint-only    │
-│  22 Quality Gates + assets/slide-schema.json (v6.2.0 slim IR)    │
+│  22 Quality Gates + assets/slide-schema.json (v6.2.1 slim IR)    │
 │  (Stage 3 Markdown chỉ chạy tập con cổng phi-JSON)               │
 ├─────────────────────────────────────────────────────────────────┤
 │  ├── Schema, Visuals & Required Metadata (Gates 1-8)             │
@@ -450,7 +450,7 @@ BUOI 1                    BUOI 2                    BUOI N
 │  │    └── #14 distinctRenderDescription, #15 noSlideMetaTalk     │
 │  │        (slide face + speakerNotes), #16 pedagogicalRichness   │
 │  │        (callouts/captions/layout diversity)                   │
-│  └── v6.2.0 Layout, Figures & Pedagogy Gates (Gates 17-22)       │
+│  └── v6.2.1 Layout, Figures & Pedagogy Gates (Gates 17-22)       │
 │       └── #17 layoutArchetype (slides[].layout trong 6 chuan;    │
 │           >=4 loai & <=2 lien tiep)                              │
 │       └── #18 svgSafety (visual.svg <=16KB, 0 script/foreignObj) │
@@ -516,15 +516,15 @@ node dist/cli.js export output.json --target ppt-master -o output-ppt-master.md 
 
 ## 8. Deployment Considerations
 
-### 8.1 Distribution Channels (v6.2.0 & `.edu.vn` v4.5.1)
+### 8.1 Distribution Channels (v6.2.1 & `.edu.vn` v4.5.1)
 
 ```text
-1. Gemini App Skills (@gmail.com, v6.2.0):
-   - Tai `lecture-slide-architect-v6.2.0.zip` tu Google Drive `RELEASES_FOR_LECTURERS/` (https://drive.google.com/drive/folders/10aYFoqF3qHQmeXa4JX196ncnNH54nfXO) hoac build local `dist/releases/lecture-slide-architect-v6.2.0.zip` (SKILL.md at root; no Python scripts) tai Customize -> Skills
+1. Gemini App Skills (@gmail.com, v6.2.1):
+   - Tai `lecture-slide-architect-v6.2.1.zip` tu Google Drive `RELEASES_FOR_LECTURERS/` (https://drive.google.com/drive/folders/10aYFoqF3qHQmeXa4JX196ncnNH54nfXO) hoac build local `dist/releases/lecture-slide-architect-v6.2.1.zip` (SKILL.md at root; no Python scripts) tai Customize -> Skills
    - 2 zero-CLI output routes: (a) 2-step Skill -> fresh Gemini Canvas (free Google Slides/PDF/.pptx), (b) 1-step offline HTML 0-CDN (dung `script-src 'unsafe-inline'` hoac zero-JS CSS cho pure-LLM Web HTML)
-2. ChatGPT Web Plugin & Projects (v6.2.0):
+2. ChatGPT Web Plugin & Projects (v6.2.1):
    - ChatGPT Web Plugin (Admin / Developer Portal / @plugin-creator):
-     Upload `chatgpt-plugin-lecture-slide-architect-v6.2.0.zip` (tu Drive `RELEASES_FOR_LECTURERS/` hoac `dist/releases/` — nho upload lai ZIP moi khi nang cap)
+     Upload `chatgpt-plugin-lecture-slide-architect-v6.2.1.zip` (tu Drive `RELEASES_FOR_LECTURERS/` hoac `dist/releases/` — nho upload lai ZIP moi khi nang cap)
      (plugin.json + assets/ + skills/lecture-slide-architect/ + scripts/build_pptx_mini.py de giang vien tai/upload thu cong khi can;
       OpenAI category "Education & Research", shortDescription <= 30 chars, defaultPrompt <= 3 items & <= 128 chars/item, longDescription <= 4000 chars)
    - Honest Runtime & Hợp đồng `python-pptx`:
@@ -549,9 +549,9 @@ node dist/cli.js export output.json --target ppt-master -o output-ppt-master.md 
 | Offline Browser Deck | `.html` (zero-CDN, strict CSP `default-src 'none'`) | Deterministic SHA-256 CSP: `json2slides convert --format html\|both` (`src/slides/html-builder.ts`) & `build_pptx_mini.py`; Pure-LLM Web HTML: Gemini 1-step & Claude Artifacts (`script-src 'unsafe-inline'` hoặc zero-JS CSS) |
 | Loose Ecosystem Handoff | `.md` spec / Design-Ready Deck Brief (`<= 15` slides/Brief) | `json2slides export --target ppt-master` (`src/slides/ppt-master-exporter.ts`), `04b`, hoặc tóm tắt `04a §7` |
 | Google Slides / Cloud | Canvas Markdown / Stage 3.5 / Legacy 4B | Gemini 2-step Canvas, ChatGPT Slides, Claude Web, Stage 3.5 `EDU_DS_V1_MINI` |
-| Release Bundles | Dual ZIPs + Project Folder | `scripts/pack-skill.mjs` & Drive `RELEASES_FOR_LECTURERS/` (`lecture-slide-architect-v6.2.0.zip`, `chatgpt-plugin-lecture-slide-architect-v6.2.0.zip`, `ChatGPT-Project-Files/`) |
+| Release Bundles | Dual ZIPs + Project Folder | `scripts/pack-skill.mjs` & Drive `RELEASES_FOR_LECTURERS/` (`lecture-slide-architect-v6.2.1.zip`, `chatgpt-plugin-lecture-slide-architect-v6.2.1.zip`, `ChatGPT-Project-Files/`) |
 | QA / CI | GitHub Actions + JSON / Markdown report | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) + `scripts/lint-gem-output.mjs` & `build_pptx_mini.py --lint-only --strict` (**22 quality gates**, `--session-minutes 45\|90`) |
 
 ---
 
-*Document updated: 2026-12-06 | Synced with Canonical Skill v6.2.0 & `.edu.vn` Compat Package v4.5.1*
+*Document updated: 2026-12-06 | Synced with Canonical Skill v6.2.1 & `.edu.vn` Compat Package v4.5.1*

@@ -379,4 +379,89 @@ describe('mergeDecks, layouts, Pipeline, and built CLI E2E', () => {
     expect(htmlStr).toContain('class="visual-svg-img" src="data:image/svg+xml;base64,');
     expect(htmlStr).toContain('class="visual-img" src="data:image/png;base64,');
   });
+
+  it('v6.2.1 E2E: converts omit-xmlns comma-viewBox visual.svg and rejects 4-byte corrupt JPEG in favor of fallback across PPTX & HTML', async () => {
+    const { mkdir } = await import('fs/promises');
+    const workDir = await makeTempDir('j2s-v621-cli-');
+    await mkdir(join(workDir, 'assets'), { recursive: true });
+
+    // 4-byte corrupt JPEG must NOT be accepted as a valid imageFile
+    await writeFile(join(workDir, 'assets', 'corrupt.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+
+    const noXmlnsCommaSvg =
+      '<svg viewbox="0, 0, 800, 500"><rect width="100" height="100" fill="#2E5266"/></svg>';
+
+    const inputPath = join(workDir, 'v621_deck.json');
+    const outBase = join(workDir, 'out', 'v621');
+    await writeFile(
+      inputPath,
+      JSON.stringify({
+        deckName: 'v6.2.1 E2E Verification',
+        totalSlides: 2,
+        slides: [
+          {
+            slideNumber: 1,
+            title: 'Omit xmlns SVG',
+            type: 'concept',
+            layout: 'visual-dominant',
+            bulletsOnSlide: ['SVG không khai báo xmlns vẫn hiển thị chuẩn'],
+            sources: ['Spec v6.2.1'],
+            speakerNotes: 'Verify xmlns injection on base64 SVG.',
+            visual: {
+              kind: 'diagram',
+              description: 'Rect figure',
+              altText: 'Normalized SVG figure',
+              svg: noXmlnsCommaSvg,
+            },
+          },
+          {
+            slideNumber: 2,
+            title: 'Corrupt 4-Byte JPEG Rejected',
+            type: 'concept',
+            bulletsOnSlide: ['File JPEG 4 byte hỏng phải bị từ chối và chuyển về sơ đồ dự phòng'],
+            sources: ['Spec v6.2.1'],
+            speakerNotes: 'Verify corrupt 4-byte JPEG falls back to structured diagram.',
+            visual: {
+              kind: 'diagram',
+              description: 'Fallback diagram',
+              altText: 'Fallback diagram alt',
+              imageFile: 'assets/corrupt.jpg',
+              visualSpec: {
+                diagram: {
+                  nodes: [
+                    { id: 'A', label: 'Đầu vào' },
+                    { id: 'B', label: 'Đầu ra' },
+                  ],
+                  edges: [{ from: 'A', to: 'B' }],
+                },
+              },
+            },
+          },
+        ],
+      }),
+      'utf-8'
+    );
+
+    const cliRes = await execFileAsync(process.execPath, [
+      CLI_PATH,
+      'convert',
+      inputPath,
+      '-f',
+      'both',
+      '-o',
+      outBase,
+    ]);
+    // Slide 1 skipped router (valid visual.svg), Slide 2 routed to structured diagram because corrupt.jpg was rejected!
+    expect(cliRes.stdout).toContain('1 visuals');
+
+    const htmlStr = await readFile(`${outBase}.html`, 'utf-8');
+    expect(htmlStr).not.toContain('data:image/jpeg;base64,');
+    const svgMatches = [...htmlStr.matchAll(/src="data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)"/g)];
+    expect(svgMatches.length).toBe(2);
+    const decodedSlide1Svg = Buffer.from(svgMatches[0][1], 'base64').toString('utf-8');
+    expect(decodedSlide1Svg.startsWith('<svg ')).toBe(true);
+    expect(decodedSlide1Svg).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(decodedSlide1Svg).toContain('viewBox="0, 0, 800, 500"');
+  });
 });
+

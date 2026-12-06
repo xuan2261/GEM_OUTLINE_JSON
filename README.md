@@ -1,4 +1,4 @@
-# GEM_OUTLINE_JSON (v6.2.0)
+# GEM_OUTLINE_JSON (v6.2.1)
 
 Hệ thống thiết kế bài giảng trình chiếu đại học theo chuẩn học thuật (**Coverage-first**, **Visual-first**, **Teaching Moves**, **5 Luật Anti-Slop**, **22 cổng kiểm định**, **Session-based — chuẩn 1 buổi = 1 tiết = 45 phút**, **Full Stage từng bước hoặc Fast Track 45p**), đóng gói chuẩn **Agent Skills** ([`skills/lecture-slide-architect/`](skills/lecture-slide-architect/SKILL.md)) + **Portable Skills-Only Plugin** cho đa nền tảng, hỗ trợ **Multi-Plugin Composition** (bàn giao **Design-Ready Deck Brief** sang `$slide-design-pro`, `ppt-master`, Gemini Canvas, Claude) song song với **TypeScript CLI `json2slides`** xuất song sinh PowerPoint (`.pptx`) + trình chiếu **HTML offline 0-CDN** khóa SHA-256 CSP.
 
@@ -6,15 +6,15 @@ Hệ thống thiết kế bài giảng trình chiếu đại học theo chuẩn 
 
 | Tài khoản / Công cụ | Mốc nền tảng (12/2026) | Lộ trình khuyến nghị | Hướng dẫn (< 2 phút) |
 |---------------------|------------------------|----------------------|----------------------|
-| **Gemini cá nhân (`@gmail.com`, 18+)** | Personal Gems chỉ đọc từ **17/11/2026**, xóa **16–17/12/2026** | Upload `lecture-slide-architect-v6.2.0.zip` vào **Gemini App Skills** → **2 bước Skill → Canvas** (Design-Ready Deck Brief → 1-click Google Slides/PDF/`.pptx`) hoặc **1 bước HTML Offline 0-CDN** | [01-GEMINI-APP-SKILLS.md](docs/guides/01-GEMINI-APP-SKILLS.md) |
-| **ChatGPT Web (Plus / Pro / Edu / Business)** | Custom GPTs ngừng **11/12/2026** | Cài **`chatgpt-plugin-lecture-slide-architect-v6.2.0.zip`** *(Skills-only `Read` — KHÔNG tự mount `.py` vào `/mnt/data/`; `.py` có sẵn trong ZIP để trích xuất tải lên khi cần)* → **(a)** upload `build_pptx_mini.py` chạy `--lint-only --strict` (22 cổng) + build `.pptx`/`.html`, **(b)** dựng ngay `deck.pptx` bằng `python-pptx` **theo hợp đồng từ JSON đã kiểm**, hoặc **(c)** xuất **Design-Ready Deck Brief** | [02-CHATGPT-PROJECTS-AND-PLUGINS.md](docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) |
+| **Gemini cá nhân (`@gmail.com`, 18+)** | Personal Gems chỉ đọc từ **17/11/2026**, xóa **16–17/12/2026** | Upload `lecture-slide-architect-v6.2.1.zip` vào **Gemini App Skills** → **2 bước Skill → Canvas** (Design-Ready Deck Brief → 1-click Google Slides/PDF/`.pptx`) hoặc **1 bước HTML Offline 0-CDN** | [01-GEMINI-APP-SKILLS.md](docs/guides/01-GEMINI-APP-SKILLS.md) |
+| **ChatGPT Web (Plus / Pro / Edu / Business)** | Custom GPTs ngừng **11/12/2026** | Cài **`chatgpt-plugin-lecture-slide-architect-v6.2.1.zip`** *(Skills-only `Read` — KHÔNG tự mount `.py` vào `/mnt/data/`; `.py` có sẵn trong ZIP để trích xuất tải lên khi cần)* → **(a)** upload `build_pptx_mini.py` chạy `--lint-only --strict` (22 cổng) + build `.pptx`/`.html`, **(b)** dựng ngay `deck.pptx` bằng `python-pptx` **theo hợp đồng từ JSON đã kiểm**, hoặc **(c)** xuất **Design-Ready Deck Brief** | [02-CHATGPT-PROJECTS-AND-PLUGINS.md](docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) |
 | **ChatGPT Web (Free / không bật Plugin)** | Custom GPTs ngừng **11/12/2026** | **ChatGPT Projects (tự chứa 100%, không cần `04b`)**: dán `SKILL.md` (`<= 7.500` ký tự) vào Instructions + upload đúng 5 tệp từ `ChatGPT-Project-Files/` (`01`, `02`, `03`, `04a`, `build_pptx_mini.py`) để `--lint-only --strict` & xuất thẳng `deck.pptx` + `slides.html` | [02-CHATGPT-PROJECTS-AND-PLUGINS.md](docs/guides/02-CHATGPT-PROJECTS-AND-PLUGINS.md) |
 | **Gemini Workspace Education (`.edu.vn`)** | Gems hoạt động đến **≥ 01/06/2027** (chưa bật App Skills) | Dùng nhánh tương thích **v4.5.1** qua thư mục công khai Drive `RELEASES_FOR_LECTURERS/GEM_EDU_KNOWLEDGE/` (4 file Knowledge) + mẹo **2 bước Gem → Canvas** | [03-GEMINI-EDU-AND-POWER-USERS.md](docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md) |
 | **Coding Agents** (Claude Code, Codex CLI/Desktop, Antigravity, Gemini CLI, Cursor) | Sẵn sàng ngay | Cài **Portable Skills-Only Plugin** từ `xuan2261/GEM_OUTLINE_JSON` → lint **22 gates** → `json2slides convert --format both` & `export --target ppt-master` | [03-GEMINI-EDU-AND-POWER-USERS.md](docs/guides/03-GEMINI-EDU-AND-POWER-USERS.md) |
 
 > **Gói phát hành cho giảng viên (0-code)** tại thư mục công khai [Google Drive `GEM_OUTLINE_JSON/RELEASES_FOR_LECTURERS/`](https://drive.google.com/drive/folders/10aYFoqF3qHQmeXa4JX196ncnNH54nfXO) (hoặc build bằng `npm run pack:skill`):
-> - **`lecture-slide-architect-v6.2.0.zip`** → dành cho **Gemini App Skills** (`SKILL.md` + 5 `references/` + `assets/slide-schema.json` ở gốc ZIP; không kèm script Python).
-> - **`chatgpt-plugin-lecture-slide-architect-v6.2.0.zip`** → dành cho **ChatGPT Web Plugin / `@plugin-creator` / Developer Portal** (`plugin.json` + `assets/icon.png` + `assets/logo.png` + `skills/lecture-slide-architect/`; OpenAI category `"Education & Research"`, `shortDescription` ≤ 30 chars, 3 `defaultPrompt` ≤ 128 chars; kèm `scripts/build_pptx_mini.py` để upload thủ công vào chat khi cần).
+> - **`lecture-slide-architect-v6.2.1.zip`** → dành cho **Gemini App Skills** (`SKILL.md` + 5 `references/` + `assets/slide-schema.json` ở gốc ZIP; không kèm script Python).
+> - **`chatgpt-plugin-lecture-slide-architect-v6.2.1.zip`** → dành cho **ChatGPT Web Plugin / `@plugin-creator` / Developer Portal** (`plugin.json` + `assets/icon.png` + `assets/logo.png` + `skills/lecture-slide-architect/`; OpenAI category `"Education & Research"`, `shortDescription` ≤ 30 chars, 3 `defaultPrompt` ≤ 128 chars; kèm `scripts/build_pptx_mini.py` để upload thủ công vào chat khi cần).
 > - **`ChatGPT-Project-Files/`** → bộ **tự chứa 6 tệp khớp byte với nguồn** (`SKILL.md`, `01..04a`, `build_pptx_mini.py`) cho **ChatGPT Projects** (vừa khít trần 5 file upload bản Free).
 
 ## Single Source of Truth (SSOT)
@@ -67,8 +67,8 @@ Chi tiết phân tách theo giai đoạn nằm trong [`skills/lecture-slide-arch
 ```bash
 npm run pack:skill
 # Xuất đồng thời:
-#   - dist/releases/lecture-slide-architect-v6.2.0.zip                (Gemini App Skills — SKILL.md ở gốc, không kèm Python script)
-#   - dist/releases/chatgpt-plugin-lecture-slide-architect-v6.2.0.zip (ChatGPT Web Plugin — plugin.json + assets/ + skills/)
+#   - dist/releases/lecture-slide-architect-v6.2.1.zip                (Gemini App Skills — SKILL.md ở gốc, không kèm Python script)
+#   - dist/releases/chatgpt-plugin-lecture-slide-architect-v6.2.1.zip (ChatGPT Web Plugin — plugin.json + assets/ + skills/)
 #   - dist/releases/ChatGPT-Project-Files/                            (6 tệp tự chứa cho ChatGPT Projects: SKILL.md, 01..04a, build_pptx_mini.py)
 ```
 
@@ -178,7 +178,7 @@ await pipeline.run('input.json', 'output');
 ```text
 GEM_OUTLINE_JSON/
 ├── .github/workflows/ci.yml          # GitHub Actions CI (Node 22 TS/skill/eval + Python 3.12 pytest/ruff)
-├── skills/lecture-slide-architect/   # Canonical v6.2.0 Agent Skill (SKILL.md <= 7.5k chars + 5 references/ + assets/slide-schema.json + scripts/build_pptx_mini.py)
+├── skills/lecture-slide-architect/   # Canonical v6.2.1 Agent Skill (SKILL.md <= 7.5k chars + 5 references/ + assets/slide-schema.json + scripts/build_pptx_mini.py)
 ├── plugin.json                       # Portable Skills-Only Plugin manifest (agent-plugins.org 1.0, OpenAI "Education & Research")
 ├── .agents/plugins/marketplace.json  # Codex CLI / ChatGPT Desktop plugin marketplace manifest
 ├── .claude-plugin/plugin.json        # Claude Code plugin manifest
