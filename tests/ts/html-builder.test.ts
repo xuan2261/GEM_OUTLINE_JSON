@@ -14,7 +14,7 @@ import {
   exportPptMasterHandoff,
   formatPptMasterHandoff,
 } from '../../src/slides/index.js';
-import { extractCorrectLetter } from '../../src/slides/html-builder.js';
+import { extractCorrectLetter, parseSequentialNumberedAnswers } from '../../src/slides/html-builder.js';
 import { hasLatexInlineMath, hasMathContent } from '../../src/slides/ppt-master-exporter.js';
 import { resolveChromiumPath } from '../../src/visual/html-generator.js';
 import { Pipeline } from '../../src/pipeline.js';
@@ -1807,6 +1807,53 @@ describe('Worker 3 html-builder, SVG sanitizer & ppt-master-exporter regressions
     const tEqEq = performance.now();
     expect(hasEquationWithMathOps('='.repeat(50000))).toBe(false);
     expect(performance.now() - tEqEq).toBeLessThan(30);
+  });
+
+  it('v6.3.0 [P1-1]: splits sequential numbered miniCheck answers without breaking mid-equation on "2³ = 8. 3."', async () => {
+    const rawAnswer =
+      '1. B – Không đồng bộ chỉ đưa CLK vào một Flip-Flop. 2. C – 2³ = 8. 3. A – Vòng hồi tiếp.';
+    const parsed = parseSequentialNumberedAnswers(rawAnswer);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.items).toHaveLength(3);
+    expect(parsed!.items[0]).toEqual({
+      num: '1',
+      text: 'B – Không đồng bộ chỉ đưa CLK vào một Flip-Flop.',
+    });
+    expect(parsed!.items[1]).toEqual({
+      num: '2',
+      text: 'C – 2³ = 8.',
+    });
+    expect(parsed!.items[2]).toEqual({
+      num: '3',
+      text: 'A – Vòng hồi tiếp.',
+    });
+
+    const deck: SlideData = {
+      deckName: 'P1-1 Equation Answer Split Test',
+      totalSlides: 1,
+      slides: [
+        {
+          slideNumber: 1,
+          title: 'Kiểm tra cuối giờ',
+          type: 'quiz',
+          layout: 'quiz-card',
+          bulletsOnSlide: [
+            '1. Đưa xung CLK chung hay nối tiếp?',
+            '2. Bộ đếm 3 Flip-Flop có bao nhiêu trạng thái?',
+            '3. Đâu là đặc trưng mạch dãy?',
+          ],
+          miniCheck: {
+            question: 'Chọn đáp án đúng cho 3 câu trên',
+            answer: rawAnswer,
+          },
+          sources: ['Bài 4'],
+        },
+      ],
+    };
+
+    const html = await new HtmlBuilder({ theme: 'education' }).build(deck);
+    expect(html).toContain('C – 2³ = 8.');
+    expect(html.match(/<li class="qa-answer-item">/g)).toHaveLength(3);
   });
 });
 

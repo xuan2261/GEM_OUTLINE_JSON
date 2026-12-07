@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Automated GEM Output Linter (v6.2.0 gates — 45-min default, 22 gates)
+ * Automated GEM Output Linter (v6.3.0 gates — 45-min default, 22 gates)
  *
  * Zero-dependency Node 22 ESM linter for Stage 3 Markdown prompts and
  * Stage 4A Universal JSON (batch wrapper `{ slides: [...] }` or full deck).
@@ -25,10 +25,10 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 // ---------------------------------------------------------------------------
-// Canonical v6.2.1 Shared Contract constants (45-min default)
+// Canonical v6.3.0 Shared Contract constants (45-min default)
 // ---------------------------------------------------------------------------
 
-export const LINTER_VERSION = 'v6.2.1 (45-min default)';
+export const LINTER_VERSION = 'v6.3.0 (45-min default)';
 
 export const DEFAULT_SESSION_MINUTES = 45;
 

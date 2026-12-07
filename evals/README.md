@@ -1,6 +1,6 @@
 # Golden Eval Set (`evals/golden/`)
 
-Canonical Stage 4A Universal JSON fixtures aligned with Canonical Agent Skill **v6.2.1** ([`../skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md)), Automated GEM Output Linter **22-gate contract** ([`../scripts/lint-gem-output.mjs`](../scripts/lint-gem-output.mjs)), Python mini-builder `--lint-only` mirror ([`../skills/lecture-slide-architect/scripts/build_pptx_mini.py`](../skills/lecture-slide-architect/scripts/build_pptx_mini.py)), the `json2slides` TypeScript CLI ([`../src/cli.ts`](../src/cli.ts)), and automated GitHub Actions CI ([`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
+Canonical Stage 4A Universal JSON fixtures aligned with Canonical Agent Skill **v6.3.0** ([`../skills/lecture-slide-architect/SKILL.md`](../skills/lecture-slide-architect/SKILL.md)), Automated GEM Output Linter **22-gate contract** ([`../scripts/lint-gem-output.mjs`](../scripts/lint-gem-output.mjs)), Python mini-builder `--lint-only` mirror ([`../skills/lecture-slide-architect/scripts/build_pptx_mini.py`](../skills/lecture-slide-architect/scripts/build_pptx_mini.py)), the `json2slides` TypeScript CLI ([`../src/cli.ts`](../src/cli.ts)), and automated GitHub Actions CI ([`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
 
 Default session curriculum: **1 buổi = 1 tiết = 45 phút** (`10–15` slides/buổi, hard cap `≤ 18`, 2 slides Check-Previous `check_previous_essay` → `check_previous_mcq`, `1` `purpose`, `6–11` Core, `1` `conclusion_guidance`; optional 90-min double-period override via `--session-minutes 90`: `20–30` slides, hard cap `≤ 35`).
 
@@ -8,13 +8,13 @@ Default session curriculum: **1 buổi = 1 tiết = 45 phút** (`10–15` slides
 
 | File | Format | Slides | Expected Lint (`--strict`) | Purpose |
 |------|--------|-------:|----------------------------|---------|
-| [`golden/he_thong_so_dem_45m_v6.stage4a.json`](golden/he_thong_so_dem_45m_v6.stage4a.json) | **Slim v6.2.1 Full Deck** (`defaultStyle`, `theme`, explicit `slides[].layout` across 5 archetypes, `layoutIntent.visualPercent` 45–65%, direct-speech `speakerNotes` ≥40 w/min) | 10 (`#1–10`) | `PASS` (0 errors, 0 warnings) | Complete 45-min *Điện tử số — Chương 1, Buổi 2 (Số nhị phân có dấu & Bù 2)*: Essay → MCQ → Purpose → 6 Core (`diagram`, `flowchart`, `comparison`, `table`, `process`, `quiz`) → Conclusion (`80%` academic visuals, `100%` populated `visualSpec`, `100%` distinct `renderDescription`, `100%` `visual.caption`, `4/6` callout boxes, `10/10` `notesPace`, `2/2` `teachingMoves`, `0` meta-talk) |
+| [`golden/he_thong_so_dem_45m_v6.stage4a.json`](golden/he_thong_so_dem_45m_v6.stage4a.json) | **Slim v6.2/v6.3 Full Deck** (`defaultStyle`, `theme`, explicit `slides[].layout` across 5 archetypes, `layoutIntent.visualPercent` 45–65%, direct-speech `speakerNotes` ≥40 w/min) | 10 (`#1–10`) | `PASS` (0 errors, 0 warnings) | Complete 45-min *Điện tử số — Chương 1, Buổi 2 (Số nhị phân có dấu & Bù 2)*: Essay → MCQ → Purpose → 6 Core (`diagram`, `flowchart`, `comparison`, `table`, `process`, `quiz`) → Conclusion (`80%` academic visuals, `100%` populated `visualSpec`, `100%` distinct `renderDescription`, `100%` `visual.caption`, `4/6` callout boxes, `10/10` `notesPace`, `2/2` `teachingMoves`, `0` meta-talk) |
 | [`golden/ky_thuat_xung_mini.stage4a.json`](golden/ky_thuat_xung_mini.stage4a.json) | Full deck (`deckName`, `totalSlides`, 6 explicit `layout` archetypes, 3 authored `visual.svg` technical figures, v4/v5 compat) | 6 (`#1–6`) | `PASS` (0 errors, 0 warnings) | Authentic *Kỹ thuật xung (K18000)* mini-deck testing `layout` variety (6/6), sanitizer-clean `visual.svg` (`3/3` `svgSafety` & `technicalFigure`: square pulse parameters, RC integrator circuit + waveforms, RC integrator vs differentiator branch diagram), `table` visuals, and `notesPace` (`6/6`) |
 | [`golden/batch1_he_thong_so_dem.stage4a.json`](golden/batch1_he_thong_so_dem.stage4a.json) | Stage 4A batch `{ "slides": [...] }` (v4/v5 compat + `visual.svg` cover) | 5 (`#1–5`) | `PASS` (0 errors, 0 warnings) | Authentic *Điện tử số — Chương 1, Buổi 1* batch 1 (`title`, `check_previous_essay` → `check_previous_mcq`, `concept`, `diagram`) with `visual.svg` pulse waveform cover and ≥40 w/min `speakerNotes` |
 | [`golden/batch2_he_thong_so_dem.stage4a.json`](golden/batch2_he_thong_so_dem.stage4a.json) | Stage 4A batch `{ "slides": [...] }` (v4/v5 compat) | 4 (`#6–9`) | `PASS` (0 errors, 0 warnings) | Continuation batch 2 (`mechanism`/`flowchart`, `table`, `exercise`, `conclusion_guidance`); pairs with batch 1 for `merge` (9 slides, `0 errors, 0 warnings` under `--strict`) |
 | [`golden/invalid_sample.stage4a.json`](golden/invalid_sample.stage4a.json) | Full deck (negative test) | 5 (`#1–5`) | `FAIL` (exit 1) | Deliberate violations: MCQ before Essay, invalid type `check_previous_essay_2`, invalid kind `icon`, empty `sources`, missing `altText`, `marginPx: 50`, short/empty `speakerNotes` |
 
-## 22 Automated Linter Gates ([`scripts/lint-gem-output.mjs`](../scripts/lint-gem-output.mjs) — v6.2.1)
+## 22 Automated Linter Gates ([`scripts/lint-gem-output.mjs`](../scripts/lint-gem-output.mjs) — v6.3.0)
 
 Zero-dependency Node 22 ESM linter (and stdlib-only Python mirror `build_pptx_mini.py --lint-only`) supporting **Stage 4A JSON** (**22 gates**, with `visualSpec` and `pedagogicalRichness` JSON-only) and **Stage 3 Markdown prompts** across structural, visual, safety, and pedagogical quality gates:
 
@@ -54,7 +54,7 @@ Run from repository root (also executed automatically in [`.github/workflows/ci.
 ### 1. Lint with Automated GEM Output Linter (TS & Python `--lint-only`)
 
 ```bash
-# Lint v6.2.1 45-min full-session & mini golden fixtures (strict mode, expects PASS & exit 0)
+# Lint v6.3.0 45-min full-session & mini golden fixtures (strict mode, expects PASS & exit 0)
 node scripts/lint-gem-output.mjs evals/golden/he_thong_so_dem_45m_v6.stage4a.json --strict --session-minutes 45
 node scripts/lint-gem-output.mjs evals/golden/ky_thuat_xung_mini.stage4a.json --strict --session-minutes 45
 

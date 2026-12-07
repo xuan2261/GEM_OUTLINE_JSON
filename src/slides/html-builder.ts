@@ -50,13 +50,13 @@ export interface HtmlBuildResult {
   bytes: number;
 }
 
-interface NormalizedTableData {
+export interface NormalizedTableData {
   title?: string;
   columns: string[];
   rows: string[][];
 }
 
-interface NormalizedListData {
+export interface NormalizedListData {
   title?: string;
   ordered: boolean;
   items: string[];
@@ -76,8 +76,8 @@ export const MCQ_OPTION_RE = /^[ \t]{0,12}([A-D])[.)][ \t]+([^\r\n\s][^\r\n]*)$/
 const LEADING_STEP_BADGE_RE = /^(?:câu\s*)?(\d{1,2})\s*(?:[.):]\s+|-\s+)(.+)$/i;
 const MCQ_ELIGIBLE_TYPES = new Set(['quiz', 'check_previous_mcq', 'exercise']);
 const EXPLICIT_ANSWER_LETTER_RE =
-  /(?:đáp án(?:\s+đúng)?(?:\s+là)?|(?:correct(?:\s+answer)?|answer)(?:\s+is)?)(?:\s*[:\-]\s*|\s+)([A-D])(?=\s*[.):,\-(]|\s|$)/i;
-const LEADING_ANSWER_LETTER_RE = /^\s*([A-D])(?:\s*[.):,\-(]|$)/i;
+  /(?:đáp án(?:\s+đúng)?(?:\s+là)?|(?:correct(?:\s+answer)?|answer)(?:\s+is)?)(?:\s*[:\-–—]\s*|\s+)([A-D])(?=\s*[.):,\-(–—]|\s|$)/i;
+const LEADING_ANSWER_LETTER_RE = /^\s*([A-D])(?:\s*[.):,\-(–—]|$)/i;
 const ALLOWED_SVG_FRAGMENT_RE = /^#[A-Za-z_][A-Za-z0-9_.:-]*$/;
 const ALLOWED_SVG_DATA_URI_RE = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]+$/i;
 const FALLBACK_SVG_MARKER_RE = /not available|Visual placeholder|Placeholder - Visual will be generated/i;
@@ -1049,7 +1049,7 @@ function buildPaletteCssVars(palette: ColorPalette): string {
   ].join(';');
 }
 
-function formatCellValue(value: unknown): string {
+export function formatCellValue(value: unknown): string {
   if (value === undefined || value === null) return '';
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
@@ -1070,7 +1070,7 @@ function formatCellValue(value: unknown): string {
   return String(value);
 }
 
-function extractTableVisualData(visual: SlideVisual): NormalizedTableData | null {
+export function extractTableVisualData(visual: SlideVisual): NormalizedTableData | null {
   const spec = visual.visualSpec;
   if (!spec || typeof spec !== 'object') return null;
 
@@ -1099,7 +1099,7 @@ function extractTableVisualData(visual: SlideVisual): NormalizedTableData | null
   return null;
 }
 
-function extractComparisonVisualData(visual: SlideVisual): NormalizedTableData | null {
+export function extractComparisonVisualData(visual: SlideVisual): NormalizedTableData | null {
   const spec = visual.visualSpec;
   if (!spec || typeof spec !== 'object') return null;
 
@@ -1173,7 +1173,7 @@ function extractComparisonVisualData(visual: SlideVisual): NormalizedTableData |
   return extractTableVisualData(visual);
 }
 
-function extractListVisualData(visual: SlideVisual): NormalizedListData | null {
+export function extractListVisualData(visual: SlideVisual): NormalizedListData | null {
   const spec = visual.visualSpec;
   if (!spec || typeof spec !== 'object') return null;
 
@@ -1241,6 +1241,46 @@ export function extractCorrectLetter(source: string): string | undefined {
     return leadingMatch[1].toUpperCase();
   }
   return undefined;
+}
+
+export function parseSequentialNumberedAnswers(answerText: string): {
+  preamble: string;
+  items: Array<{ num: string; text: string }>;
+} | null {
+  const trimmed = String(answerText ?? '').trim();
+  if (!trimmed) return null;
+
+  // Non-consuming delimiter lookbehind preserves the leading separator so skipping a non-sequential
+  // equation number (e.g. "2³ = 8. 3. A") never consumes the space before "3. ".
+  const multiNumRe = /(?<=^|[\s;\n])(?:Câu\s*)?(\d{1,2})[.:)]\s+/gi;
+  const matches = [...trimmed.matchAll(multiNumRe)];
+  const seqMatches: RegExpMatchArray[] = [];
+  let expectedNum = 1;
+  for (const m of matches) {
+    if (parseInt(m[1], 10) === expectedNum) {
+      seqMatches.push(m);
+      expectedNum++;
+    }
+  }
+
+  if (seqMatches.length < 2) {
+    return null;
+  }
+
+  const firstMatchIdx = seqMatches[0].index ?? 0;
+  const preamble = trimmed.slice(0, firstMatchIdx).trim();
+  const items: Array<{ num: string; text: string }> = [];
+  for (let i = 0; i < seqMatches.length; i++) {
+    const startIdx = (seqMatches[i].index ?? 0) + seqMatches[i][0].length;
+    const endIdx =
+      i + 1 < seqMatches.length ? (seqMatches[i + 1].index ?? trimmed.length) : trimmed.length;
+    const segText = trimmed.slice(startIdx, endIdx).replace(/[;\s]+$/, '').trim();
+    if (segText) {
+      items.push({ num: seqMatches[i][1], text: segText });
+    }
+  }
+
+  return items.length >= 2 ? { preamble, items } : null;
 }
 
 function parseMcqFromSlide(slide: SlideItem, bullets: string[]): ParsedMcq | null {
@@ -3238,50 +3278,26 @@ export class HtmlBuilder {
    */
   private renderFormattedAnswerBody(answerText: string, labelText: string): string {
     const trimmed = answerText.trim();
-    // Detect >= 2 sequentially numbered segments starting at 1: "1. ... 2. ...", "Câu 1: ... Câu 2: ..."
-    const multiNumRe = /(?:^|\s|;|\n)(?:Câu\s*)?(\d{1,2})[.:)]\s+/gi;
-    const matches = [...trimmed.matchAll(multiNumRe)];
-    const seqMatches: RegExpMatchArray[] = [];
-    let expectedNum = 1;
-    for (const m of matches) {
-      if (parseInt(m[1], 10) === expectedNum) {
-        seqMatches.push(m);
-        expectedNum++;
-      }
-    }
+    const parsedMulti = parseSequentialNumberedAnswers(trimmed);
 
-    if (seqMatches.length >= 2) {
-      const firstMatchIdx = seqMatches[0].index ?? 0;
-      const preamble = trimmed.slice(0, firstMatchIdx).trim();
-      const qaItems: Array<{ num: string; text: string }> = [];
-      for (let i = 0; i < seqMatches.length; i++) {
-        const startIdx = (seqMatches[i].index ?? 0) + seqMatches[i][0].length;
-        const endIdx =
-          i + 1 < seqMatches.length ? (seqMatches[i + 1].index ?? trimmed.length) : trimmed.length;
-        const segText = trimmed.slice(startIdx, endIdx).replace(/[;\s]+$/, '').trim();
-        if (segText) {
-          qaItems.push({ num: seqMatches[i][1], text: segText });
-        }
-      }
-      if (qaItems.length >= 2) {
-        const preambleHtml = preamble
-          ? `<div class="qa-answer-preamble">${escapeHtml(preamble)}</div>`
-          : '';
-        const itemsHtml = qaItems
-          .map(
-            (item) =>
-              `<li class="qa-answer-item">` +
-              `<span class="qa-answer-num">${escapeHtml(item.num)}</span>` +
-              `<span class="qa-answer-text">${escapeHtml(item.text)}</span>` +
-              `</li>`
-          )
-          .join('');
-        return (
-          `<div class="qa-answer-header"><strong>${escapeHtml(labelText)}</strong></div>` +
-          preambleHtml +
-          `<ol class="qa-answer-list">${itemsHtml}</ol>`
-        );
-      }
+    if (parsedMulti) {
+      const preambleHtml = parsedMulti.preamble
+        ? `<div class="qa-answer-preamble">${escapeHtml(parsedMulti.preamble)}</div>`
+        : '';
+      const itemsHtml = parsedMulti.items
+        .map(
+          (item) =>
+            `<li class="qa-answer-item">` +
+            `<span class="qa-answer-num">${escapeHtml(item.num)}</span>` +
+            `<span class="qa-answer-text">${escapeHtml(item.text)}</span>` +
+            `</li>`
+        )
+        .join('');
+      return (
+        `<div class="qa-answer-header"><strong>${escapeHtml(labelText)}</strong></div>` +
+        preambleHtml +
+        `<ol class="qa-answer-list">${itemsHtml}</ol>`
+      );
     }
 
     // Also handle multi-line newline-separated answers

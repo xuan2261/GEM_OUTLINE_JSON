@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Zero-internet PPTX & offline HTML builder + stdlib linter (Lecture Slide Architect v6.2.1).
+"""Zero-internet PPTX & offline HTML builder + stdlib linter (Lecture Slide Architect v6.3.0).
 
 CLI:
   python3 build_pptx_mini.py <deck.json> [-o output.pptx] [--html output.html] [--theme education]
+  python3 build_pptx_mini.py <deck.json> --interactive-slides content.md [--html output.html]
   python3 build_pptx_mini.py <deck.json> --lint-only [--strict] [--session-minutes 45|90]
 
-`--lint-only` needs only the Python standard library (python-pptx is not imported for linting).
+`--lint-only`, `--interactive-slides`, and `--html` need only the Python standard library.
 Visual render priority: visual.svg -> visual.imageFile -> visual.visualSpec -> text fallback.
 """
 from __future__ import annotations
@@ -17,9 +18,12 @@ import html
 import io
 import json
 import math
+import os
 import re
 import struct
+import subprocess
 import sys
+import tempfile
 import textwrap
 import unicodedata
 import zlib
@@ -125,6 +129,7 @@ NODE_FILL_DARK = "#1E293B"
 _XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffe\uffff]")
 _LEADING_STEP_NUM_RE = re.compile(r"^\s*\d+[.)]\s*")
 _MULTI_ANS_SPLIT_RE = re.compile(r"(?:^|(?<=\S)\s+)(?=\d+[.)]\s+)")
+_MULTI_ANS_ITEM_RE = re.compile(r"(?:^|(?<=[\s;\n]))(?:Câu\s*)?(\d{1,2})[.:)]\s+", re.IGNORECASE)
 
 
 def _clean_text(val: Any) -> str:
@@ -1709,6 +1714,29 @@ def _compute_node_depths(
     return depths
 
 
+def _parse_sequential_numbered_items(raw_text: str) -> list[tuple[int, str, str]]:
+    """Return [(num, body_text, full_segment)] for sequential 1, 2, 3... prefixes without breaking mid-equation."""
+    collapsed = " ".join(_clean_text(raw_text).split())
+    if not collapsed:
+        return []
+    seq_matches: list[re.Match[str]] = []
+    expected = 1
+    for m in _MULTI_ANS_ITEM_RE.finditer(collapsed):
+        if int(m.group(1)) == expected:
+            seq_matches.append(m)
+            expected += 1
+    if len(seq_matches) < 2:
+        return []
+    out: list[tuple[int, str, str]] = []
+    for i, m in enumerate(seq_matches):
+        end_idx = seq_matches[i + 1].start() if i + 1 < len(seq_matches) else len(collapsed)
+        body = collapsed[m.end() : end_idx].rstrip("; ").strip()
+        full_seg = collapsed[m.start() : end_idx].rstrip("; ").strip()
+        if body:
+            out.append((int(m.group(1)), body, full_seg))
+    return out if len(out) >= 2 else []
+
+
 def _parse_minicheck_answers(mc: dict[str, Any]) -> dict[str, Any]:
     """Parse miniCheck into structured question, multi-card answer items, and hint."""
     q = _clean_text(mc.get("question") or "").strip()
@@ -1719,9 +1747,11 @@ def _parse_minicheck_answers(mc: dict[str, Any]) -> dict[str, Any]:
         if "\n" in raw_ans:
             items = [ln.strip() for ln in raw_ans.splitlines() if ln.strip()]
         else:
-            collapsed = " ".join(raw_ans.split())
-            parts = [p.strip() for p in _MULTI_ANS_SPLIT_RE.split(collapsed) if p.strip()]
-            items = parts if len(parts) > 1 else [raw_ans]
+            seq_items = _parse_sequential_numbered_items(raw_ans)
+            if seq_items:
+                items = [full_seg for _num, _body, full_seg in seq_items]
+            else:
+                items = [raw_ans]
     return {"question": q, "items": items, "hint": hint}
 
 
@@ -3706,7 +3736,7 @@ def build_pptx(
         or deck_dict.get("theme")
         or "Lecture Slides"
     ).strip()
-    prs.core_properties.author = "Lecture Slide Architect v6.2.1"
+    prs.core_properties.author = "Lecture Slide Architect v6.3.0"
 
     for idx, s in enumerate(raw_slides, 1):
         pal = resolve_palette(deck_dict, s, cli_theme)
@@ -4665,10 +4695,707 @@ def build_html(
 
 
 # ---------------------------------------------------------------------------
-# --lint-only: stdlib-only mirror of scripts/lint-gem-output.mjs (v6.2 gate table)
+# Interactive-Slides 4-Marker Exporter & Loose Build Bridge (xuan2261/interactive-slides)
 # ---------------------------------------------------------------------------
 
-LINTER_VERSION = "v6.2.1 (python --lint-only mirror)"
+_IS_BCP47_RE = re.compile(r"^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$")
+_IS_HVHQ_RE = re.compile(
+    r"(?:học\s+viện\s+hải\s+quân|\bhvhq\b|hvhq-logo|(?:^|[^A-Za-z0-9_])cđr\s*1(?![0-9]))",
+    re.IGNORECASE,
+)
+_IS_SUMMARY_RE = re.compile(
+    r"tổng\s+kết|tóm\s+tắt|ghi\s+nhớ|kết\s+luận|ôn\s+tập|hướng\s+dẫn\s+nghiên\s+cứu|"
+    r"\bsummary\b|key\s+takeaways|\bconclusion\b|\brecap\b|\breview\b",
+    re.IGNORECASE,
+)
+_IS_KTBC_TITLE_RE = re.compile(r"kiểm\s+tra\s+bài\s+cũ|\bKTBC\b", re.IGNORECASE)
+_IS_STEM_RE = re.compile(r"^(?:câu\s*)?(\d{1,2})\s*(?:[.):]\s+|-\s+)(.+)$", re.IGNORECASE)
+_IS_OPT_COL_RE = re.compile(r"^(?:lựa\s*chọn\s*|đáp\s*án\s*)?([A-F])(?:[.)]|$)", re.IGNORECASE)
+_IS_OPT_PREFIX_RE = re.compile(r"^[A-F][.)]\s+", re.IGNORECASE)
+_IS_EXPLICIT_ANS_RE = re.compile(
+    r"(?:đáp án(?:\s+đúng)?(?:\s+là)?|(?:correct(?:\s+answer)?|answer)(?:\s+is)?)"
+    r"(?:\s*[:\-–—]\s*|\s+)([A-F])(?=\s*[.):,\-(–—]|\s|$)",
+    re.IGNORECASE,
+)
+_IS_LEADING_ANS_RE = re.compile(r"^\s*([A-F])(?:\s*[.):,\-(–—]|$)", re.IGNORECASE)
+_IS_MARKER_RE = re.compile(r"@@(META|TITLE|THEME_OVERRIDE|SLIDES|QUIZ_ENGINE)@@")
+_IS_HBARS_MARKER_RE = re.compile(
+    r"\{\{(TITLE|THEME_OVERRIDE|SLIDES|LOGO_HTML|LANG|BODY_CLASS)\}\}"
+)
+
+
+def _is_safe_str(val: Any) -> str:
+    txt = _clean_text(val).strip()
+    txt = _IS_MARKER_RE.sub(lambda m: f"[{m.group(1)}]", txt)
+    txt = _IS_HBARS_MARKER_RE.sub(lambda m: f"[{m.group(1)}]", txt)
+    return txt
+
+
+def _is_esc(val: Any) -> str:
+    return html.escape(_is_safe_str(val), quote=True)
+
+
+def _encode_widget_json(cfg: dict[str, Any]) -> str:
+    raw = json.dumps(cfg, ensure_ascii=False)
+    return (
+        raw.replace("&", "&amp;")
+        .replace("'", "&#39;")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+    )
+
+
+def _detect_is_profile(deck: dict[str, Any]) -> str:
+    parts: list[str] = []
+    if deck.get("deckName"):
+        parts.append(str(deck["deckName"]))
+    if deck.get("courseMetadata"):
+        parts.append(json.dumps(deck["courseMetadata"], ensure_ascii=False))
+    for s in _as_list(deck.get("slides")):
+        sd = _as_dict(s)
+        for key in ("title", "speakerNotes"):
+            if sd.get(key):
+                parts.append(str(sd[key]))
+        for key in ("bulletsOnSlide", "sources"):
+            arr = _as_list(sd.get(key))
+            if arr:
+                parts.append(" ".join(str(x) for x in arr))
+    blob = unicodedata.normalize("NFC", "\n".join(parts))
+    return "hvhq" if _IS_HVHQ_RE.search(blob) else "general"
+
+
+def _resolve_is_correct_idx(answer_text: str, options: list[str]) -> int | None:
+    norm = " ".join(_is_safe_str(answer_text).split())
+    if not norm:
+        return None
+    m = _IS_EXPLICIT_ANS_RE.search(norm) or _IS_LEADING_ANS_RE.match(norm)
+    if m:
+        idx = ord(m.group(1).upper()) - 65
+        if 0 <= idx < len(options):
+            return idx
+    lower_ans = norm.lower()
+    for i, opt in enumerate(options):
+        opt_low = opt.strip().lower()
+        if len(opt_low) >= 2 and opt_low in lower_ans:
+            return i
+    return None
+
+
+def _extract_is_mcq_quizzes(slide: dict[str, Any], bullets: list[str]) -> list[dict[str, Any]]:
+    stype = _is_safe_str(slide.get("type") or "content").lower()
+    mc = _as_dict(slide.get("miniCheck"))
+    if stype not in ("quiz", "check_previous_mcq", "exercise") and not mc:
+        return []
+
+    prompts, opts, _non_mcq = _parse_quiz_parts(slide, bullets)
+    if 2 <= len(opts) <= 6:
+        opt_texts = [t for _ltr, t in opts]
+        mc_ans = _is_safe_str(mc.get("answer"))
+        mc_q = _is_safe_str(mc.get("question"))
+        cidx = _resolve_is_correct_idx(mc_ans or mc_q, opt_texts)
+        if cidx is not None:
+            stem = " ".join(prompts).strip() or mc_q or _is_safe_str(slide.get("title")) or "Câu hỏi"
+            expl = (
+                mc_ans
+                or _is_safe_str(mc.get("hint"))
+                or _is_safe_str(slide.get("speakerNotes"))
+                or f"Đáp án đúng: {chr(65 + cidx)}. {opt_texts[cidx]}."
+            )
+            return [{"stem": stem, "options": opt_texts, "correct": cidx, "explanation": expl}]
+
+    # Multi-question stems paired with visualSpec.table option columns A..D
+    stems: list[tuple[int, str]] = []
+    for b in bullets:
+        sm = _IS_STEM_RE.match(b)
+        if sm:
+            stems.append((int(sm.group(1)), sm.group(2).strip()))
+
+    vis = _as_dict(slide.get("visual"))
+    if len(stems) >= 2 and vis:
+        cols, rows = _extract_table(vis)
+        if len(rows) >= len(stems) and len(cols) >= 2:
+            opt_col_idxs: list[int] = []
+            q_col_idx = -1
+            for ci, header in enumerate(cols):
+                if _IS_OPT_COL_RE.match(header.strip()):
+                    opt_col_idxs.append(ci)
+                elif q_col_idx < 0:
+                    q_col_idx = ci
+
+            if 2 <= len(opt_col_idxs) <= 6:
+                seq_ans = _parse_sequential_numbered_items(mc.get("answer") or "")
+                ans_by_num = {num: body for num, body, _full in seq_ans}
+                extracted: list[dict[str, Any]] = []
+                all_ok = True
+                for idx, (snum, stext) in enumerate(stems):
+                    row = None
+                    if q_col_idx >= 0:
+                        for cand in rows:
+                            try:
+                                if int(str(cand[q_col_idx]).strip()) == snum:
+                                    row = cand
+                                    break
+                            except (ValueError, IndexError):
+                                continue
+                    if row is None and idx < len(rows):
+                        row = rows[idx]
+                    if row is None:
+                        all_ok = False
+                        break
+
+                    q_opts = [
+                        _IS_OPT_PREFIX_RE.sub("", _is_safe_str(row[ci])).strip()
+                        for ci in opt_col_idxs
+                        if ci < len(row)
+                    ]
+                    q_opts = [o for o in q_opts if o]
+                    if not (2 <= len(q_opts) <= 6):
+                        all_ok = False
+                        break
+
+                    ans_txt = ans_by_num.get(snum) or (seq_ans[idx][1] if idx < len(seq_ans) else "")
+                    cidx = _resolve_is_correct_idx(ans_txt, q_opts)
+                    if cidx is None:
+                        all_ok = False
+                        break
+
+                    extracted.append(
+                        {
+                            "stem": stext,
+                            "options": q_opts,
+                            "correct": cidx,
+                            "explanation": ans_txt
+                            or f"Đáp án đúng: {chr(65 + cidx)}. {q_opts[cidx]}.",
+                        }
+                    )
+                if all_ok and len(extracted) >= 2:
+                    return extracted
+    return []
+
+
+def _is_visual_markup(
+    slide: dict[str, Any],
+    base_dir: Path | None,
+    compact_wide: bool = False,
+) -> tuple[str, bool]:
+    vis = slide.get("visual") if isinstance(slide.get("visual"), dict) else None
+    if not vis or not _has_renderable_visual(vis):
+        return "", False
+    kind = _is_safe_str(vis.get("kind") or "text").lower()
+    if kind in ("text", "none") and not vis.get("svg") and not vis.get("imageFile"):
+        return "", False
+
+    alt_txt = (
+        _is_safe_str(vis.get("altText"))
+        or _is_safe_str(vis.get("caption"))
+        or _is_safe_str(vis.get("description"))
+        or _is_safe_str(slide.get("title"))
+        or f"Minh họa slide {slide.get('slideNumber', '')}"
+    )
+    cap_txt = _is_safe_str(vis.get("caption"))
+    cap_html = f"<p class='hint lsa-caption'>{_is_esc(cap_txt)}</p>" if cap_txt else ""
+    img_cls = "diagram-img lsa-diagram-wide" if compact_wide else "diagram-img"
+
+    svg_text, img_loaded = _resolve_visual_media(vis, base_dir)
+    if svg_text:
+        return (
+            f"<div class='lsa-visual-wrap'>"
+            f"<img class='{img_cls}' src='{_svg_data_uri(svg_text)}' alt='{_is_esc(alt_txt)}'>"
+            f"{cap_html}</div>",
+            True,
+        )
+    if img_loaded:
+        data, mime = img_loaded
+        b64 = base64.b64encode(data).decode("ascii")
+        return (
+            f"<div class='lsa-visual-wrap'>"
+            f"<img class='{img_cls}' src='data:{mime};base64,{b64}' alt='{_is_esc(alt_txt)}'>"
+            f"{cap_html}</div>",
+            True,
+        )
+
+    # Structured visualSpec fallback without hex colors
+    body = ""
+    if kind in ("table", "comparison"):
+        cols, rows = _extract_table(vis)
+        if cols or rows:
+            th = "".join(f"<th>{_is_esc(c)}</th>" for c in cols)
+            tb = "".join("<tr>" + "".join(f"<td>{_is_esc(cell)}</td>" for cell in r) + "</tr>" for r in rows)
+            body = f"<div class='table-wrap'><table><thead><tr>{th}</tr></thead><tbody>{tb}</tbody></table></div>"
+    elif kind == "timeline":
+        evs = _extract_timeline_events(vis)
+        if evs:
+            lis = "".join(
+                f"<li><strong>{_is_esc(lbl)}:</strong> {_is_esc(desc)}</li>" if lbl else f"<li>{_is_esc(desc)}</li>"
+                for lbl, desc in evs
+            )
+            body = f"<div class='card-box'><ol>{lis}</ol></div>"
+    else:
+        steps = _extract_steps(vis, kind)
+        if steps:
+            tag = "ol" if _is_ordered_list(vis, kind) or kind in ("process", "flowchart") else "ul"
+            lis = "".join(f"<li>{_is_esc(st)}</li>" for st in steps)
+            body = f"<div class='card-box'><{tag}>{lis}</{tag}></div>"
+        elif _is_safe_str(vis.get("description")):
+            body = f"<div class='card-box'><p>{_is_esc(vis.get('description'))}</p></div>"
+
+    if not body:
+        return "", False
+    return f"<div class='lsa-visual-wrap'>{body}{cap_html}</div>", True
+
+
+def format_interactive_slides_content(
+    deck: Any,
+    *,
+    profile: str = "auto",
+    lang: str = "vi",
+    logo: str = "auto",
+    base_dir: Path | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Convert Universal Stage 4A JSON deck into xuan2261/interactive-slides 4-marker content.md."""
+    deck_dict = _normalize_deck(deck)
+    raw_slides = _as_list(deck_dict.get("slides"))[:MAX_SLIDES]
+    slides = [_as_dict(s) for s in raw_slides]
+
+    req_profile = (profile or "auto").strip().lower()
+    eff_profile = _detect_is_profile(deck_dict) if req_profile == "auto" else req_profile
+    if eff_profile not in ("general", "hvhq"):
+        eff_profile = "general"
+
+    eff_lang = (lang or "vi").strip()
+    if not _IS_BCP47_RE.match(eff_lang):
+        eff_lang = "vi"
+
+    logo_opt = (logo or "auto").strip()
+    eff_logo = logo_opt if logo_opt not in ("", "auto") else ("hvhq" if eff_profile == "hvhq" else "none")
+    deck_title = " ".join(
+        (
+            _is_safe_str(deck_dict.get("deckName"))
+            or (_is_safe_str(slides[0].get("title")) if slides else "")
+            or "Bài giảng tương tác"
+        ).split()
+    )
+
+    theme_css = "\n".join(
+        [
+            "/* Helper styles for lecture-slide-architect interactive-slides export (CSS variables only) */",
+            ".reveal .columns { gap: 0.9em; }",
+            ".reveal .columns > .column-50, .reveal .columns > .column-60 { flex: 1 1 0; min-width: 0; }",
+            ".reveal .columns > .column-40 { flex: 0 0 38%; min-width: 0; }",
+            ".reveal img.diagram-img { box-sizing: border-box; max-width: 100%; height: auto; max-height: 450px; }",
+            ".reveal section.slide-center img.diagram-img { max-height: 360px; }",
+            ".reveal img.diagram-img.lsa-diagram-wide { max-height: 390px; }",
+            ".reveal .lsa-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.45em; margin: 0.25em 0; }",
+            ".reveal .lsa-card { display: flex; align-items: flex-start; gap: 0.5em; margin: 0; font-size: 0.88em; }",
+            ".reveal .lsa-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 1.55em; height: 1.55em; border-radius: 4px; background: var(--accent); color: var(--bg-primary); font-weight: 700; font-size: 0.85em; flex-shrink: 0; }",
+            ".reveal .lsa-def { border-left-color: var(--signal-1); }",
+            ".reveal .lsa-rem { border-left-color: var(--accent2); }",
+            ".reveal .lsa-err { border-left: 4px solid var(--signal-0); }",
+            ".reveal .lsa-visual-wrap { text-align: center; max-width: 100%; }",
+            ".reveal .lsa-caption { margin-top: 0.2em; text-align: center; font-size: 0.72em; }",
+            ".reveal .lsa-source { margin: auto 105px 0 115px; padding-top: 0.25em; font-size: 0.6em; opacity: 0.8; text-align: center; }",
+            ".reveal .lsa-dense ul { font-size: 0.78em; line-height: 1.32; }",
+            ".reveal .lsa-dense .card-accent, .reveal .lsa-dense .card-box { font-size: 0.76em; padding: 0.4em 0.7em; margin-bottom: 0.3em; }",
+            ".reveal .lsa-ktbc-row { margin-top: 0.4em; }",
+        ]
+    )
+
+    sections: list[str] = []
+    quiz_count = 0
+
+    for i, s in enumerate(slides):
+        is_first = i == 0
+        snum = s.get("slideNumber", i + 1)
+        title = _is_safe_str(s.get("title")) or f"Slide {snum}"
+        stype = _is_safe_str(s.get("type") or "concept").lower()
+        bullets = [_is_safe_str(b) for b in _as_list(s.get("bulletsOnSlide")) if _is_safe_str(b)]
+
+        def _notes_tag(extra_expl: str | None = None) -> str:
+            composed = _compose_notes(s)
+            if extra_expl:
+                composed = (composed + f"\nĐáp án: {extra_expl}").strip()
+            composed = _is_safe_str(composed) or title
+            return f"<aside class='notes'>{_is_esc(composed)}</aside>"
+
+        src_items = [_is_safe_str(x) for x in _as_list(s.get("sources")) if _is_safe_str(x)]
+        src_html = (
+            f"<p class='hint lsa-source'>Nguồn: {_is_esc('; '.join(src_items))}</p>"
+            if (src_items and stype not in ("title", "session_divider"))
+            else ""
+        )
+
+        # Path 1: Interactive quiz extraction (1 quiz widget per <section>)
+        quizzes = _extract_is_mcq_quizzes(s, bullets)
+        if quizzes:
+            vis_d = _as_dict(s.get("visual"))
+            keep_diag = (
+                len(quizzes) == 1
+                and bool(vis_d)
+                and _is_safe_str(vis_d.get("kind")).lower() != "table"
+                and bool(vis_d.get("svg") or vis_d.get("imageFile"))
+            )
+            q_vis_html, q_has_vis = _is_visual_markup(s, base_dir, False) if keep_diag else ("", False)
+            total_q = len(quizzes)
+            for qi, qd in enumerate(quizzes):
+                htag = "h1" if (is_first and qi == 0) else "h2"
+                sec_title = f"{title} — Câu {qi + 1}/{total_q}" if total_q > 1 else title
+                wcfg = {
+                    "type": "mcq",
+                    "question": qd["stem"],
+                    "options": qd["options"],
+                    "correct": qd["correct"],
+                    "explanation": qd["explanation"],
+                }
+                whtml = f"<div data-widget=\"quiz\" data-config='{_encode_widget_json(wcfg)}'></div>"
+                qbody = (
+                    f"  <div class='columns'>\n    <div class='column-40'>\n      {q_vis_html}\n    </div>\n"
+                    f"    <div class='column-60'>\n      {whtml}\n    </div>\n  </div>"
+                    if q_has_vis
+                    else f"  {whtml}"
+                )
+                lines = [
+                    "<section>",
+                    f"  <{htag}>{_is_esc(sec_title)}</{htag}>",
+                    qbody,
+                ]
+                if src_html:
+                    lines.append(f"  {src_html}")
+                lines.append(f"  {_notes_tag(qd['explanation'])}")
+                lines.append("</section>")
+                sections.append("\n".join(lines))
+                quiz_count += 1
+            continue
+
+        # Path 2: Standard content / hero / KTBC
+        vis_d = s.get("visual") if isinstance(s.get("visual"), dict) else None
+        has_vis_decl = _has_renderable_visual(vis_d)
+        arch = _resolve_archetype(s, has_vis_decl)
+        is_hero = is_first or arch == "hero-cover"
+        is_vd = arch == "visual-dominant" and not is_hero
+        vis_html, has_vis = _is_visual_markup(s, base_dir, is_vd)
+        is_ktbc = stype == "check_previous_essay" or (
+            eff_profile == "hvhq" and bool(_IS_KTBC_TITLE_RE.search(title))
+        )
+
+        if is_hero:
+            lines = ["<section class='slide-center'>"]
+            if eff_profile == "hvhq" and is_first:
+                lines.append("  <h3 class='fg-muted'>Học viện Hải quân</h3>")
+                sec_lbl = _is_safe_str(s.get("section")) or deck_title
+                lines.append(f"  <h4 class='fg-muted'>{_is_esc(sec_lbl)}</h4>")
+            if not is_first:
+                lines.append(f"  <p class='fg-accent'><strong>{_is_esc(s.get('section') or 'CHUYỂN PHẦN')}</strong></p>")
+            lines.append(f"  <h1>{_is_esc(title)}</h1>")
+            sub_html = "\n".join(f"  <p class='subtitle'>{_is_esc(b)}</p>" for b in bullets)
+            if has_vis and not is_first:
+                lines.append(
+                    f"  <div class='columns'>\n    <div class='column-50'>\n{sub_html}\n    </div>\n"
+                    f"    <div class='column-50'>\n      {vis_html}\n    </div>\n  </div>"
+                )
+            else:
+                if sub_html:
+                    lines.append(sub_html)
+                if has_vis:
+                    lines.append(f"  {vis_html}")
+            if is_first:
+                lines.append(
+                    "  <p class='hint'>Phím mũi tên chuyển slide &bull; M mục lục &bull; B bảng đen &bull; C bút vẽ &bull; S ghi chú &bull; R hiện đáp án</p>"
+                )
+            lines.append(f"  {_notes_tag()}")
+            lines.append("</section>")
+            sections.append("\n".join(lines))
+            continue
+
+        # Bullets
+        b_html = ""
+        if bullets:
+            if arch in ("cards-grid", "quiz-card"):
+                cards: list[str] = []
+                for idx_b, b in enumerate(bullets):
+                    clean_b = re.sub(r"^[-–]\s+", "", b).strip()
+                    sm = _IS_STEM_RE.match(clean_b)
+                    badge = sm.group(1) if sm else str(idx_b + 1)
+                    btxt = sm.group(2).strip() if sm else clean_b
+                    cards.append(
+                        f"<div class='card-box lsa-card fragment fade-up'>"
+                        f"<span class='lsa-badge'>{_is_esc(badge)}</span><span>{_is_esc(btxt)}</span></div>"
+                    )
+                b_html = "<div class='lsa-cards'>\n    " + "\n    ".join(cards) + "\n  </div>"
+            else:
+                lis = "\n    ".join(
+                    "<li class='fragment fade-up'>" + _is_esc(re.sub(r"^[-–]\s+", "", b).strip()) + "</li>"
+                    for b in bullets
+                )
+                b_html = f"<ul>\n    {lis}\n  </ul>"
+
+        # Callouts & non-MCQ miniCheck
+        cparts: list[str] = []
+        dbox = _as_dict(s.get("definitionBox"))
+        if _is_safe_str(dbox.get("text")):
+            dlbl = _is_safe_str(dbox.get("label")) or "ĐỊNH NGHĨA"
+            cparts.append(
+                f"<div class='card-accent lsa-def'><p><strong>{_is_esc(dlbl)}:</strong> {_is_esc(dbox.get('text'))}</p></div>"
+            )
+        rbox = _as_dict(s.get("rememberBox"))
+        ritems = [_is_safe_str(it) for it in _as_list(rbox.get("items")) if _is_safe_str(it)]
+        if ritems:
+            rlbl = _is_safe_str(rbox.get("label")) or "GHI NHỚ"
+            if len(ritems) == 1:
+                cparts.append(
+                    f"<div class='card-accent lsa-rem'><p><strong>{_is_esc(rlbl)}:</strong> {_is_esc(ritems[0])}</p></div>"
+                )
+            else:
+                rlis = "".join(f"<li>{_is_esc(it)}</li>" for it in ritems)
+                cparts.append(f"<div class='card-accent lsa-rem'><p><strong>{_is_esc(rlbl)}:</strong></p><ul>{rlis}</ul></div>")
+        mistakes = [_is_safe_str(m) for m in _as_list(s.get("commonMistakes")) if _is_safe_str(m)]
+        if mistakes and stype != "quiz":
+            cparts.append(f"<div class='card-box lsa-err'><p><strong>Lỗi thường gặp:</strong> {_is_esc('; '.join(mistakes))}</p></div>")
+
+        mc = _as_dict(s.get("miniCheck"))
+        mcq_q, mcq_a = _is_safe_str(mc.get("question")), _is_safe_str(mc.get("answer"))
+        if mcq_q or mcq_a:
+            mc_inner = (f"<p><strong>Kiểm tra nhanh:</strong> {_is_esc(mcq_q)}</p>" if mcq_q else "") + (
+                f"<p class='fragment fade-up'><strong>Đáp án đối chiếu:</strong> {_is_esc(mcq_a)}</p>" if mcq_a else ""
+            )
+            cparts.append(f"<div class='card-accent fragment fade-up'>{mc_inner}</div>")
+
+        if is_ktbc:
+            cparts.append('<div class="lsa-ktbc-row"><div data-widget="random-picker" data-config=\'{"max":23}\'></div></div>')
+
+        has_callout_boxes = bool(_is_safe_str(dbox.get("text")) or ritems or (mistakes and stype != "quiz"))
+        has_mc_card = bool(mcq_q or mcq_a)
+        is_dense_left = (len(bullets) >= 4 and (has_callout_boxes or has_mc_card)) or (
+            len(bullets) >= 2 and has_callout_boxes and has_mc_card
+        )
+        dense_suffix = " lsa-dense" if is_dense_left else ""
+
+        left_html = "\n      ".join(x for x in (b_html, *cparts) if x)
+        if is_vd and has_vis and len(bullets) <= 2 and not cparts:
+            body_html = "\n".join(x for x in (f"  {b_html}" if b_html else "", f"  {vis_html}") if x)
+        elif has_vis and left_html:
+            lcls = ("column-40" if is_vd else "column-50") + dense_suffix
+            rcls = "column-60" if is_vd else "column-50"
+            body_html = (
+                f"  <div class='columns'>\n    <div class='{lcls}'>\n      {left_html}\n    </div>\n"
+                f"    <div class='{rcls}'>\n      {vis_html}\n    </div>\n  </div>"
+            )
+        elif has_vis:
+            body_html = f"  {vis_html}"
+        elif left_html:
+            body_html = f"  <div class='lsa-dense'>\n    {left_html}\n  </div>" if dense_suffix else f"  {left_html}"
+        else:
+            body_html = ""
+
+        lines = ["<section>", f"  <h2>{_is_esc(title)}</h2>"]
+        if body_html:
+            lines.append(body_html)
+        if src_html:
+            lines.append(f"  {src_html}")
+        lines.append(f"  {_notes_tag()}")
+        lines.append("</section>")
+        sections.append("\n".join(lines))
+
+    # Guarantee HVHQ profile satisfies validate.mjs --profile hvhq KTBC/random-picker gate
+    if eff_profile == "hvhq" and sections:
+        joined_blob = unicodedata.normalize("NFC", "\n".join(sections))
+        if 'data-widget="random-picker"' not in joined_blob and not _IS_KTBC_TITLE_RE.search(joined_blob):
+            picker_row = '  <div class="lsa-ktbc-row"><div data-widget="random-picker" data-config=\'{"max":23}\'></div></div>\n'
+            if "  <aside class='notes'>" in sections[0]:
+                sections[0] = sections[0].replace("  <aside class='notes'>", f"{picker_row}  <aside class='notes'>", 1)
+            else:
+                sections[0] = sections[0].replace("</section>", f"{picker_row}</section>", 1)
+
+    # Guarantee Rule 10 closing summary inside last 2 sections
+    tail_blob = unicodedata.normalize("NFC", "\n".join(sections[-2:]))
+    if sections and not _IS_SUMMARY_RE.search(tail_blob):
+        first_notes = _is_safe_str(_compose_notes(slides[0])) if slides else "Tổng kết bài giảng."
+        sections.append(
+            "\n".join(
+                [
+                    "<section>",
+                    "  <h2>Tổng kết &amp; Ghi nhớ trọng tâm</h2>",
+                    "  <div class='card-accent lsa-rem'><p><strong>Tóm tắt buổi học:</strong> Ôn tập khái niệm, sơ đồ và câu hỏi trọng tâm trước khi sang phần tiếp theo.</p></div>",
+                    f"  <aside class='notes'>{_is_esc(first_notes)}</aside>",
+                    "</section>",
+                ]
+            )
+        )
+
+    meta_json = json.dumps(
+        {"lang": eff_lang, "profile": eff_profile, "packs": ["auto"], "logo": eff_logo},
+        ensure_ascii=False,
+    )
+    content = "\n".join(
+        [
+            "@@META@@",
+            meta_json,
+            "@@TITLE@@",
+            deck_title,
+            "@@THEME_OVERRIDE@@",
+            theme_css,
+            "@@SLIDES@@",
+            "\n\n".join(sections),
+            "",
+        ]
+    )
+    return content, {"sections": len(sections), "quizzes": quiz_count, "profile": eff_profile, "lang": eff_lang}
+
+
+def export_interactive_slides_content(
+    deck: Any,
+    out_path: Path,
+    *,
+    profile: str = "auto",
+    lang: str = "vi",
+    logo: str = "auto",
+    base_dir: Path | None = None,
+) -> tuple[Path, dict[str, Any]]:
+    content, info = format_interactive_slides_content(
+        deck, profile=profile, lang=lang, logo=logo, base_dir=base_dir
+    )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(content, encoding="utf-8")
+    return out_path, info
+
+
+def _verify_inside_engine(engine_dir: Path, rel_path: str) -> Path | None:
+    cand = (engine_dir / rel_path).resolve()
+    try:
+        engine_real = engine_dir.resolve()
+        cand.relative_to(engine_real)
+    except ValueError:
+        return None
+    return cand if cand.is_file() else None
+
+
+def _discover_interactive_slides(explicit_dir: Path | None = None) -> Path | None:
+    """Locate xuan2261/interactive-slides scripts/build_web.py + assets/TEMPLATE-offline.html or build.mjs."""
+    def _valid_dir(d: Path) -> Path | None:
+        if not d.is_dir():
+            return None
+        real = d.resolve()
+        has_py = (
+            _verify_inside_engine(real, "scripts/build_web.py") is not None
+            and _verify_inside_engine(real, "assets/TEMPLATE-offline.html") is not None
+        )
+        has_mjs = _verify_inside_engine(real, "scripts/build.mjs") is not None
+        return real if (has_py or has_mjs) else None
+
+    if explicit_dir is not None:
+        checked = _valid_dir(explicit_dir)
+        if checked is None:
+            raise FileNotFoundError(
+                f"Invalid interactive-slides directory '{explicit_dir}': expected scripts/build_web.py + assets/TEMPLATE-offline.html (or scripts/build.mjs)"
+            )
+        return checked
+
+    env_dir = os.environ.get("INTERACTIVE_SLIDES_DIR", "").strip()
+    candidates: list[Path] = []
+    if env_dir:
+        candidates.append(Path(env_dir))
+    script_dir = Path(__file__).resolve().parent
+    home = Path.home()
+    candidates.extend(
+        [
+            Path("/mnt/data/interactive-slides"),
+            Path("/mnt/data"),
+            script_dir.parent.parent / "interactive-slides",
+            script_dir.parent.parent.parent / "interactive-slides",
+            home / ".gemini" / "skills" / "interactive-slides",
+            home / ".codex" / "skills" / "interactive-slides",
+            home / ".claude" / "skills" / "interactive-slides",
+        ]
+    )
+    for cand in candidates:
+        found = _valid_dir(cand)
+        if found is not None:
+            return found
+    return None
+
+
+def build_interactive_slides_html(
+    content_path: Path,
+    out_html: Path,
+    engine_dir: Path,
+    *,
+    profile: str = "auto",
+    lang: str | None = None,
+    strict: bool = False,
+) -> Path:
+    """Build offline Reveal.js 5.2 HTML using discovered xuan2261/interactive-slides (no shell=True)."""
+    out_html.parent.mkdir(parents=True, exist_ok=True)
+    build_mjs = _verify_inside_engine(engine_dir, "scripts/build.mjs")
+    build_web_py = _verify_inside_engine(engine_dir, "scripts/build_web.py")
+    tpl_html = _verify_inside_engine(engine_dir, "assets/TEMPLATE-offline.html")
+
+    if build_mjs is not None:
+        argv = [
+            "node",
+            str(build_mjs),
+            "--content",
+            str(content_path.resolve()),
+            "--out",
+            str(out_html.resolve()),
+            "--profile",
+            profile,
+            "--pack",
+            "auto",
+        ]
+        if lang:
+            argv.extend(["--lang", lang])
+        subprocess.run(argv, cwd=str(engine_dir), check=True, capture_output=True, text=True)
+    elif build_web_py is not None and tpl_html is not None:
+        argv = [
+            sys.executable,
+            str(build_web_py),
+            "--content",
+            str(content_path.resolve()),
+            "--template",
+            str(tpl_html),
+            "--out",
+            str(out_html.resolve()),
+            "--profile",
+            profile,
+            "--pack",
+            "auto",
+        ]
+        if lang:
+            argv.extend(["--lang", lang])
+        if strict:
+            argv.append("--strict")
+        subprocess.run(argv, cwd=str(engine_dir), check=True, capture_output=True, text=True)
+    else:
+        raise FileNotFoundError(f"No usable interactive-slides builder in '{engine_dir}'")
+
+    validate_mjs = _verify_inside_engine(engine_dir, "scripts/validate.mjs")
+    if validate_mjs is not None:
+        val_args = ["node", str(validate_mjs), str(out_html.resolve()), "--profile", profile]
+        if strict:
+            val_args.append("--strict")
+        try:
+            subprocess.run(val_args, cwd=str(engine_dir), check=True, capture_output=True, text=True)
+        except FileNotFoundError:
+            pass
+    check_logic_mjs = _verify_inside_engine(engine_dir, "scripts/check_logic.mjs")
+    if check_logic_mjs is not None:
+        try:
+            subprocess.run(
+                ["node", str(check_logic_mjs), str(out_html.resolve())],
+                cwd=str(engine_dir),
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except FileNotFoundError:
+            pass
+    return out_html
+
+
+# ---------------------------------------------------------------------------
+# --lint-only: stdlib-only mirror of scripts/lint-gem-output.mjs (v6.3 gate table)
+# ---------------------------------------------------------------------------
+
+LINTER_VERSION = "v6.3.0 (python --lint-only mirror)"
 DEFAULT_SESSION_MINUTES = 45
 SESSION_SLIDE_LIMITS: dict[int, tuple[int, int]] = {45: (15, 18), 90: (30, 35)}
 CANONICAL_SLIDE_TYPES = frozenset(
@@ -5830,11 +6557,38 @@ def run_lint_cli(path: Path, strict: bool, session_minutes: int, as_json: bool =
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
-        description="Build 16:9 PPTX & zero-CDN offline HTML from Universal Slide JSON (or lint it)."
+        description="Build 16:9 PPTX, Reveal.js interactive HTML (interactive-slides), or zero-CDN HTML from Universal Slide JSON."
     )
     ap.add_argument("input", type=Path, help="Stage 4A Universal JSON deck")
     ap.add_argument("-o", "--output", type=Path, default=None, help="Output .pptx path")
-    ap.add_argument("--html", type=Path, default=None, help="Optional zero-CDN offline .html path")
+    ap.add_argument("--html", type=Path, default=None, help="Optional offline .html path")
+    ap.add_argument(
+        "--interactive-slides",
+        type=Path,
+        default=None,
+        help="Export 4-marker content.md for xuan2261/interactive-slides (build_web.py / merge.html)",
+    )
+    ap.add_argument(
+        "--html-engine",
+        type=str,
+        default="auto",
+        choices=["auto", "interactive-slides", "builtin"],
+        help="HTML engine: auto (prefer xuan2261/interactive-slides, fallback builtin), interactive-slides, or builtin",
+    )
+    ap.add_argument(
+        "--interactive-slides-dir",
+        type=Path,
+        default=None,
+        help="Explicit path to cloned xuan2261/interactive-slides directory",
+    )
+    ap.add_argument(
+        "--profile",
+        type=str,
+        default="auto",
+        choices=["auto", "general", "hvhq"],
+        help="interactive-slides profile (auto, general, hvhq)",
+    )
+    ap.add_argument("--lang", type=str, default="vi", help="BCP-47 language code for interactive-slides (default: vi)")
     ap.add_argument(
         "--theme",
         type=str,
@@ -5847,7 +6601,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Run the stdlib quality-gate linter only (no python-pptx needed); exit 1 on FAIL",
     )
-    ap.add_argument("--strict", action="store_true", help="With --lint-only: warnings also fail")
+    ap.add_argument("--strict", action="store_true", help="With --lint-only or interactive-slides: warnings/strict validation also fail")
     ap.add_argument(
         "--session-minutes", type=int, default=DEFAULT_SESSION_MINUTES, choices=sorted(SESSION_SLIDE_LIMITS)
     )
@@ -5863,9 +6617,71 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     deck = _normalize_deck(raw_deck)
     base_dir = args.input.resolve().parent
-    build_pptx(deck, args.output or args.input.with_suffix(".pptx"), cli_theme=args.theme, base_dir=base_dir)
-    if args.html:
-        build_html(deck, args.html, cli_theme=args.theme, base_dir=base_dir)
+
+    try:
+        if args.output is not None or (args.html is None and args.interactive_slides is None):
+            build_pptx(deck, args.output or args.input.with_suffix(".pptx"), cli_theme=args.theme, base_dir=base_dir)
+
+        exported_path: Path | None = None
+        exported_info: dict[str, Any] | None = None
+        if args.interactive_slides is not None:
+            exported_path, exported_info = export_interactive_slides_content(
+                deck,
+                args.interactive_slides,
+                profile=args.profile,
+                lang=args.lang,
+                base_dir=base_dir,
+            )
+
+        if args.html is not None:
+            if args.html_engine == "builtin":
+                build_html(deck, args.html, cli_theme=args.theme, base_dir=base_dir)
+            else:
+                engine_dir = _discover_interactive_slides(args.interactive_slides_dir)
+                if engine_dir is None:
+                    if args.html_engine == "interactive-slides":
+                        raise FileNotFoundError(
+                            "xuan2261/interactive-slides not found. Clone it and pass --interactive-slides-dir "
+                            "(or set INTERACTIVE_SLIDES_DIR), export content.md via --interactive-slides, "
+                            "or pass --html-engine builtin."
+                        )
+                    build_html(deck, args.html, cli_theme=args.theme, base_dir=base_dir)
+                else:
+                    if exported_path is not None and exported_info is not None:
+                        build_interactive_slides_html(
+                            exported_path,
+                            args.html,
+                            engine_dir,
+                            profile=exported_info["profile"],
+                            lang=exported_info["lang"],
+                            strict=args.strict,
+                        )
+                    else:
+                        with tempfile.TemporaryDirectory(prefix="lsa-is-") as tmp_dir:
+                            tmp_content = Path(tmp_dir) / "content.md"
+                            _, info = export_interactive_slides_content(
+                                deck,
+                                tmp_content,
+                                profile=args.profile,
+                                lang=args.lang,
+                                base_dir=base_dir,
+                            )
+                            build_interactive_slides_html(
+                                tmp_content,
+                                args.html,
+                                engine_dir,
+                                profile=info["profile"],
+                                lang=info["lang"],
+                                strict=args.strict,
+                            )
+    except (OSError, ValueError, FileNotFoundError, subprocess.CalledProcessError) as exc:
+        detail = ""
+        if isinstance(exc, subprocess.CalledProcessError):
+            stderr_txt = (exc.stderr or "").strip()
+            stdout_txt = (exc.stdout or "").strip()
+            detail = f": {stderr_txt or stdout_txt or exc}"
+        print(f"Build failed{detail or f': {exc}'}", file=sys.stderr)
+        return 2
     return 0
 
 

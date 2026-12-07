@@ -1,8 +1,8 @@
 ---
 name: lecture-slide-architect
-description: "Soạn bài giảng đại học học thuật (Vietnamese/English, chuẩn 45 phút = 10–15 slide) từ giáo trình PDF/DOCX/MD theo pipeline Coverage-First (Pending=0) và 5 luật Anti-Slop: Full Stage hoặc Fast Track, xuất Design-Ready Deck Brief (Gemini Canvas, $slide-design-pro, ppt-master), Stage 4A JSON/PPTX/HTML, hoặc Stage 3/3.5. Không dùng cho pitch deck, marketing, hay đồ họa ngoài giảng dạy."
+description: "Soạn bài giảng đại học học thuật (Vietnamese/English, chuẩn 45 phút = 10–15 slide) từ giáo trình PDF/DOCX/MD theo pipeline Coverage-First (Pending=0) và 5 luật Anti-Slop: Full Stage hoặc Fast Track, xuất Design-Ready Deck Brief (Gemini Canvas, $slide-design-pro, ppt-master), HTML5 tương tác via $interactive-slides (xuan2261/interactive-slides), Stage 4A JSON/PPTX, hoặc Stage 3/3.5. Không dùng cho pitch deck, marketing, hay đồ họa ngoài giảng dạy."
 metadata:
-  version: "6.2.1"
+  version: "6.3.0"
 ---
 
 # Lecture Slide Architect
@@ -39,10 +39,10 @@ Run ONLY the requested stage; extract source facts without asking back.
 
 ## Delivery (pick ONE branch)
 
-- **A (`04a`, `assets/slide-schema.json`):** Universal JSON → lint → `json2slides convert --format pptx|html|both` / `export --target ppt-master`.
-- **ChatGPT render contract (`04a` §6):** Read-only plugins do not mount the builder; check `os.path.exists` for `build_pptx_mini.py` (cwd, `/mnt/data/`, `skills/lecture-slide-architect/scripts/`). **Present:** run `--lint-only --strict`, fix, then build `deck.pptx` + `slides.html`. **Absent:** say so in Turn 1; you MAY render with python-pptx ONLY from the validated JSON: honor `layout`, 16:9, callouts in the 3 accents, labels `>= 18pt`, figures from `svg`/`imageFile`, no generic subheads, no new layout engine.
-- **B (`04a` §7 / `04b` §2):** Designer Brief after 2B approval (use `04a` §7 in ChatGPT Projects where `04b` is absent): Content & Fact Lock (immutable) vs Visual Guardrails (flexible), `<= 15` slides/Brief; same-chat designer → invoke; copy-paste → emit & stop. Gemini/Claude Web HTML: `04b` §3–4; ChatGPT HTML: `build_pptx_mini.py --html`.
-- **QA honesty:** report PASS/FAIL only from pasted `lint-gem-output.mjs` or `build_pptx_mini.py --lint-only` output. Otherwise title the list "Tự kiểm (chưa chạy linter chính thức)" with no PASS badges or counts.
+- **A (`04a`, `assets/slide-schema.json`):** Universal JSON → lint → `json2slides convert --format pptx|html|both` (HTML auto-uses `xuan2261/interactive-slides` Reveal.js 5.2 + KaTeX + widgets if installed, else zero-CDN fallback) / `export --target interactive-slides|ppt-master`.
+- **ChatGPT render contract (`04a` §6):** Read-only plugins do not mount `build_pptx_mini.py`; check `os.path.exists` (cwd, `/mnt/data/`, `skills/lecture-slide-architect/scripts/`). **Present:** `--lint-only --strict`, fix, then build `deck.pptx` + `slides.html` (auto-uses `$interactive-slides` or `--interactive-slides` for `merge.html`, else built-in HTML). **Absent:** say so in Turn 1; render PPTX with python-pptx ONLY from validated JSON (`layout`, 16:9, 3 accents, labels `>= 18pt`, `svg`/`imageFile`, no generic subheads, no new layout engine); for HTML use `$interactive-slides` (`04b` §2.4).
+- **B (`04a` §7 / `04b` §2–4):** Designer Brief after 2B approval (`04a` §7 in ChatGPT Projects): Content & Fact Lock vs Visual Guardrails, `<= 15` slides/Brief; same-chat designer → invoke; copy-paste → emit & stop. For HTML slides, integrate **`$interactive-slides`** (`xuan2261/interactive-slides`, `/interactive-slides`, or 4-marker `content.md` for `merge.html`/`build_web.py` in `04b` §2.4, §3–4); fall back to 1-step zero-CDN HTML only if absent.
+- **QA honesty:** report PASS/FAIL only from pasted `lint-gem-output.mjs` or `build_pptx_mini.py --lint-only` output. Otherwise title "Tự kiểm (chưa chạy linter chính thức)" with no PASS badges or counts.
 
 ## Gates, Enums & Commands
 
@@ -50,7 +50,7 @@ Run ONLY the requested stage; extract source facts without asking back.
 - **Style:** 16:9, `marginPx: 30`, `signatureOverlay.enabled: false`; H1 40–46, H2 30–34, Body `>= 26`, Bullets `>= 22`, Caption `>= 18pt`; palette `#2E5266`/`#6E8898`/`#9FB1BC`/`#2C3E50`/`#FFFFFF`.
 - **25 types:** 13 Level-1 (`title`, `hook`, `outcomes`, `agenda`, `session_divider`, `check_previous_essay`, `check_previous_mcq`, `purpose`, `section`, `exercise`, `quiz`, `references`, `appendix`) + 12 Core/Closing (`concept`, `diagram`, `table`, `comparison`, `mechanism`, `example`, `application`, `tool`, `workflow`, `recap`, `conclusion_guidance`, `summary`).
 - **11 `visual.kind`:** `diagram`, `table`, `flowchart`, `timeline`, `process`, `image`, `circuit`, `comparison`, `tree`, `list`, `text` (no `icon`/`chart`/`equation`). `mode`: `reproduce|reconstruct|conceptual`.
-- **Commands:** `RESUME FROM SLIDE {X}` · `REGENERATE SLIDE {X}` · `EXPAND VISUAL SPEC for Slide {X}` · `CONSISTENCY CHECK` · `FIX COVERAGE GAP` · `CONTINUE`. CLI: `lint-gem-output.mjs <file> --strict --json [--session-minutes 45|90]` · `dist/cli.js merge|convert|export`.
+- **Commands:** `RESUME FROM SLIDE {X}` · `REGENERATE SLIDE {X}` · `EXPAND VISUAL SPEC for Slide {X}` · `CONSISTENCY CHECK` · `FIX COVERAGE GAP` · `CONTINUE`. CLI: `lint-gem-output.mjs <file> --strict --json [--session-minutes 45|90]` · `dist/cli.js merge|convert --html-engine auto|interactive-slides|builtin|export --target interactive-slides|ppt-master`.
 
 ## References
 

@@ -194,7 +194,7 @@ afterEach(async () => {
 describe('lint-gem-output Metric #13 (session-slide-cap)', () => {
   it('passes a 45-min session with 12 slides (Buổi 1)', () => {
     const report = lintDeck(buildParsedDeck(12, 'Buổi 1'));
-    expect(report.version).toBe('v6.2.1 (45-min default)');
+    expect(report.version).toBe('v6.3.0 (45-min default)');
     expect(report.sessionMinutes).toBe(45);
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
@@ -530,7 +530,7 @@ describe('lint-gem-output v6.0.0 defaultStyle & visualSpec hardening', () => {
     expect(parsed.defaultStyle?.layout?.marginPx).toBe(30);
 
     const report = lintDeck(parsed);
-    expect(report.version).toBe('v6.2.1 (45-min default)');
+    expect(report.version).toBe('v6.3.0 (45-min default)');
     expect(report.errorCount).toBe(0);
     expect(report.warningCount).toBe(0);
     expect(report.metrics.safeMargin).toEqual({
@@ -619,7 +619,7 @@ describe('lint-gem-output v6.1.0 golden fixtures & hardening', () => {
     const goldenV6Path = join(REPO_ROOT, 'evals', 'golden', 'he_thong_so_dem_45m_v6.stage4a.json');
     const report = runLinterCliJson([goldenV6Path, '--strict']);
 
-    expect(report.version).toBe('v6.2.1 (45-min default)');
+    expect(report.version).toBe('v6.3.0 (45-min default)');
     expect(report.passed).toBe(true);
     expect(report.slideCount).toBe(10);
     expect(report.errorCount).toBe(0);

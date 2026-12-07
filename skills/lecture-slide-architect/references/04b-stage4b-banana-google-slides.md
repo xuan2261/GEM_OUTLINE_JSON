@@ -12,34 +12,34 @@ Luôn chạy kiểm tra filesystem trước (`os.path.exists` theo `04a` §6.1 t
 
 1. **Khi `builder_path` CÓ trên disk** *(ChatGPT Project đã upload `build_pptx_mini.py`, user đính kèm trong chat, hoặc môi trường cục bộ)*:
    - Chốt `Pending KU = 0` và xuất `/mnt/data/deck.json` chuẩn `04a` (kèm `slides[].layout`, `visual.svg` hoặc `visual.imageFile` đặt tại `/mnt/data/figures/` cho hình kỹ thuật).
-   - Chạy `python3 "$builder_path" /mnt/data/deck.json --lint-only --strict`, tự sửa `<= 3` vòng tới khi sạch lỗi, rồi dựng `python3 "$builder_path" /mnt/data/deck.json -o /mnt/data/deck.pptx --html /mnt/data/slides.html --theme education`.
-   - Giao đủ `deck.json`, `deck.pptx`, `slides.html` + **dán nguyên văn output `--lint-only`** (nhắc tải ngay trước khi sandbox *idle timeout* xóa tệp).
+   - Chạy `python3 "$builder_path" /mnt/data/deck.json --lint-only --strict`, tự sửa `<= 3` vòng tới khi sạch lỗi, rồi dựng `python3 "$builder_path" /mnt/data/deck.json -o /mnt/data/deck.pptx --html /mnt/data/slides.html --interactive-slides /mnt/data/content.md --html-engine auto --theme education`.
+   - Giao đủ `deck.json`, `deck.pptx`, `slides.html` (Reveal.js 5.2 từ `interactive-slides` nếu có trên disk, ngược lại fallback SHA-256 CSP), `content.md` (4-marker cho `merge.html`) + **dán nguyên văn output `--lint-only`** (nhắc tải ngay trước khi sandbox *idle timeout* xóa tệp).
 2. **Khi `builder_path` KHÔNG có trên disk** *(ChatGPT Skills-only Plugin chưa upload `build_pptx_mini.py`)*:
    - **BẮT BUỘC nói rõ ngay ở Lượt 1:** *"Không thấy `build_pptx_mini.py` trên disk — builder chính thức chưa chạy được."* và đưa 3 lối cho giảng viên chọn:
-     - **(a)** Upload `build_pptx_mini.py` vào chat/Project → chạy mục 1 ở trên (chất lượng chuẩn nhất).
-     - **(b)** **Render ngay bằng `python-pptx` theo hợp đồng tại `04a` §6.3:** Đọc DUY NHẤT từ `/mnt/data/deck.json` đã kiểm (`§3.2`), khung 16:9, lề 30px, 1 archetype/slide theo `slides[].layout`, callout 3 màu nhấn (`#0F766E` / `#D97706` / `#DC2626`), labels `>= 18pt`, hình kỹ thuật từ `visual.imageFile`/`visual.svg` (có thể vẽ PNG bằng `matplotlib`), không tiêu đề phụ chung chung, không tự chế layout engine mới hay viết tay `slides.html`. Ghi rõ *"Render theo hợp đồng, không phải builder chính thức"*.
-     - **(c)** Xuất **Design-Ready Deck Brief** (`§2` bên dưới) cho plugin thiết kế ngoài (`$slide-design-pro`, ChatGPT Slides, `ppt-master`).
+     - **(a)** Upload `build_pptx_mini.py` vào chat/Project → chạy mục 1 ở trên (chất lượng chuẩn nhất; thêm `interactive-slides` nếu muốn dựng thẳng Reveal.js HTML trong sandbox).
+     - **(b)** **Render PPTX ngay bằng `python-pptx` theo hợp đồng tại `04a` §6.3:** Đọc DUY NHẤT từ `/mnt/data/deck.json` đã kiểm (`§3.2`), khung 16:9, lề 30px, 1 archetype/slide theo `slides[].layout`, callout 3 màu nhấn (`#0F766E` / `#D97706` / `#DC2626`), labels `>= 18pt`, hình kỹ thuật từ `visual.imageFile`/`visual.svg` (`matplotlib` PNG), không tiêu đề phụ chung chung, không tự chế layout engine mới hay viết tay `slides.html`. Nếu user yêu cầu **slide HTML**, gọi/chuyển giao cho **`$interactive-slides`** (§2.4) hoặc xuất 4-marker **`content.md`** cho `merge.html`. Ghi rõ *"Render theo hợp đồng, không phải builder chính thức"*.
+     - **(c)** Xuất **Design-Ready Deck Brief** (§2) cho plugin thiết kế ngoài (`$slide-design-pro`, `$interactive-slides`, ChatGPT Slides, `ppt-master`).
 3. **QA honesty:** Chỉ báo PASS/FAIL hoặc số cổng khi dán nguyên văn output thật từ `lint-gem-output.mjs` hoặc `build_pptx_mini.py --lint-only`. Nếu không chạy được linter → dùng checklist **"Tự kiểm (chưa chạy linter chính thức)"** (`04a` §3.2), không huy hiệu PASS, không đếm số cổng.
 
 ---
 
 ## 2. Official Multi-Plugin Composition Protocol & External Slide Designer Handoff
 
-Dùng khi giảng viên kết hợp **`$lecture-slide-architect`** với một công cụ/plugin dựng slide chuyên biệt (**`$slide-design-pro`**, **`$slide-design-pro---rebuilt`**, **`ppt-master`**, **Gemini Canvas**, **ChatGPT Slides**, **Claude `pptx` / Artifacts**).
+Dùng khi giảng viên kết hợp **`$lecture-slide-architect`** với một công cụ/plugin dựng slide chuyên biệt (**`$interactive-slides`**, **`$slide-design-pro`**, **`$slide-design-pro---rebuilt`**, **`ppt-master`**, **Gemini Canvas**, **ChatGPT Slides**, **Claude `pptx` / Artifacts**).
 
 ### 2.1 Phân vai rạch ròi (Role Split)
 - **`lecture-slide-architect` (Kiến trúc sư Sư phạm & Nội dung):** Chịu trách nhiệm toàn bộ chiều sâu học thuật — Stage 1 (Content Map, KU List, Glossary Draft, Coverage Matrix, Auto-Sizing `FinalN` & `Session time plan` 45p) → Stage 2A (Skeleton Table + `Pending KU = 0` + cột `Layout Archetype`) → Stage 2B (Nội dung chuẩn từng slide, Teaching Moves, Callout boxes `definitionBox`/`rememberBox`, Oral `speakerNotes`, `notesElaboration`, `sources`, và **Technical Visual Blueprints** / `visual.svg` / `imageFile` chính xác chuyên ngành).
-- **External Slide Designer Plugin (Kỹ sư Mỹ thuật & Trình bày):** Chịu trách nhiệm dựng bố cục thị giác đẹp mắt, căn lề, màu nhấn, sơ đồ vector sắc nét và xuất tệp `.pptx` / `.html` / Google Slides từ bản đặc tả **Design-Ready Deck Brief**.
+- **External Slide / Interactive HTML5 Skill (`$interactive-slides`, `$slide-design-pro`, `ppt-master`, Gemini Canvas):** Chịu trách nhiệm dựng bố cục thị giác, widget tương tác Reveal.js 5.2 + KaTeX (`xuan2261/interactive-slides`) hoặc `.pptx` / Google Slides từ bản đặc tả đã khóa kiến thức.
 
 ### 2.2 HARD `full stage` STOP RULE, Turn Boundary & Batching (`<= 15` slides/Brief)
-- **HARD `full stage` STOP RULE:** Bất cứ khi nào người dùng chỉ định **`full stage` / `từng stage` / `từng bước`** — **ngay cả khi trong cùng câu lệnh có nhắc tới plugin thiết kế slide ngoài** (ví dụ: *"làm buổi 5, full stage, dùng `$slide-design-pro` để tạo slides"*):
+- **HARD `full stage` STOP RULE:** Bất cứ khi nào người dùng chỉ định **`full stage` / `từng stage` / `từng bước`** — **ngay cả khi trong cùng câu lệnh có nhắc tới plugin thiết kế slide ngoài** (ví dụ: *"làm buổi 5, full stage, dùng `$slide-design-pro` hoặc `$interactive-slides` để tạo slides"*):
   1. **CHỈ thực hiện và xuất ĐẦY ĐỦ 100% đầu ra của Stage HIỆN TẠI** (ví dụ Stage 1 phải có đủ cả 5 phần + công thức `BaseSlidesKU`/`NeedKU`/`CoreSlidesTime`/`NeedTime`/`FinalN` + bảng thời gian 45 phút không để trống).
   2. **DỪNG GỌN** ở cuối Stage đó và chờ giảng viên duyệt trước khi sang bước kế tiếp:
-     `Stage 1 (Full 5 parts) → ⛔ STOP → Stage 2A (Skeleton + Pending=0) → ⛔ STOP → Stage 2B (Full Content + Callouts + Technical Visual Blueprints + Notes) → ⛔ STOP → Design-Ready Deck Brief Handoff`.
-  3. **TUYỆT ĐỐI KHÔNG** tóm tắt Stage 1 thành 2 đoạn văn rồi bỏ lửng, và KHÔNG nhảy thẳng sang plugin thiết kế khi chưa hoàn tất Stage 2B!
+     `Stage 1 (Full 5 parts) → ⛔ STOP → Stage 2A (Skeleton + Pending=0) → ⛔ STOP → Stage 2B (Full Content + Callouts + Technical Visual Blueprints + Notes) → ⛔ STOP → Handoff / Build`.
+  3. **TUYỆT ĐỐI KHÔNG** tóm tắt Stage 1 thành 2 đoạn văn rồi bỏ lửng, và KHÔNG nhảy thẳng sang plugin thiết kế/HTML khi chưa hoàn tất Stage 2B!
 - **Ranh giới chuyển giao sau khi Stage 2B được duyệt (Turn Boundary):**
-  - **Cùng một phiên chat có cả 2 plugin đang bật** (ví dụ `$lecture-slide-architect` + `$slide-design-pro`): xuất **Design-Ready Deck Brief** rồi **gọi / bàn giao trực tiếp ngay cho plugin thiết kế ngoài** để dựng slide.
-  - **Người dùng muốn copy-paste sang chat/công cụ khác** (ví dụ Gemini Canvas mới hoặc phiên `ppt-master` riêng): xuất **Design-Ready Deck Brief** sạch và **DỪNG GỌN** để người dùng sao chép.
+  - **Cùng một phiên chat có cả 2 plugin đang bật** (ví dụ `$lecture-slide-architect` + `$interactive-slides` hoặc `$slide-design-pro`): xuất **4-marker `content.md` (§2.4)** hoặc **Design-Ready Deck Brief (§2.3)** rồi **gọi / bàn giao trực tiếp ngay cho skill đích** để dựng slide.
+  - **Người dùng muốn copy-paste sang chat/công cụ khác** (ví dụ `merge.html` trong `interactive-slides`, Gemini Canvas mới hoặc phiên `ppt-master` riêng): xuất `content.md` hoặc Brief sạch và **DỪNG GỌN** để người dùng sao chép.
 - **Chia lô đa buổi (Multi-Session Batching):** Mỗi **Design-Ready Deck Brief** tối đa **`<= 15` slides** (1 buổi 45 phút/Brief). Với học phần nhiều buổi (`> 15` slides), xuất từng Brief theo buổi và dừng chờ xác nhận trước khi sang buổi kế tiếp.
 
 ### 2.3 Template: Design-Ready Deck Brief (Gói bàn giao chuẩn cho External Designer)
@@ -89,6 +89,16 @@ Sau khi Stage 2B đã được giảng viên duyệt (`Pending KU = 0`, đạt �
 - **Sources (subtle footer):** `[File – mục/trang; tag BỔ SUNG – KIẾN THỨC NỀN here if background example]`
 ```
 
+### 2.4 Interactive HTML5 Handoff (`xuan2261/interactive-slides` — Loose Composition, Zero Vendoring)
+Khi đầu ra là **slide HTML5**, ưu tiên kết hợp với skill **[`xuan2261/interactive-slides`](https://github.com/xuan2261/interactive-slides)** (`v6.0+`: Reveal.js 5.2, KaTeX, Chalkboard, Menu, Speaker View, Light/Dark mode, 2 Core + 4 Universal + 17 `dtso` widgets tương tác):
+- **CLI / Python tự động:** `json2slides convert deck.json -f html` (hoặc `build_pptx_mini.py deck.json --html slides.html`) tự động phát hiện `interactive-slides` nếu đã cài (`--html-engine auto`), hoặc xuất thẳng tệp 4 marker: `json2slides export deck.json --target interactive-slides -o content.md` / `build_pptx_mini.py deck.json --interactive-slides content.md`.
+- **Hợp đồng 4 marker bắt buộc (`validate.mjs --strict` + `check_logic.mjs`):**
+  1. `@@META@@` — 1 dòng JSON hợp lệ: `{"lang":"vi","profile":"general"|"hvhq","packs":["auto"],"logo":"none"|"hvhq"}` (profile `hvhq` cho Học viện Hải quân / `CĐR 1`; `general` cho các học phần khác).
+  2. `@@TITLE@@` — Tên bài giảng **thuần text, KHÔNG escape HTML** (vì `build.mjs` / `build_web.py` tự escape khi nạp template).
+  3. `@@THEME_OVERRIDE@@` — CSS phụ dùng biến `var(--...)` của `interactive-slides` (**TUYỆT ĐỐI KHÔNG** đặt `#hex` nội tuyến trong `style="..."` của `<section>` ngoài `<svg>`).
+  4. `@@SLIDES@@` — Chuỗi `<section>...</section>`: slide 1 có `<h1>`, từ slide 2 trở đi bắt buộc có `<aside class="notes">`, mỗi `<section>` chứa **`<= 1` widget bài tập** (`data-widget="quiz"` hoặc widget môn học; tự tách câu MCQ nhiều ý sang từng `<section>`), giữ nguyên số thứ tự phương trình (`2³ = 8.`), chèn `data-widget="random-picker"` khi profile là `hvhq`, và kết thúc bằng 1 trong 2 slide cuối có nội dung Tổng kết/Tóm tắt/Ghi nhớ.
+- **Ghép HTML trên Web (0-CLI):** Dán `content.md` vào `merge.html` (trong gói `xuan2261/interactive-slides`), chạy `build_web.py --content content.md --template TEMPLATE-offline.html --out slides.html`, hoặc bàn giao trực tiếp trong cùng phiên chat cho **`$interactive-slides`** / **`/interactive-slides`**.
+
 ---
 
 ## 3. Gemini Web (`@gmail.com` — Gemini App Skills)
@@ -102,12 +112,16 @@ Sau khi Stage 2B đã được giảng viên duyệt (`Pending KU = 0`, đạt �
      *"Hãy tạo bài thuyết trình 16:9 học thuật tiếng Việt từ Design-Ready Deck Brief dưới đây (xoay vòng >= 4 bố cục, bảng màu Education + 3 màu nhấn Amber `#D97706` / Teal `#0F766E` / Crimson `#DC2626`, tương phản khung >= 3:1, lề 30px, giữ nguyên Callout boxes, sơ đồ kỹ thuật và Speaker Notes), rồi bật nút Export to Google Slides."*
 2. **Bước 2 (Mở 1 chat Gemini Canvas mới):** Dán Khối B vào phiên **Gemini Canvas** mới → bấm **Export to Google Slides** (hoặc tải `.pptx` / PDF).
 
-### Route 2 — 1-Step Trực Tiếp Trong Skill (Zero-CDN Offline 16:9 HTML Deck)
-- Xuất **1 file `.html` tự chứa duy nhất**:
-  - **Zero-CDN & Pure-LLM Safe CSP:** Không tải script/font/CSS ngoài. Vì Gemini Web không tính digest SHA-256 của `<script>` một cách tất định, dùng `default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'; font-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none';` **HOẶC** điều hướng thuần CSS (`:target`/radio inputs) để trình duyệt không chặn các phím điều khiển slide! *(Strict `script-src 'sha256-...'` chỉ áp dụng cho tool build tất định `json2slides` & `build_pptx_mini.py`.)*
-  - **Khung 16:9 + Xoay vòng bố cục + Tương phản máy chiếu:** `aspect-ratio: 16 / 9`, `padding: 30px`, xoay vòng `>= 4` layout archetypes, viền khung `>= 3:1`, 3 màu nhấn ngữ nghĩa (`#D97706`, `#0F766E`, `#DC2626`), font `'Segoe UI', 'Roboto', 'DejaVu Sans', system-ui, sans-serif`, WCAG AA `>= 4.5:1`.
-  - **Escape HTML đầy đủ:** Render native `<table>`, `<svg>` sạch (`03` §1.10) cho sơ đồ kỹ thuật, callout `ĐỊNH NGHĨA CHUẨN` / `GHI NHỚ`, chân trang `Nguồn:`, 0 AI meta-talk trên mặt slide và trong `speakerNotes`.
-  - **Phím tắt giảng đường:** `←`/`→`/`Space` chuyển slide, **`N`** Speaker Notes, **`F`** fullscreen, **`B`** blackout, **`R`** đáp án MCQ.
+### Route 2 — Slide HTML5 Ngoại Tuyến (`interactive-slides` Ưu Tiên + Fallback Zero-CDN)
+- **Route 2A (Khuyên dùng — Khi đã cài skill `/interactive-slides` hoặc dùng `merge.html` của `xuan2261/interactive-slides`):**
+  1. Chạy Stage 1 → Stage 2A → Stage 2B với `lecture-slide-architect` (đủ Coverage `Pending = 0`, Teaching Moves, 5 Luật Anti-Slop, `visual.svg`).
+  2. Xuất đúng **khối 4 marker (`@@META@@`, `@@TITLE@@`, `@@THEME_OVERRIDE@@`, `@@SLIDES@@`)** theo §2.4 rồi gọi **`/interactive-slides`** (nếu có trong Workspace/Gem Skill) hoặc dán 4 marker vào **`merge.html`** để đóng gói ngay bản Reveal.js 5.2 + KaTeX + widget tương tác ngoại tuyến 100%.
+- **Route 2B (Fallback — 1-Step Zero-CDN HTML khi KHÔNG có `interactive-slides`):**
+  - Xuất **1 file `.html` tự chứa duy nhất**:
+    - **Zero-CDN & Pure-LLM Safe CSP:** Không tải script/font/CSS ngoài. Vì Gemini Web không tính digest SHA-256 của `<script>` một cách tất định, dùng `default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'; font-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none';` **HOẶC** điều hướng thuần CSS (`:target`/radio inputs) để trình duyệt không chặn các phím điều khiển slide! *(Strict `script-src 'sha256-...'` chỉ áp dụng cho tool build tất định `json2slides` & `build_pptx_mini.py` fallback.)*
+    - **Khung 16:9 + Xoay vòng bố cục + Tương phản máy chiếu:** `aspect-ratio: 16 / 9`, `padding: 30px`, xoay vòng `>= 4` layout archetypes, viền khung `>= 3:1`, 3 màu nhấn ngữ nghĩa (`#D97706`, `#0F766E`, `#DC2626`), font `'Segoe UI', 'Roboto', 'DejaVu Sans', system-ui, sans-serif`, WCAG AA `>= 4.5:1`.
+    - **Escape HTML đầy đủ:** Render native `<table>`, `<svg>` sạch (`03` §1.10) cho sơ đồ kỹ thuật, callout `ĐỊNH NGHĨA CHUẨN` / `GHI NHỚ`, chân trang `Nguồn:`, 0 AI meta-talk trên mặt slide và trong `speakerNotes`.
+    - **Phím tắt giảng đường:** `←`/`→`/`Space` chuyển slide, **`N`** Speaker Notes, **`F`** fullscreen, **`B`** blackout, **`R`** đáp án MCQ.
 
 ---
 
@@ -115,7 +129,7 @@ Sau khi Stage 2B đã được giảng viên duyệt (`Pending KU = 0`, đạt �
 
 Trên `claude.ai`, sau khi Skill chốt Coverage Gate (`Pending KU = 0`) và hoàn tất Stage 2B theo Teaching Moves & 5 Luật Anti-Slop:
 - **Xuất `.pptx` qua Anthropic built-in `pptx` skill:** Chuyển trực tiếp **Design-Ready Deck Brief (Mục 2.3)** (hoặc Stage 4A JSON) kèm layout rotation, 3 semantic accents, Technical Visual Blueprints (`visual.svg`/`imageFile`) và `speakerNotes` tiếng Việt (`≈ 60–80` từ/phút) cho built-in `pptx` skill của Claude tạo tệp `.pptx`.
-- **Trình chiếu ngay qua Claude Artifacts (HTML):** Xuất 1-file zero-CDN 16:9 HTML deck (inline CSS/JS, pure-LLM safe CSP `script-src 'unsafe-inline'` với `default-src 'none'` hoặc zero-JS CSS navigation; phím tắt `N`/`F`/`B`/`R`, SVG vector sắc nét & bảng chuẩn tiếng Việt Unicode) để xem trước trong Artifact hoặc tải về trình chiếu ngoại tuyến.
+- **Trình chiếu HTML5 tương tác (`xuan2261/interactive-slides` hoặc Claude Artifacts fallback):** Nếu dùng `interactive-slides`, xuất 4-marker `content.md` (§2.4) để build bằng `build.mjs`/`merge.html` (Reveal.js 5.2 + KaTeX + widget tương tác); ngược lại, xuất 1-file zero-CDN 16:9 HTML deck (inline CSS/JS, pure-LLM safe CSP `script-src 'unsafe-inline'` với `default-src 'none'` hoặc zero-JS CSS navigation; phím tắt `N`/`F`/`B`/`R`, SVG vector sắc nét & bảng chuẩn tiếng Việt Unicode) để xem trước trong Artifact hoặc tải về trình chiếu ngoại tuyến.
 
 ---
 

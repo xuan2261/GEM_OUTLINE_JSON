@@ -55,7 +55,7 @@ Mỗi slide chọn đúng **1 `type`** trong 25 giá trị chuẩn dưới đây
 | `references` | Tài liệu tham khảo | Cuối bài | Level 1 |
 | `appendix` | Phụ lục | Cuối bài | Level 1 |
 
-### 1.6 Quy tắc chọn type, Xoay vòng bố cục & Chiều sâu sư phạm (v6.2.1)
+### 1.6 Quy tắc chọn type, Xoay vòng bố cục & Chiều sâu sư phạm (v6.3.0)
 - **Phân nhóm mật độ:** 13 `LEVEL_1_TYPES` (`title`, `hook`, `outcomes`, `agenda`, `session_divider`, `check_previous_essay`, `check_previous_mcq`, `purpose`, `section`, `exercise`, `quiz`, `references`, `appendix`) · Visual-heavy (`diagram`, `table`, `comparison`, `mechanism`, `workflow`, hoặc core slide mang academic `visual.kind`) · Text-led Core/Closing (`concept`, `example`, `application`, `tool`, `recap`, `conclusion_guidance`, `summary`). Số bullet từng nhóm: §2.1.
 - **Anti-Monotony Layout Rotation (Chống đơn điệu):** Xoay vòng **`>= 4` layout archetypes** (`hero-cover`, `visual-dominant`, `content-split`, `comparison-split`, `cards-grid`, `quiz-card`); tối đa **`2` slide liên tiếp** cùng một bố cục; **CẤM** lặp tiêu đề phụ chung chung như `"KIẾN THỨC TRỌNG TÂM"` trên các slide liên tiếp. Archetype chọn ở cột `Layout Archetype` của Stage 2A được giữ nguyên thành `slides[].layout` ở Stage 4A.
 - **Mandatory Pedagogical Depth (Chống rỗng ruột — Gate #16):**
@@ -68,7 +68,7 @@ Mỗi slide chọn đúng **1 `type`** trong 25 giá trị chuẩn dưới đây
 
 ## 2. Two-Tier Bullet System, Zero AI Meta-Talk & Oral Speaker Notes
 
-### 2.1 Right-Sized Bullet Policy & Cấm Meta-Talk trên mặt slide (v6.2.1)
+### 2.1 Right-Sized Bullet Policy & Cấm Meta-Talk trên mặt slide (v6.3.0)
 - **Visual-heavy slides** (`slide.type`: `diagram`, `table`, `comparison`, `mechanism`, `workflow`, HOẶC core slide mang academic `visual.kind`: `diagram`, `flowchart`, `circuit`, `timeline`, `tree`, `table`, `comparison`, `process`): **`2–4` bullets** (lint `2–5`), mỗi bullet `10–16` từ (`<= 20` max), tối đa `2` dòng, font `>= 22–24pt`. Visual là trung tâm — KHÔNG nhồi câu độn.
 - **Text-led Core/Closing slides** (`concept`, `example`, `application`, `tool`, `recap`, `conclusion_guidance`, `summary`): **`3–5` bullets** (lint `3–6`), mỗi bullet `10–16` từ (`<= 20` max), tối đa `2` dòng, font `>= 22–24pt`. Không bao giờ giảm font `< 22pt` để nhồi chữ.
 - **13 `LEVEL_1_TYPES`:** cho phép **`0–6` bullets** (ưu tiên **`0–3`** cho `title`, `hook`, `section`, `session_divider`, `references`, `appendix`).
@@ -140,7 +140,7 @@ LABELS: [các nhãn tiếng Việt/ký hiệu Unicode bắt buộc hiển thị]
 - **Builder không đọc `renderDescription`.** Để PPTX/HTML vẽ đúng hình kỹ thuật (sóng xung, giản đồ thời gian, mạch cổng, ký hiệu FF/IC), Stage 4A phải kèm **`visual.svg`** do tác giả vẽ hoặc **`visual.imageFile`** (PNG matplotlib) — mẫu và quy tắc ở `03` §1.10, ràng buộc an toàn ở `04a` §2.2–2.3.
 
 ### 3.5 `visualSpec` (BẮT BUỘC cho `json2slides` Structured Visuals) & `mermaidExport` (Tùy chọn)
-> **Hợp đồng dữ liệu v6.2.1 (`visualSpec` vs `renderDescription`):**
+> **Hợp đồng dữ liệu v6.3.0 (`visualSpec` vs `renderDescription`):**
 > - **Compact `visualSpec` là BẮT BUỘC** cho 9 loại `visual.kind` có cấu trúc (**`table`, `comparison`, `diagram`, `flowchart`, `process`, `timeline`, `tree`, `circuit`, `list`**) khi xuất Stage 4A JSON cho **`json2slides`** và **`build_pptx_mini.py`** (khi script có trên disk) — trình dựng đọc trực tiếp `visualSpec` để vẽ bảng PowerPoint gốc (`add_table`), sơ đồ khối/mạch/quy trình và bảng HTML tất định.
 > - **`renderDescription`** (khác biệt hoàn toàn `description`/`altText`) phục vụ **External Slide Designer Handoff**, **Gemini Canvas**, **`ppt-master`**, **Stage 3.5 `EDU_DS_V1_MINI`**, và các trình sinh ảnh.
 - **Table:** `{ "table": { "columns": ["..."], "rows": [["..."]], "title": "..." } }`

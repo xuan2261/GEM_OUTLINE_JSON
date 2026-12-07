@@ -13,6 +13,10 @@ import {
 } from './pipeline.js';
 import { getThemeNames } from './slides/themes.js';
 import type { SlideData } from './schema-validator.js';
+import type {
+  InteractiveSlidesHtmlEngine,
+  InteractiveSlidesProfile,
+} from './slides/index.js';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join, resolve } from 'path';
@@ -21,7 +25,13 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 const VALID_OUTPUT_FORMATS = new Set<OutputFormat>(['pptx', 'html', 'both']);
-const VALID_EXPORT_TARGETS = new Set<string>(['ppt-master']);
+const VALID_EXPORT_TARGETS = new Set<string>(['ppt-master', 'interactive-slides']);
+const VALID_HTML_ENGINES = new Set<InteractiveSlidesHtmlEngine>([
+  'auto',
+  'interactive-slides',
+  'builtin',
+]);
+const VALID_PROFILES = new Set<InteractiveSlidesProfile>(['auto', 'general', 'hvhq']);
 
 // Read version from package.json
 let version = '1.0.0';
@@ -47,6 +57,21 @@ program
   .option('-o, --output <path>', 'Output file or directory')
   .option('-t, --theme <name>', 'Theme name (default: education)')
   .option('-f, --format <format>', 'Output format: pptx, html, or both (default: pptx)', 'pptx')
+  .option(
+    '--html-engine <engine>',
+    'HTML engine: auto (prefer interactive-slides), interactive-slides, or builtin',
+    'auto'
+  )
+  .option(
+    '--interactive-slides-dir <dir>',
+    'Path to local xuan2261/interactive-slides installation or skill directory'
+  )
+  .option(
+    '--profile <profile>',
+    'Interactive-slides pedagogy profile: auto, general, or hvhq',
+    'auto'
+  )
+  .option('--lang <lang>', 'BCP-47 language override for interactive-slides HTML (e.g. vi, en)')
   .option('--skip-visuals', 'Skip visual generation')
   .option('--cache <dir>', 'Cache directory for visuals')
   .option('--strict', 'Enforce Stage 4A academic quality gates')
@@ -56,6 +81,10 @@ program
     output?: string;
     theme?: string;
     format?: string;
+    htmlEngine?: string;
+    interactiveSlidesDir?: string;
+    profile?: string;
+    lang?: string;
     skipVisuals?: boolean;
     cache?: string;
     strict?: boolean;
@@ -72,12 +101,40 @@ program
       process.exit(1);
     }
 
+    const rawEngine = (options.htmlEngine || 'auto')
+      .trim()
+      .toLowerCase() as InteractiveSlidesHtmlEngine;
+    if (!VALID_HTML_ENGINES.has(rawEngine)) {
+      console.error(
+        chalk.red(
+          `Error: Invalid --html-engine '${options.htmlEngine}'. Allowed values: auto, interactive-slides, builtin`
+        )
+      );
+      process.exit(1);
+    }
+
+    const rawProfile = (options.profile || 'auto')
+      .trim()
+      .toLowerCase() as InteractiveSlidesProfile;
+    if (!VALID_PROFILES.has(rawProfile)) {
+      console.error(
+        chalk.red(
+          `Error: Invalid --profile '${options.profile}'. Allowed values: auto, general, hvhq`
+        )
+      );
+      process.exit(1);
+    }
+
     const inputPath = resolve(input);
 
     const config: PipelineConfig = {
       theme: options.theme,
       themeExplicit: options.theme !== undefined,
       format: rawFormat,
+      htmlEngine: rawEngine,
+      interactiveSlidesDir: options.interactiveSlidesDir,
+      interactiveSlidesProfile: rawProfile,
+      interactiveSlidesLang: options.lang,
       skipVisuals: options.skipVisuals || false,
       cacheDir: options.cache,
       strict: options.strict || false,
@@ -120,13 +177,16 @@ program
       }
 
       for (const r of successful) {
+        const engineTag = r.htmlEngineUsed ? `, engine: ${r.htmlEngineUsed}` : '';
         if (r.htmlOutputPath && r.htmlOutputPath !== r.outputPath) {
           console.log(
             chalk.gray(`    → PPTX: ${r.outputPath} (${r.slides} slides, ${r.visuals} visuals)`)
           );
-          console.log(chalk.gray(`    → HTML: ${r.htmlOutputPath}`));
+          console.log(chalk.gray(`    → HTML: ${r.htmlOutputPath}${engineTag ? ` (${engineTag.slice(2)})` : ''}`));
         } else {
-          console.log(chalk.gray(`    → ${r.outputPath} (${r.slides} slides, ${r.visuals} visuals)`));
+          console.log(
+            chalk.gray(`    → ${r.outputPath} (${r.slides} slides, ${r.visuals} visuals${engineTag})`)
+          );
         }
       }
 
@@ -244,14 +304,38 @@ program
   .command('export')
   .description('Export a Stage 4A JSON deck to an external handoff specification')
   .argument('<input>', 'Input JSON file')
-  .option('--target <target>', 'Export target (supported: ppt-master)', 'ppt-master')
-  .option('-o, --output <path>', 'Output handoff Markdown file path')
+  .option(
+    '--target <target>',
+    'Export target (supported: ppt-master, interactive-slides)',
+    'ppt-master'
+  )
+  .option('-o, --output <path>', 'Output handoff Markdown / content.md file path')
+  .option(
+    '--profile <profile>',
+    'Interactive-slides pedagogy profile: auto, general, or hvhq',
+    'auto'
+  )
+  .option('--lang <lang>', 'BCP-47 language override for interactive-slides (e.g. vi, en)')
+  .option('-t, --theme <name>', 'Theme name')
+  .option(
+    '--interactive-slides-dir <dir>',
+    'Path to local xuan2261/interactive-slides installation or skill directory'
+  )
+  .option(
+    '--build-html <htmlPath>',
+    'Also compile the exported content.md to offline HTML via interactive-slides'
+  )
   .option('--strict', 'Enforce Stage 4A academic quality gates')
   .option('--lenient', 'Warn and continue on validation errors instead of failing')
   .option('-v, --verbose', 'Verbose output')
   .action(async (input: string, options: {
     target?: string;
     output?: string;
+    profile?: string;
+    lang?: string;
+    theme?: string;
+    interactiveSlidesDir?: string;
+    buildHtml?: string;
     strict?: boolean;
     lenient?: boolean;
     verbose?: boolean;
@@ -259,7 +343,21 @@ program
     const target = (options.target || 'ppt-master').trim().toLowerCase();
     if (!VALID_EXPORT_TARGETS.has(target)) {
       console.error(
-        chalk.red(`Error: Unsupported export target '${options.target}'. Allowed values: ppt-master`)
+        chalk.red(
+          `Error: Unsupported export target '${options.target}'. Allowed values: ppt-master, interactive-slides`
+        )
+      );
+      process.exit(1);
+    }
+
+    const rawProfile = (options.profile || 'auto')
+      .trim()
+      .toLowerCase() as InteractiveSlidesProfile;
+    if (!VALID_PROFILES.has(rawProfile)) {
+      console.error(
+        chalk.red(
+          `Error: Invalid --profile '${options.profile}'. Allowed values: auto, general, hvhq`
+        )
       );
       process.exit(1);
     }
@@ -269,9 +367,14 @@ program
     const { validateAll } = await import('./schema-validator.js');
     const { normalizeDeck } = await import('./normalizer.js');
     const { exportPptMasterHandoff } = await import('./slides/ppt-master-exporter.js');
+    const { exportInteractiveSlidesContent, buildWithInteractiveSlides } = await import(
+      './slides/interactive-slides-exporter.js'
+    );
 
     const inputPath = resolve(input);
-    const defaultOutput = `${inputPath.replace(/\.json$/i, '')}-ppt-master-handoff.md`;
+    const defaultSuffix =
+      target === 'interactive-slides' ? '-interactive-slides.content.md' : '-ppt-master-handoff.md';
+    const defaultOutput = `${inputPath.replace(/\.json$/i, '')}${defaultSuffix}`;
     const outputPath = options.output ? resolve(options.output) : defaultOutput;
 
     if (options.verbose) {
@@ -307,6 +410,35 @@ program
       }
 
       const normalized = normalizeDeck(data);
+
+      if (target === 'interactive-slides') {
+        const res = await exportInteractiveSlidesContent(normalized, outputPath, {
+          profile: rawProfile,
+          lang: options.lang,
+          theme: options.theme,
+          baseDir: dirname(inputPath),
+        });
+        console.log(
+          chalk.green(
+            `✓ Exported ${res.slides} slides (${res.sections} sections, ${res.quizzes} quizzes, ${target}) → ${res.path}`
+          )
+        );
+        if (options.buildHtml) {
+          const built = await buildWithInteractiveSlides(res.path, resolve(options.buildHtml), {
+            interactiveSlidesDir: options.interactiveSlidesDir,
+            profile: rawProfile,
+            lang: options.lang,
+            strict: options.strict,
+          });
+          console.log(
+            chalk.green(
+              `✓ Built offline interactive HTML (${built.builderUsed}, validated=${built.validated}, check_logic=${built.logicChecked}) → ${built.htmlPath}`
+            )
+          );
+        }
+        process.exit(0);
+      }
+
       const result = await exportPptMasterHandoff(normalized, outputPath);
 
       console.log(

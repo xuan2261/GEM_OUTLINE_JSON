@@ -39,6 +39,20 @@ export {
   type PptMasterExportResult,
 } from './ppt-master-exporter.js';
 export {
+  exportInteractiveSlidesContent,
+  formatInteractiveSlidesContent,
+  buildWithInteractiveSlides,
+  resolveInteractiveSlidesDir,
+  detectInteractiveSlidesProfile,
+  parseSequentialNumberedItems,
+  type InteractiveSlidesProfile,
+  type InteractiveSlidesHtmlEngine,
+  type InteractiveSlidesExportOptions,
+  type InteractiveSlidesExportResult,
+  type InteractiveSlidesBuildOptions,
+  type InteractiveSlidesBuildResult,
+} from './interactive-slides-exporter.js';
+export {
   getLayout,
   shouldShowVisual,
   resolveLayoutArchetype,

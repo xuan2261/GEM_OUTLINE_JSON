@@ -12,10 +12,15 @@ import {
   SlideBuilder,
   HtmlBuilder,
   hasNativeHtmlVisual,
+  formatInteractiveSlidesContent,
+  buildWithInteractiveSlides,
+  resolveInteractiveSlidesDir,
   type BuilderConfig,
   type BuildResult,
   type HtmlBuilderConfig,
   type HtmlBuildResult,
+  type InteractiveSlidesHtmlEngine,
+  type InteractiveSlidesProfile,
 } from './slides/index.js';
 import { hasNativePptxTable } from './slides/builder.js';
 
@@ -37,12 +42,22 @@ export interface PipelineConfig {
   strict?: boolean;
   /** Warn and continue on validation errors instead of failing closed. */
   lenient?: boolean;
+  /** HTML engine selector: 'auto' prefers interactive-slides when locally available, else built-in HtmlBuilder. */
+  htmlEngine?: InteractiveSlidesHtmlEngine;
+  /** Explicit path to local xuan2261/interactive-slides clone or installed skill directory. */
+  interactiveSlidesDir?: string;
+  /** Profile passed to interactive-slides ('auto' | 'general' | 'hvhq'). */
+  interactiveSlidesProfile?: InteractiveSlidesProfile;
+  /** Optional BCP-47 language override for interactive-slides ('vi', 'en', ...). */
+  interactiveSlidesLang?: string;
 }
 
 export interface PipelineResult {
   success: boolean;
   outputPath?: string;
   htmlOutputPath?: string;
+  htmlEngineUsed?: 'interactive-slides' | 'builtin';
+  interactiveSlidesContentPath?: string;
   slides?: number;
   visuals?: number;
   errors?: string[];
@@ -151,21 +166,43 @@ export class Pipeline {
       );
       await mkdir(baseDir, { recursive: true });
 
+      const htmlEngineMode = this.config.htmlEngine || 'auto';
+      const detectedInteractiveDir =
+        (format === 'html' || format === 'both') && htmlEngineMode !== 'builtin'
+          ? resolveInteractiveSlidesDir(this.config.interactiveSlidesDir)
+          : null;
+      if ((format === 'html' || format === 'both') && htmlEngineMode === 'interactive-slides' && !detectedInteractiveDir) {
+        throw new Error(
+          'interactive-slides HTML engine requested (--html-engine interactive-slides) but installation was not found. ' +
+            'Pass --interactive-slides-dir <dir>, set INTERACTIVE_SLIDES_DIR, or clone https://github.com/xuan2261/interactive-slides.'
+        );
+      }
+      const willUseInteractiveSlidesForHtmlOnly = format === 'html' && detectedInteractiveDir !== null;
+
       // Phase 2: Generate visuals
       let visualMap = new Map<number, GeneratorResult>();
-      if (!this.config.skipVisuals) {
+      if (!this.config.skipVisuals && !willUseInteractiveSlidesForHtmlOnly) {
         this.logger('Phase 2: Visual Generation');
         const visualDir = runOptions?.visualDir || join(baseDir, 'visuals');
         visualMap = await this.generateVisuals(data, visualDir, format, inputBaseDir);
         this.logger(`Generated ${visualMap.size} visuals`);
       } else {
-        this.logger('Phase 2: Skipped (--skip-visuals)');
+        this.logger(
+          willUseInteractiveSlidesForHtmlOnly
+            ? 'Phase 2: Skipped browser rasterization (interactive-slides native HTML/SVG engine)'
+            : 'Phase 2: Skipped (--skip-visuals)'
+        );
       }
 
       // Phase 3: Render slides
       this.logger(`Phase 3: Slide Rendering (${format})`);
       let pptxResult: BuildResult | undefined;
-      let htmlResult: HtmlBuildResult | undefined;
+      let htmlResult:
+        | (HtmlBuildResult & {
+            htmlEngineUsed?: 'interactive-slides' | 'builtin';
+            interactiveSlidesContentPath?: string;
+          })
+        | undefined;
 
       if ((format === 'pptx' || format === 'both') && pptxOutputPath) {
         pptxResult = await this.renderSlides(data, visualMap, pptxOutputPath, inputBaseDir);
@@ -173,8 +210,16 @@ export class Pipeline {
       }
 
       if ((format === 'html' || format === 'both') && htmlOutputPath) {
-        htmlResult = await this.renderHtmlSlides(data, visualMap, htmlOutputPath, inputBaseDir);
-        this.logger(`Output HTML: ${htmlResult.path}`);
+        htmlResult = await this.renderHtmlSlides(
+          data,
+          visualMap,
+          htmlOutputPath,
+          inputBaseDir,
+          detectedInteractiveDir
+        );
+        this.logger(
+          `Output HTML (${htmlResult.htmlEngineUsed || 'builtin'}): ${htmlResult.path}`
+        );
       }
 
       const primaryOutput = pptxResult?.path || htmlResult?.path;
@@ -184,6 +229,10 @@ export class Pipeline {
         success: true,
         outputPath: primaryOutput,
         ...(htmlResult ? { htmlOutputPath: htmlResult.path } : {}),
+        ...(htmlResult?.htmlEngineUsed ? { htmlEngineUsed: htmlResult.htmlEngineUsed } : {}),
+        ...(htmlResult?.interactiveSlidesContentPath
+          ? { interactiveSlidesContentPath: htmlResult.interactiveSlidesContentPath }
+          : {}),
         slides: slideCount,
         visuals: visualMap.size,
         ...(warnings.length > 0 ? { warnings } : {}),
@@ -374,8 +423,38 @@ export class Pipeline {
     data: SlideData,
     visualMap: Map<number, GeneratorResult>,
     outputPath: string,
-    baseDir?: string
-  ): Promise<HtmlBuildResult> {
+    baseDir?: string,
+    resolvedInteractiveDir?: string | null
+  ): Promise<
+    HtmlBuildResult & {
+      htmlEngineUsed?: 'interactive-slides' | 'builtin';
+      interactiveSlidesContentPath?: string;
+    }
+  > {
+    if (resolvedInteractiveDir) {
+      const exported = await formatInteractiveSlidesContent(data, {
+        profile: this.config.interactiveSlidesProfile || 'auto',
+        lang: this.config.interactiveSlidesLang,
+        theme: this.config.theme,
+        baseDir,
+      });
+      const built = await buildWithInteractiveSlides(exported.content, outputPath, {
+        interactiveSlidesDir: resolvedInteractiveDir,
+        profile: exported.profile,
+        lang: exported.lang,
+        strict: this.config.strict,
+      });
+      const { stat } = await import('fs/promises');
+      const st = await stat(built.htmlPath);
+      return {
+        path: built.htmlPath,
+        slides: exported.sections,
+        bytes: st.size,
+        htmlEngineUsed: 'interactive-slides',
+        interactiveSlidesContentPath: built.contentPath,
+      };
+    }
+
     const htmlConfig: HtmlBuilderConfig & { themeExplicit?: boolean } = {
       theme: this.config.theme,
       themeExplicit: this.resolveThemeExplicit(),
@@ -386,7 +465,11 @@ export class Pipeline {
     const builder = new HtmlBuilder(htmlConfig);
     await builder.build(data, visualMap, baseDir);
 
-    return builder.save(outputPath);
+    const saved = await builder.save(outputPath);
+    return {
+      ...saved,
+      htmlEngineUsed: 'builtin',
+    };
   }
 }
 

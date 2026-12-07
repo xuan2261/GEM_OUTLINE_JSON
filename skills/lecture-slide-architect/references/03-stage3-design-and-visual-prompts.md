@@ -8,7 +8,7 @@
 
 Mục tiêu: slide **nghiêm túc – học thuật – trực quan**, đọc rõ từ cuối giảng đường.
 
-### 1.1 Color Palettes & 3 Semantic Accents (Projector-Safe v6.2.1)
+### 1.1 Color Palettes & 3 Semantic Accents (Projector-Safe v6.3.0)
 
 #### Palette mặc định: Education/Learning
 ```json
@@ -69,7 +69,7 @@ Chỉ dùng cho biểu đồ/sơ đồ nhiều chuỗi dữ liệu — **Okabe-I
 - **Uniform Safe Margin (Bắt buộc):** **30px** đều cả 4 cạnh (`Top 30px | Bottom 30px | Left 30px | Right 30px`). Toàn bộ text, visual, callout box, caption nằm trọn trong vùng an toàn 30px.
 - **Signature Overlay (Tùy chọn — Opt-in):** Mặc định `signatureOverlay.enabled: false`. Chỉ bật khi giảng viên yêu cầu branding: vị trí `bottom-right` trong dải 30px dưới cùng, `heightPx: 24` (`20–24px`, 1 dòng), `overlayOnly: true` (overlay sau export, không đẩy layout chính).
 
-### 1.5 Approved Academic Layout Archetypes & Anti-Monotony Rotation (v6.2.1)
+### 1.5 Approved Academic Layout Archetypes & Anti-Monotony Rotation (v6.3.0)
 | Layout Archetype | Phân bổ 16:9 | Áp dụng cho slide type |
 |---|---|---|
 | `hero-cover` | Hero header đậm (`#2E5266`) + tiêu đề lớn + `0–3` dòng ngữ cảnh + visual tối giản | `title`, `session_divider`, `section`, `hook` |
@@ -109,16 +109,17 @@ Chỉ dùng cho biểu đồ/sơ đồ nhiều chuỗi dữ liệu — **Okabe-I
 - **KHÔNG** đưa LaTeX thô (`\frac`, `$`), Markdown (`**`) hay gạch dưới thô (`_`) vào chữ hiển thị trên ảnh slide.
 - Dấu tiếng Việt sắc nét, định dạng ngày `DD/MM/YYYY`, số `1.000,00`.
 
-### 1.9 Zero-CDN Offline HTML Design Tokens
-Khi xuất bản trình chiếu HTML ngoại tuyến (từ `json2slides convert --format html|both`, `scripts/build_pptx_mini.py --html` khi script có trên disk, hoặc 1-step Gemini/Claude Web HTML):
-- **Zero-CDN & Chính sách CSP theo môi trường (QUAN TRỌNG):**
-  - **Deterministic local/tool builders (`json2slides`, `build_pptx_mini.py`):** BẮT BUỘC khóa bằng strict **SHA-256 CSP** tính tự động từ script inline: `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-<BASE64_SHA256_OF_INLINE_SCRIPT>'; font-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none';">` — không tải Google Fonts hay CDN ngoài.
-  - **Pure-LLM Web 1-step HTML (Gemini/Claude Web không có shell/Code Interpreter):** Vì LLM không tính chính xác digest SHA-256 của `<script>`, **PHẢI** dùng `script-src 'unsafe-inline'` (vẫn khóa `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none';`) **HOẶC** điều hướng thuần CSS không JS (`:target` / radio inputs) để trình duyệt không bao giờ chặn nút điều khiển slide!
+### 1.9 Offline HTML5 Design Tokens (`interactive-slides` Preferred + Zero-CDN Fallback)
+Khi xuất bản trình chiếu HTML ngoại tuyến (từ `json2slides convert --format html|both`, `scripts/build_pptx_mini.py --html` khi script có trên disk, hoặc Gemini/Claude Web HTML):
+- **Ưu tiên `xuan2261/interactive-slides` (Reveal.js 5.2 + KaTeX + Interactive Widgets):** Khi có skill/repo `interactive-slides` (tại chỗ, qua `$interactive-slides`, `/interactive-slides`, hoặc ghép bằng `merge.html`), HTML export dùng định dạng 4 marker (`@@META@@`, `@@TITLE@@`, `@@THEME_OVERRIDE@@`, `@@SLIDES@@`) với biến CSS `var(--...)`, **0 `#hex` nội tuyến** trên `<section>`, tối đa `<= 1` widget bài tập/slide và `<aside class="notes">`; các token Zero-CDN bên dưới là **built-in fallback** khi `interactive-slides` vắng mặt.
+- **Zero-CDN & Chính sách CSP theo môi trường (Built-in Fallback):**
+  - **Deterministic local/tool builders (`json2slides`, `build_pptx_mini.py` fallback):** BẮT BUỘC khóa bằng strict **SHA-256 CSP** tính tự động từ script inline: `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-<BASE64_SHA256_OF_INLINE_SCRIPT>'; font-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none';">` — không tải Google Fonts hay CDN ngoài.
+  - **Pure-LLM Web 1-step HTML (Gemini/Claude Web không có shell/Code Interpreter & chưa cài `/interactive-slides`):** Vì LLM không tính chính xác digest SHA-256 của `<script>`, **PHẢI** dùng `script-src 'unsafe-inline'` (vẫn khóa `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none';`) **HOẶC** điều hướng thuần CSS không JS (`:target` / radio inputs) để trình duyệt không bao giờ chặn nút điều khiển slide!
 - **CSS Custom Properties (khớp Education/Dark palette, tương phản khung `>= 3:1` & 3 màu nhấn ngữ nghĩa):**
   - Light (Education): `--bg: #FFFFFF; --surface: #F1F5F9; --callout-bg: #E8F0F4; --card-border: #475569; --primary: #2E5266; --secondary: #6E8898; --accent: #9FB1BC; --text: #2C3E50; --accent-amber: #D97706; --accent-teal: #0F766E; --accent-crimson: #DC2626;`
   - Dark (Education Dark): `--bg: #121820; --surface: #1B2430; --callout-bg: #1E293B; --card-border: #64748B; --primary: #3B82F6; --secondary: #6366F1; --accent: #4ECDC4; --text: #E8E8E8; --accent-amber: #F59E0B; --accent-teal: #14B8A6; --accent-crimson: #F87171;` *(không bao giờ dùng nền trắng `#FFFFFF` hay vàng nhạt cho callout box trong Dark Mode)*.
   - Khung slide: `aspect-ratio: 16 / 9`, lề an toàn `padding: 30px` đều 4 cạnh, font hệ thống chuẩn dấu tiếng Việt: `'Segoe UI', 'Roboto', 'DejaVu Sans', system-ui, sans-serif`.
-- **Phím tắt giảng đường:** `←`/`→`/`Space` chuyển slide, `N` bật/tắt Speaker Notes, `F` toàn màn hình, `B` màn hình đen (blackout), `R` hiện/ẩn đáp án MCQ (`miniCheck`).
+- **Phím tắt giảng đường (fallback):** `←`/`→`/`Space` chuyển slide, `N` bật/tắt Speaker Notes, `F` toàn màn hình, `B` màn hình đen (blackout), `R` hiện/ẩn đáp án MCQ (`miniCheck`).
 
 ### 1.10 Technical Figures (Author-Drawn SVG / PNG)
 Với hình kỹ thuật mà `visualSpec` `{nodes, edges}` vẽ sai — **sóng vuông/clock, giản đồ thời gian, mạch cổng logic, ký hiệu Flip-Flop/IC, đồ thị hàm số** — hãy tự vẽ bằng **`visual.svg`** hoặc **`visual.imageFile`** (ưu tiên render: `visual.svg` → `visual.imageFile` → `visualSpec`; quy tắc trường JSON chi tiết ở `04a` §2.2–2.3):

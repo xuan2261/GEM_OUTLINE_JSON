@@ -2066,7 +2066,7 @@ def test_v62_author_svg_html_and_pptx_svgblip_and_sanitization(tmp_path: Path, c
     assert "An toàn 1" in html_text
 
     prs = Presentation(str(out_pptx))
-    assert prs.core_properties.author == "Lecture Slide Architect v6.2.1"
+    assert prs.core_properties.author == "Lecture Slide Architect v6.3.0"
     assert len(prs.slides) == 2
 
     with zipfile.ZipFile(out_pptx, "r") as zf:
@@ -2544,3 +2544,169 @@ def test_v621_tree_and_process_node_label_allowance() -> None:
     svg_proc = mod._svg_process(proc_vis, pal, 2, wide=False)
     assert "…" not in svg_proc
     assert "trạng thái)" in svg_proc
+
+
+def test_v630_p1_1_sequential_numbered_answers_preserve_equations() -> None:
+    """P1-1: '2. C – 2³ = 8. 3. A – Vòng hồi tiếp.' splits into 3 clean items with '2³ = 8.' intact."""
+    mod = _load_builder_module()
+    raw = "1. B – Không đồng bộ chỉ cấp CLK cho tầng đầu. 2. C – 2³ = 8. 3. A – Vòng hồi tiếp."
+    items = mod._parse_sequential_numbered_items(raw)
+    assert items == [
+        (1, "B – Không đồng bộ chỉ cấp CLK cho tầng đầu.", "1. B – Không đồng bộ chỉ cấp CLK cho tầng đầu."),
+        (2, "C – 2³ = 8.", "2. C – 2³ = 8."),
+        (3, "A – Vòng hồi tiếp.", "3. A – Vòng hồi tiếp."),
+    ]
+    parsed = mod._parse_minicheck_answers({"answer": raw})
+    assert parsed["items"] == [
+        "1. B – Không đồng bộ chỉ cấp CLK cho tầng đầu.",
+        "2. C – 2³ = 8.",
+        "3. A – Vòng hồi tiếp.",
+    ]
+
+
+def test_v630_interactive_slides_export_and_cli_engines(tmp_path: Path, monkeypatch) -> None:
+    """Verify 4-marker export, standalone CLI export, mock interactive-slides build, and missing-engine error."""
+    mod = _load_builder_module()
+    deck = {
+        "deckName": "Bài 4 – Hệ tuần tự",
+        "slides": [
+            {
+                "slideNumber": 1,
+                "title": "Hệ tuần tự <Demo>",
+                "type": "title",
+                "layout": "hero-cover",
+                "bulletsOnSlide": ["Học viện Hải quân – CĐR 1"],
+                "speakerNotes": "Giới thiệu bài giảng hôm nay với ví dụ xung đồng hồ và phần tử nhớ.",
+            },
+            {
+                "slideNumber": 2,
+                "title": "Kiểm tra trắc nghiệm",
+                "type": "quiz",
+                "layout": "quiz-card",
+                "bulletsOnSlide": [
+                    "1. Số trạng thái 3 Flip-Flop?",
+                    "2. Đặc trưng mạch dãy?",
+                ],
+                "miniCheck": {
+                    "question": "Kiểm tra nhanh",
+                    "answer": "1. C – 2³ = 8. 2. A – Hồi tiếp từ ngõ ra về ngõ vào.",
+                },
+                "visual": {
+                    "kind": "table",
+                    "altText": "Bảng lựa chọn A/B/C/D",
+                    "visualSpec": {
+                        "table": {
+                            "columns": ["Câu", "A", "B", "C", "D"],
+                            "rows": [
+                                ["1", "4", "6", "8", "16"],
+                                ["2", "Hồi tiếp", "Không nhớ", "Tĩnh", "Ký sinh"],
+                            ],
+                        }
+                    },
+                },
+                "sources": ["Giáo trình Kỹ thuật số, tr. 55"],
+                "speakerNotes": "Các em phân tích từng câu hỏi trên màn hình theo bảng chân lý.",
+            },
+            {
+                "slideNumber": 3,
+                "title": "Xung Clock CLK",
+                "type": "diagram",
+                "layout": "visual-dominant",
+                "bulletsOnSlide": ["Kích cạnh dương tại ngõ vào CK"],
+                "visual": {
+                    "kind": "circuit",
+                    "altText": "Sơ đồ khối mạch dãy",
+                    "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 200'><rect width='400' height='200' fill='#FFFFFF'/></svg>",
+                },
+                "sources": ["Giáo trình Kỹ thuật số, tr. 56"],
+                "speakerNotes": "Quan sát cạnh lên xung đồng hồ điều khiển toàn mạch.",
+            },
+        ],
+    }
+
+    content, info = mod.format_interactive_slides_content(deck)
+    assert info["profile"] == "hvhq"
+    assert info["quizzes"] == 2
+    assert "@@META@@" in content
+    assert "@@TITLE@@\nBài 4 – Hệ tuần tự\n" in content  # raw unescaped title
+    assert "@@THEME_OVERRIDE@@" in content
+    assert "@@SLIDES@@" in content
+    assert "2³ = 8." in content
+    assert "data-widget=\"random-picker\"" in content
+    slides_region = content.split("@@SLIDES@@", 1)[1]
+    # Zero inline hex in style= attributes on <section> (excluding <svg> data URI / tags)
+    assert not re.search(r"style=(?:'[^']*#[0-9a-fA-F]{3,8}[^']*'|\"[^\"]*#[0-9a-fA-F]{3,8}[^\"]*\")", slides_region)
+    # Every quiz section has <= 1 exercise widget
+    for sec in re.findall(r"<section\b[^>]*>[\s\S]*?</section>", slides_region):
+        assert len(re.findall(r'data-widget="quiz"', sec)) <= 1
+    assert "Tổng kết" in slides_region
+
+    deck_json = tmp_path / "deck.json"
+    deck_json.write_text(json.dumps(deck, ensure_ascii=False), encoding="utf-8")
+
+    # 1. Standalone --interactive-slides works even without python-pptx when -o is omitted
+    content_out = tmp_path / "out.content.md"
+    rc_export = mod.main([str(deck_json), "--interactive-slides", str(content_out)])
+    assert rc_export == 0
+    assert content_out.is_file() and "@@SLIDES@@" in content_out.read_text(encoding="utf-8")
+
+    # 2. --html-engine builtin renders zero-CDN CSP fallback without interactive-slides
+    builtin_html = tmp_path / "builtin.html"
+    rc_builtin = mod.main([str(deck_json), "--html", str(builtin_html), "--html-engine", "builtin"])
+    assert rc_builtin == 0
+    _assert_strict_sha256_csp(builtin_html.read_text(encoding="utf-8"))
+
+    # 3. Mock interactive-slides repo dir with scripts/build.mjs + validate.mjs + check_logic.mjs
+    mock_is = tmp_path / "mock-interactive-slides"
+    (mock_is / "scripts").mkdir(parents=True)
+    log_file = tmp_path / "mock_calls.log"
+    (mock_is / "scripts" / "build.mjs").write_text(
+        "import fs from 'node:fs';\n"
+        "const args = process.argv.slice(2);\n"
+        "const out = args[args.indexOf('--out') + 1];\n"
+        "const cpath = args[args.indexOf('--content') + 1];\n"
+        f"fs.appendFileSync({json.dumps(str(log_file))}, 'build:' + args.join(' ') + '\\n');\n"
+        "fs.writeFileSync(out, '<!DOCTYPE html><html><body>' + fs.readFileSync(cpath,'utf8') + '</body></html>');\n",
+        encoding="utf-8",
+    )
+    (mock_is / "scripts" / "validate.mjs").write_text(
+        f"import fs from 'node:fs'; fs.appendFileSync({json.dumps(str(log_file))}, 'validate:' + process.argv.slice(2).join(' ') + '\\n');\n",
+        encoding="utf-8",
+    )
+    (mock_is / "scripts" / "check_logic.mjs").write_text(
+        f"import fs from 'node:fs'; fs.appendFileSync({json.dumps(str(log_file))}, 'check_logic:' + process.argv.slice(2).join(' ') + '\\n');\n",
+        encoding="utf-8",
+    )
+    is_html = tmp_path / "is_slides.html"
+    rc_is = mod.main(
+        [
+            str(deck_json),
+            "--html",
+            str(is_html),
+            "--html-engine",
+            "interactive-slides",
+            "--interactive-slides-dir",
+            str(mock_is),
+            "--strict",
+        ]
+    )
+    assert rc_is == 0
+    assert "@@SLIDES@@" in is_html.read_text(encoding="utf-8")
+    calls_txt = log_file.read_text(encoding="utf-8")
+    assert "build:" in calls_txt and "--strict" in calls_txt and "validate:" in calls_txt and "check_logic:" in calls_txt
+
+    # 4. --html-engine interactive-slides fails cleanly (exit 2) when missing
+    monkeypatch.delenv("INTERACTIVE_SLIDES_DIR", raising=False)
+    rc_missing = mod.main(
+        [
+            str(deck_json),
+            "--html",
+            str(tmp_path / "missing.html"),
+            "--html-engine",
+            "interactive-slides",
+            "--interactive-slides-dir",
+            str(tmp_path / "does-not-exist"),
+        ]
+    )
+    assert rc_missing == 2
+

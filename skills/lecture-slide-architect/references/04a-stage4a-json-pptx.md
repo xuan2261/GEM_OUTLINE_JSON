@@ -247,7 +247,7 @@ SAU DECK / LÔ CUỐI, XUẤT THÊM: 1. COURSE METADATA JSON · 2. QUALITY REPOR
 
 ---
 
-## 5. Local Verification, PPTX/HTML Build & `ppt-master` Export
+## 5. Local Verification, PPTX/HTML Build & Loose Handoff (`interactive-slides` / `ppt-master`)
 
 Khi chạy trong môi trường agent có shell và Node 22 (Claude Code, Codex CLI, Antigravity, Gemini CLI):
 
@@ -261,20 +261,21 @@ Khi chạy trong môi trường agent có shell và Node 22 (Claude Code, Codex 
    node dist/cli.js merge batch-01.json batch-02.json -o deck.json --name "Tên Bài Giảng" --strict
    ```
    *(Nếu chưa build `dist/`, chạy `npm run build` trước.)*
-3. **Convert sang PowerPoint (`.pptx`), Zero-CDN Offline HTML (`.html`), hoặc cả hai:**
+3. **Convert sang PowerPoint (`.pptx`), HTML5 tương tác (`xuan2261/interactive-slides` hoặc Zero-CDN Fallback), hoặc cả hai:**
    ```bash
    node dist/cli.js convert deck.json --strict --format pptx -o output.pptx
-   node dist/cli.js convert deck.json --strict --format html -o slides.html
-   node dist/cli.js convert deck.json --strict --format both -o output
+   node dist/cli.js convert deck.json --strict --format html -o slides.html --html-engine auto
+   node dist/cli.js convert deck.json --strict --format both -o output --profile auto --lang vi
    ```
-   - **Native Vector SVG & Rasterized PPTX Images:** `json2slides` dựng sơ đồ từ `visualSpec` với bảng native `addTable`, xoay vòng `>= 4` bố cục thực thụ + 3 màu nhấn ngữ nghĩa, và xuất HTML offline tự chứa khóa SHA-256 CSP.
-   - Tùy chọn: `-t <theme>` (`education|dark|corporate|modern|nature|minimal|engineering`), `--skip-visuals`, `--cache <dir>`, `-v`, xem thống kê qua `node dist/cli.js info deck.json`.
-4. **Export sang `ppt-master` (Loose Composition — Zero Vendoring):**
+   - **Native Vector SVG & Dual HTML Engine:** `json2slides` dựng sơ đồ từ `visualSpec` với bảng native `addTable` và xoay vòng `>= 4` bố cục thực thụ + 3 màu nhấn ngữ nghĩa. Khi tạo HTML (`--format html|both`), chế độ mặc định `--html-engine auto` tự tìm repo/skill **`xuan2261/interactive-slides`** (`--interactive-slides-dir <dir>` hoặc biến môi trường `INTERACTIVE_SLIDES_DIR` hoặc thư mục skill cài sẵn) để dựng **Reveal.js 5.2 + KaTeX + widgets tương tác + Speaker View** và tự chạy `validate.mjs --strict` + `check_logic.mjs`; nếu chưa cài, tự động fallback về bộ dựng built-in zero-CDN khóa SHA-256 CSP (`--html-engine builtin` để ép dùng fallback, `--html-engine interactive-slides` để bắt buộc).
+   - Tùy chọn: `-t <theme>` (`education|dark|corporate|modern|nature|minimal|engineering`), `--profile <auto|general|hvhq>`, `--lang vi`, `--skip-visuals`, `--cache <dir>`, `-v`, xem thống kê qua `node dist/cli.js info deck.json`.
+4. **Export sang `interactive-slides` hoặc `ppt-master` (Loose Composition — Zero Vendoring):**
    ```bash
+   node dist/cli.js export deck.json --target interactive-slides -o deck.content.md [--build-html slides.html]
    node dist/cli.js export deck.json --target ppt-master -o ppt-master-outline.md
    ```
-   - Xuất dàn ý học thuật đã qua Coverage Gate (`Pending KU = 0`) + `renderDescription` + speaker notes thành file Markdown tương thích trực tiếp với workflow SVG/PPTX ngoài như `hugohe3/ppt-master` — kết nối lỏng lẻo qua định dạng chuẩn, **không vendor/bundle mã ngoài** vào repo.
-5. **Python builder không cần Internet (`build_pptx_mini.py`):** cùng `deck.json`, lint bằng `--lint-only --strict` rồi dựng `.pptx` + `.html`. Quy trình cho ChatGPT/Code Interpreter ở §6.
+   - `--target interactive-slides` xuất 4 marker chuẩn (`@@META@@`, `@@TITLE@@`, `@@THEME_OVERRIDE@@`, `@@SLIDES@@`) tương thích trực tiếp với `xuan2261/interactive-slides` (`build.mjs` / `build_web.py` / `merge.html` — kể cả tự tách từng câu hỏi Quiz sang widget `data-widget="quiz"`, gắn `random-picker` cho HVHQ và `<aside class="notes">`); không vendor mã runtime vào repo. `--target ppt-master` xuất Markdown cho `hugohe3/ppt-master`.
+5. **Python builder không cần Internet (`build_pptx_mini.py`):** hỗ trợ `--lint-only --strict`, `-o deck.pptx`, `--interactive-slides content.md` (không cần `python-pptx` nếu bỏ `-o`), và `--html slides.html --html-engine auto|interactive-slides|builtin`. Quy trình cho ChatGPT/Code Interpreter ở §6.
 
 ---
 
@@ -299,16 +300,16 @@ builder_path = next((p for p in [
    ```bash
    python3 "$builder_path" /mnt/data/deck.json --lint-only --strict
    ```
-3. Build:
+3. Build (tự phát hiện `interactive-slides` nếu đã upload vào `/mnt/data/interactive-slides` hoặc `$INTERACTIVE_SLIDES_DIR`; hoặc xuất riêng 4-marker `content.md` cho `merge.html` / `$interactive-slides`):
    ```bash
-   python3 "$builder_path" /mnt/data/deck.json -o /mnt/data/deck.pptx --html /mnt/data/slides.html --theme education
+   python3 "$builder_path" /mnt/data/deck.json -o /mnt/data/deck.pptx --html /mnt/data/slides.html --interactive-slides /mnt/data/content.md --html-engine auto --theme education
    ```
-4. Trả `deck.json`, `deck.pptx`, `slides.html` (SHA-256 CSP `default-src 'none'`) + dán nguyên văn output lint; nhắc tải ngay trước khi sandbox *idle timeout* xóa file.
+4. Trả `deck.json`, `deck.pptx`, `slides.html` (Reveal.js 5.2 từ `interactive-slides` nếu có trên disk, ngược lại fallback SHA-256 CSP `default-src 'none'`), `content.md` + dán nguyên văn output lint; nhắc tải ngay trước khi sandbox *idle timeout* xóa file.
 
 ### 6.3 Builder KHÔNG có trên disk → nói rõ ở Lượt 1, rồi chọn 1 lối
 Ngay Lượt 1 ghi: *"Không thấy `build_pptx_mini.py` trên disk — builder chính thức chưa chạy được."* Rồi đưa 3 lối:
-- **(a)** Upload `build_pptx_mini.py` vào chat/Project → chạy §6.2 (chất lượng chuẩn nhất).
-- **(b)** Render ngay bằng `python-pptx` theo **hợp đồng** dưới đây.
+- **(a)** Upload `build_pptx_mini.py` vào chat/Project → chạy §6.2 (chất lượng chuẩn nhất; thêm `interactive-slides` nếu muốn build thẳng Reveal.js HTML trên sandbox).
+- **(b)** Render PPTX ngay bằng `python-pptx` theo **hợp đồng** dưới đây; nếu user yêu cầu **slide HTML**, gọi/chuyển giao cho **`$interactive-slides`** (`build_web.py` + `TEMPLATE-offline.html`) hoặc xuất 4-marker **`content.md`** để giảng viên ghép bằng `merge.html`.
 - **(c)** Design-Ready Deck Brief cho plugin thiết kế ngoài (§7).
 
 **Hợp đồng render `python-pptx` (lối b):**
@@ -327,7 +328,7 @@ Ngay Lượt 1 ghi: *"Không thấy `build_pptx_mini.py` trên disk — builder 
 5. **Cỡ chữ:** tiêu đề 40–46pt, bullets `>= 22pt`, nhãn hình/caption `>= 18pt`; không tiêu đề phụ chung chung ("KIẾN THỨC TRỌNG TÂM"), không số trang/logo tự chế.
 6. **Hình:** `visual.imageFile` → `add_picture`; `visual.svg` → raster hóa bằng `cairosvg` nếu có — nếu thiếu `cairosvg` (hoặc khi đích mở là **LibreOffice Impress / các trình nhập Google Slides cũ**), **ưu tiên vẽ PNG bằng `matplotlib`** rồi ghi `visual.imageFile` vào JSON; `visualSpec.table` → `add_table` gốc; còn lại vẽ khối đơn giản từ `visualSpec`.
 7. **Notes:** `speakerNotes` vào khung Notes; `notesElaboration` nối sau dòng `— Ghi chú giảng viên —`.
-8. **Giao hàng:** `deck.json` + `deck.pptx`. `slides.html` chỉ sinh từ builder chính thức — không viết tay HTML deck trong ChatGPT. Ghi rõ "Render theo hợp đồng, không phải builder chính thức".
+8. **Giao hàng:** `deck.json` + `deck.pptx`. Với `slides.html`: nếu cần HTML trong ChatGPT mà không chạy `build_pptx_mini.py`, ưu tiên bàn giao sang **`$interactive-slides`** hoặc xuất 4-marker **`content.md`** (`build_pptx_mini.py --interactive-slides` / `04b` §2.4) cho `merge.html`, KHÔNG tự viết tay HTML đơn giản. Ghi rõ "Render theo hợp đồng, không phải builder chính thức".
 
 ### 6.4 QA honesty
 Chỉ báo PASS/FAIL/số cổng khi có output thật của `lint-gem-output.mjs` hoặc `build_pptx_mini.py --lint-only` được dán nguyên văn. Không có → checklist "Tự kiểm (chưa chạy linter chính thức)" (§3.2), không huy hiệu PASS, không đếm.
@@ -337,10 +338,10 @@ Chỉ báo PASS/FAIL/số cổng khi có output thật của `lint-gem-output.mj
 ## 7. Design-Ready Deck Brief (tự chứa cho ChatGPT Projects & External Designer Handoff)
 
 - Chỉ xuất sau khi Stage 2B được duyệt (`Pending KU = 0`); tôn trọng **`full stage` Stop** (`1 → STOP → 2A → STOP → 2B → STOP → Brief`) kể cả khi prompt nhắc plugin thiết kế.
-- `<= 15` slides/Brief (1 buổi 45′). Cùng chat có plugin thiết kế → gọi luôn; copy-paste sang công cụ khác → xuất Brief rồi DỪNG.
+- `<= 15` slides/Brief (1 buổi 45′). Cùng chat có plugin thiết kế hoặc **`$interactive-slides`** (HTML5) → gọi/chuyển giao luôn; copy-paste sang công cụ khác (`merge.html`, Gemini Canvas, `ppt-master`) → xuất Brief hoặc 4-marker `content.md` rồi DỪNG.
 
 ```markdown
-# DESIGN-READY DECK BRIEF (HANDOFF FROM lecture-slide-architect)
+# DESIGN-READY DECK BRIEF (HANDOFF FROM lecture-slide-architect -> PPTX / $interactive-slides / Gemini Canvas)
 ## 1. Content & Fact Lock (IMMUTABLE)
 - KUs, thuật ngữ, mustIncludeLabels/mustNotInclude, bullets (nguyên văn), definitionBox/rememberBox, caption, sources: KHÓA.
 - 0 meta-talk trên slide; speakerNotes chỉ ở khung Presenter Notes, không vẽ lên slide.
